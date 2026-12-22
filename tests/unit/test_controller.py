@@ -49,8 +49,8 @@ def _start_turn(h: Harness) -> None:
 
 
 class TestInterruptRace(_TmpDirCase):
-    """(a) ve (b): kesinti, ilk cümlenin sesinin başladığı ana denk gelse de
-    durum takılmaz ve iptalden sonra yeni ses başlamaz."""
+    """(a): kesinti, ilk cümlenin sesinin başladığı ana denk gelse de
+    durum takılmaz (zamanlama taraması)."""
 
     REPEATS = 60
 
@@ -81,13 +81,51 @@ class TestInterruptRace(_TmpDirCase):
                 stuck.append((i, round(delay * 1000, 1), state))
         self.assertEqual(stuck, [], f"{len(stuck)}/{self.REPEATS} tekrarda durum LISTEN'a dönmedi: {stuck}")
 
+
+
+class TestCancelPlayAtomic(_TmpDirCase):
+    """(b): worker iptal kontrolünü geçip play()'in İÇİNDEYKEN (ses henüz
+    kuyruğa girmeden) gelen kesinti. Yarış Event'lerle zorlanır, zamanlama
+    şansına bırakılmaz. Kilit varsa _do_interrupt play() bitene kadar
+    bekler, stop() sesi keser; kilit yoksa stop() play()'den önce çalışır
+    ve ses iptalden SONRA başlar."""
+
     def test_b_no_new_audio_after_cancel(self):
-        bad = []
-        for i, delay in enumerate(self._delays()):
-            _, _, plays_after = self._run_once(delay)
-            if plays_after:
-                bad.append((i, round(delay * 1000, 1), plays_after))
-        self.assertEqual(bad, [], f"{len(bad)}/{self.REPEATS} tekrarda iptalden sonra ses başladı: {bad}")
+        h = self.make(llm_kwargs={"sentences": ("Birinci cümle.", "İkinci cümle.")}, tts_kwargs={"audio_s": 0.2})
+        in_play = threading.Event()
+        release = threading.Event()
+
+        def hook():
+            h.speaker.before_play_hook = None  # yalnızca ilk play()
+            in_play.set()
+            self.assertTrue(release.wait(timeout=5.0))
+
+        h.speaker.before_play_hook = hook
+        _start_turn(h)
+        self.assertTrue(in_play.wait(timeout=3.0), "worker play()'e ulaşmadı")
+
+        interrupter_ident = []
+
+        def interrupt():
+            interrupter_ident.append(threading.get_ident())
+            h.c._handle_speech_start()  # vad_only: hemen keser
+
+        t = threading.Thread(target=interrupt)
+        t.start()
+        # Kilit varsa kesinti play() bitene kadar BİTEMEZ; kilit yoksa hemen
+        # biter. Bu bekleme yalnızca üst sınırdır (sonucu belirlemez).
+        t.join(timeout=0.3)
+        release.set()
+        t.join(timeout=3.0)
+        self.assertFalse(t.is_alive())
+        h.join_workers()
+
+        stops = [e for e in h.speaker.events if e[0] == "stop" and e[2] == interrupter_ident[0]]
+        self.assertEqual(len(stops), 1)
+        plays = h.speaker.plays()
+        self.assertEqual(len(plays), 1, "iptalden sonra ikinci cümle çalındı")
+        self.assertLess(plays[0][1], stops[0][1], "ses iptalden SONRA başladı (iptal kontrolü + play() atomik değil)")
+        self.assertTrue(h.wait_for(lambda: h.state() == LISTEN, timeout=1.0), f"durum {h.state()}'te kaldı")
 
 
 class TestIgnoreAndWait(_TmpDirCase):

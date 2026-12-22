@@ -146,9 +146,14 @@ class FakeSpeaker:
         self._finished = threading.Event()
         self._finished.set()
         self._generation = 0
+        # Testler için: ayarlanırsa play() sesi kuyruğa koymadan ÖNCE bunu
+        # çağırır (ör. bir Event ile bekleyip yarışı zorlamak için).
+        self.before_play_hook = None
 
     def play(self, audio, sample_rate):
         self.monitor.check()
+        if self.before_play_hook is not None:
+            self.before_play_hook()
         now = time.perf_counter()
         with self._lock:
             self._generation += 1
