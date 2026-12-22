@@ -210,6 +210,9 @@ class StreamingASR:
         self.debug_dir = Path(debug_dir) if debug_dir else SETTINGS.base_dir / "results" / "debug"
 
         self._lock = threading.Lock()
+        # Aynı anda tek transcribe: final bu kilidi BEKLEYEREK alır (worker
+        # thread'inde; ana döngü etkilenmez), partial döngüsü ve karar
+        # tiny'si bloklamadan dener, meşgulse o denemeyi atlar.
         self._transcribe_lock = threading.Lock()
         self._audio = np.zeros(0, dtype=np.float32)
         self._preroll_buffer = np.zeros(0, dtype=np.float32)
@@ -220,10 +223,6 @@ class StreamingASR:
         self._utt_index = 0
 
         self._partials_enabled = True
-        # Karar tiny'si ile final ASR'ı birbirinden ayırır: tiny bu kilidi
-        # bloklamadan dener (meşgulse çalışmaz), final ise kısa bir süre
-        # bekleyerek alır -- ikisi hiçbir yönde aynı anda çalışmaz.
-        self._decision_lock = threading.Lock()
 
         self._stop_event = threading.Event()
         # daemon=True: Ctrl+C'de ana thread çıkınca worker'ın bir sonraki
@@ -300,22 +299,15 @@ class StreamingASR:
     def transcribe_final(self, audio: np.ndarray, utt_index: int) -> TranscriptionResult:
         """close_utterance()'ın döndürdüğü sesi final modeliyle transcribe
         eder (bloklar; 1-2 sn sürebilir) ve sesi debug/utt_<n>.wav'a
-        kaydeder. Worker'da hâlâ süren bir partial'ı BEKLEMEZ. Bu arada
-        yeni bir konuşma başladıysa sonuç, yeni konuşmanın partial
+        kaydeder. O an süren bir partial ya da karar tiny'si varsa onun
+        bitmesini BEKLER (zaman aşımı yok: iki transcribe hiçbir durumda
+        aynı anda çalışmaz; tiny/partial kısa ses üzerinde sınırlı sürer).
+        Bu arada yeni bir konuşma başladıysa sonuç, yeni konuşmanın partial
         metninin üzerine YAZILMAZ."""
         self._save_debug_audio(audio, utt_index)
 
-        # Karar için çalışan bir tiny varsa bitmesini bekle (en fazla 2 sn;
-        # tiny tipik olarak ~100-300 ms sürer) ve final sürerken yenisi başlamasın.
-        got_decision_lock = self._decision_lock.acquire(timeout=2.0)
-        got_lock = self._transcribe_lock.acquire(blocking=False)
-        try:
+        with self._transcribe_lock:
             result = self._final_asr.transcribe_detailed(audio, self.sample_rate)
-        finally:
-            if got_lock:
-                self._transcribe_lock.release()
-            if got_decision_lock:
-                self._decision_lock.release()
 
         with self._lock:
             if self._utt_index == utt_index and not self._active:
@@ -328,17 +320,12 @@ class StreamingASR:
         (transcribe kilidi meşgul) HİÇ çalışmaz ve None döner -- çağıran
         "asr_busy" loglar. Bloklar; ana döngüden değil ayrı bir thread'den
         çağrılmalı."""
-        if not self._decision_lock.acquire(blocking=False):
+        if not self._transcribe_lock.acquire(blocking=False):
             return None
         try:
-            if not self._transcribe_lock.acquire(blocking=False):
-                return None
-            try:
-                return self._partial_asr.transcribe_detailed(audio, self.sample_rate, beam_size=1)
-            finally:
-                self._transcribe_lock.release()
+            return self._partial_asr.transcribe_detailed(audio, self.sample_rate, beam_size=1)
         finally:
-            self._decision_lock.release()
+            self._transcribe_lock.release()
 
     def finalize(self) -> TranscriptionResult:
         """close_utterance() + transcribe_final() tek çağrıda (çağıran

@@ -84,14 +84,14 @@ cancel + stop() aynı kilit altında yapılır.
   `_cancel_event.clear()` çağırır. cancel() bundan hemen önce gelirse
   silinir; LLM ilk cümleyi boşuna üretir (worker cancel_event'i
   kontrol ettiği için bu cümle çalınmaz). Henüz düzeltilmedi.
-- Final ASR, `_transcribe_lock`'u bloklamadan almayı dener; alamazsa
-  (partial o an çalışıyorsa) yine de transcribe eder, yani final ve
-  partial kısa süre aynı anda çalışabilir (bilinçli: final hiç
-  beklemesin).
+- Aynı anda tek transcribe (`StreamingASR._transcribe_lock`): final ASR,
+  o an süren partial ya da karar tiny'sini BEKLER (worker thread'inde,
+  tipik ~100-300 ms gecikme); partial ve karar tiny'si beklemez, kilit
+  meşgulse o denemeyi atlar (karar tiny'si için `asr_busy`).
 - THINKING'de araya girilen konuşmada final ASR (~1-2 sn) kilidi
-  tuttuğu için yeni konuşmanın partial'ları o süre üretilmez; partial'a
-  dayanan yöntemler (Y2-Y5) bu durumlarda karar penceresinde metin
-  görmeyebilir.
+  tuttuğu için yeni konuşmanın partial'ları ve karar tiny'leri o süre
+  çalışmaz (`asr_busy`); partial'a/ASR'a dayanan yöntemler (Y3-Y5) bu
+  durumlarda karar penceresinde metin görmeyebilir.
 - Y2 (duration) kısa başlayıp uzayan konuşmayı ("hı hı ... dur bir şey
   soracağım") karar penceresinde kısa gördüğü için TAMAMEN yok sayar;
   karar bir kez verilir, konuşma uzasa da yeniden sorulmaz.

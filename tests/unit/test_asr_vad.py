@@ -144,6 +144,51 @@ class TestDecisionTranscribe(unittest.TestCase):
         t2.join(timeout=3.0)
         self.assertEqual(final2.calls, 1)
 
+    def test_final_never_overlaps_long_decision_tiny(self):
+        """Tiny 2 sn'den uzun sürse bile final onunla aynı anda başlamaz."""
+        import threading
+
+        tiny = _BlockingASR("dur")
+        final = _BlockingASR("final")
+        final.release.set()
+        self.asr._partial_asr = tiny
+        self.asr._final_asr = final
+        audio = np.zeros(8000, dtype=np.float32)
+        t1 = threading.Thread(target=lambda: self.asr.transcribe_decision(audio))
+        t1.start()
+        self.assertTrue(tiny.entered.wait(timeout=3.0))
+        t2 = threading.Thread(target=lambda: self.asr.transcribe_final(audio, 1))
+        t2.start()
+        t2.join(timeout=2.4)
+        self.assertEqual(final.calls, 0, "final, bekleme süresi dolunca tiny ile aynı anda başladı")
+        tiny.release.set()
+        t1.join(timeout=3.0)
+        t2.join(timeout=3.0)
+        self.assertEqual(final.calls, 1)
+
+    def test_final_waits_for_running_partial(self):
+        """Partial döngüsü transcribe ederken final onunla aynı anda başlamaz."""
+        import threading
+
+        self.asr.close()
+        self.asr = StreamingASR(partial_interval_ms=20, debug_dir=Path(self._tmp.name))
+        partial = _BlockingASR("kısmi")
+        final = _BlockingASR("final")
+        final.release.set()
+        self.asr._partial_asr = partial
+        self.asr._final_asr = final
+        self.asr.reset()
+        self.asr.feed(np.zeros(8000, dtype=np.float32))
+        self.assertTrue(partial.entered.wait(timeout=3.0), "partial döngüsü çalışmadı")
+        audio, idx = self.asr.close_utterance()
+        t = threading.Thread(target=lambda: self.asr.transcribe_final(audio, idx))
+        t.start()
+        t.join(timeout=0.3)
+        self.assertEqual(final.calls, 0, "final, partial sürerken başladı")
+        partial.release.set()
+        t.join(timeout=3.0)
+        self.assertEqual(final.calls, 1)
+
     def test_reset_without_partials_disables_partial_loop_flag(self):
         self.asr.reset(partials=False)
         self.assertFalse(self.asr._partials_enabled)
