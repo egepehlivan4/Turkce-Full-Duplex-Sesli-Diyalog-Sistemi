@@ -92,6 +92,34 @@ class TestSnapshot(unittest.TestCase):
         self.assertIsNone(engine.audio_to_wall(200.0))
 
 
+class TestAsrReadyAtWindowMoment(unittest.TestCase):
+    """ASR sonucu, pencerenin duvar saati anında BİTMİŞSE kullanılır; ana
+    döngü pencereyi geç değerlendirse bile sonradan biten sonuç sızmaz."""
+
+    def test_result_finished_after_window_wall_time_is_not_used(self):
+        engine = DecisionEngine(SR)
+        _feed(engine, [0.0] * 10 + [0.9] * 30)  # t0=100 s; ms m -> 100 + m/1000
+        engine.begin(utt=1, onset_ms=320.0)
+        window_wall = engine.audio_to_wall(320.0 + 500.0)
+        self.assertAlmostEqual(window_wall, 100.82, places=6)
+        late = AsrAttempt(300, "geç", 0.1, -0.3, 200.0, window_wall - 0.2, window_wall + 0.01)
+        engine.add_asr(late)  # ana döngü sonucu pencereden ÖNCE topladı
+        snap = engine.snapshot(500)
+        self.assertIsNone(snap.asr, "pencere anından sonra biten ASR snapshot'a girdi")
+        self.assertTrue(snap.asr_late)
+
+    def test_result_finished_before_window_wall_time_is_used(self):
+        engine = DecisionEngine(SR)
+        _feed(engine, [0.0] * 10 + [0.9] * 30)
+        engine.begin(utt=1, onset_ms=320.0)
+        window_wall = engine.audio_to_wall(320.0 + 500.0)
+        ok = AsrAttempt(300, "zamanında", 0.1, -0.3, 200.0, window_wall - 0.2, window_wall - 0.01)
+        engine.add_asr(ok)
+        snap = engine.snapshot(500)
+        self.assertEqual(snap.asr.text, "zamanında")
+        self.assertFalse(snap.asr_late)
+
+
 class TestDurationStrategy(unittest.TestCase):
     """Y2: 750 ms karar penceresinde voiced_ms >= 600 ise INTERRUPT."""
 
