@@ -289,6 +289,7 @@ class TestNonBlockingFinal(_TmpDirCase):
         turn_ends = [r for r in records if r["event"] == "turn_end"]
         self.assertEqual(len(turn_ends), 1)
         self.assertIs(turn_ends[0]["interrupted"], True)
+        self.assertEqual(turn_ends[0]["reason"], "user")
         self.assertEqual(turn_ends[0]["played"], 0)
         interrupts = [r for r in records if r["event"] == "interrupt"]
         self.assertEqual([r["state"] for r in interrupts], [THINKING])
@@ -319,6 +320,22 @@ class TestNonBlockingFinal(_TmpDirCase):
         self.assertLess(elapsed, h.c.SHUTDOWN_TIMEOUT_S, f"kapanış {elapsed:.1f} sn sürdü")
         self.assertEqual(alive_at_close, [False, False], "ASR kapatılırken hâlâ çalışan worker vardı")
         self.assertTrue(all(not t.is_alive() for t in workers))
+
+    def test_shutdown_during_speak_is_not_an_interrupt(self):
+        h = self.make(llm_kwargs={"sentences": ("Uzun bir cümle.",)}, tts_kwargs={"audio_s": 0.5})
+        _start_turn(h)
+        self.assertTrue(h.wait_for(lambda: h.state() == SPEAK))
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            h.c._shutdown()
+
+        records = h.log_records()
+        turn_ends = [r for r in records if r["event"] == "turn_end"]
+        self.assertEqual(len(turn_ends), 1)
+        self.assertIs(turn_ends[0]["interrupted"], False)
+        self.assertEqual(turn_ends[0]["reason"], "shutdown")
+        self.assertEqual([r for r in records if r["event"] == "interrupt"], [])
+        session_end = next(r for r in records if r["event"] == "session_end")
+        self.assertEqual((session_end["interrupts"], session_end["interrupts_speak"]), (0, 0))
 
     def test_shutdown_gives_up_after_total_timeout(self):
         asr = FakeASR(texts=("bir",), final_delay_s=3.0)  # sınırdan uzun süren worker
@@ -383,6 +400,8 @@ class TestVadOnlyBehaviour(_TmpDirCase):
         h.join_workers()
 
         records = h.log_records()
+        turn_end = next(r for r in records if r["event"] == "turn_end")
+        self.assertEqual((turn_end["interrupted"], turn_end["reason"]), (True, "user"))
         decision = next(r for r in records if r["event"] == "barge_in_decision")
         self.assertEqual((decision["decision"], decision["state"]), ("INTERRUPT", SPEAK))
         interrupt = next(r for r in records if r["event"] == "interrupt")
