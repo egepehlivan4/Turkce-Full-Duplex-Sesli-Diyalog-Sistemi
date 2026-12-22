@@ -649,7 +649,12 @@ class Controller:
         if trigger == TRIGGER_WINDOW:
             for (rec_utt, at_ms), record in self._decision_asr_records.items():
                 if rec_utt == self.engine.utt and at_ms <= window_ms:
-                    record["windows"][window_ms] = record["result"] is not None
+                    # Pencere ANINDA hazır mıydı (snapshot ile aynı kural).
+                    record["windows"][window_ms] = (
+                        record["result"] is not None
+                        and record["finished_s"] is not None
+                        and record["finished_s"] <= t_wall
+                    )
             if any(a <= window_ms for a in self.engine.asr_at_ms):
                 stat = self._window_asr_stats.setdefault(window_ms, [0, 0])
                 stat[0] += 1 if snapshot.asr is not None else 0

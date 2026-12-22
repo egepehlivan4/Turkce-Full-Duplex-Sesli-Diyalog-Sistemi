@@ -211,7 +211,15 @@ class DecisionEngine:
         voiced_ms = (voiced[-1] - self.onset_ms) if voiced else 0.0
 
         effective_ms = end_ms - self.onset_ms
-        usable = [a for a in self._asr if a.at_ms <= effective_ms + 1e-6]
+        # Yalnızca pencerenin duvar saati anında BİTMİŞ ASR denemeleri: ana
+        # döngü pencereyi geç değerlendirse de sonradan biten sonuç sızmaz
+        # (kayıtlı WAV/JSONL üzerinde tekrar oynatınca aynı sonuç çıkar).
+        window_wall = self.audio_to_wall(end_ms)
+        usable = [
+            a
+            for a in self._asr
+            if a.at_ms <= effective_ms + 1e-6 and (window_wall is None or a.finished_s <= window_wall)
+        ]
         asr = max(usable, key=lambda a: a.at_ms) if usable else None
         expected = any(a <= effective_ms + 1e-6 for a in self.asr_at_ms)
         return DecisionSnapshot(
