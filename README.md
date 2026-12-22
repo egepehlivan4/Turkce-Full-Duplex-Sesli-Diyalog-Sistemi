@@ -25,18 +25,23 @@ mikrofon ──▶ VAD ──▶ StreamingASR ──▶ Controller ──▶ LLM
 |---|---|---|
 | Ses I/O | `modules/audio_io.py` | `MicStream` sürekli mikrofon okur, `SpeakerOut` anında kesilebilir şekilde hoparlöre çalar (stream program boyunca açık kalır). |
 | VAD | `modules/vad.py` | silero-vad ile ses chunk'larını işleyip `SPEECH_START` / `SPEECH_END` olayları üretir. |
-| ASR | `modules/asr.py` | `ASR` faster-whisper ile tek seferlik transcribe yapar; `StreamingASR` konuşma sürerken hızlı bir modelle (partial) ara metin, konuşma bitince daha kaliteli bir modelle (final) kesin metin üretir; pre-roll tamponu ve teşhis için `results/debug/utt_<n>.wav` kaydı içerir. |
+| ASR | `modules/asr.py` | `ASR` faster-whisper ile tek seferlik transcribe yapar; `StreamingASR` konuşma sürerken hızlı bir modelle (partial) ara metin, konuşma bitince (`close_utterance()` + worker'da `transcribe_final()`) daha kaliteli bir modelle (final) kesin metin üretir; `discard()` konuşmayı transcribe etmeden kapatır; pre-roll tamponu ve teşhis için `results/debug/utt_<n>.wav` kaydı içerir. |
 | LLM | `modules/llm.py` | Ollama `/api/chat` ile streaming sohbet; sistem promptunu `prompts/system_tr.txt`'ten okur, cümle cümle (`stream_sentences`) üretir, `cancel()` ile anında durdurulabilir. |
 | TTS | `modules/tts.py` | piper-tts ile Türkçe metni sese çevirir. |
 | Strateji | `modules/strategies.py` | Barge-in kararını verir (`INTERRUPT`/`WAIT`/`IGNORE`); şu an tek uygulama `VadOnlyStrategy` (konuşma başlar başlamaz keser). |
 | Controller | `modules/controller.py` | `LISTEN`/`THINKING`/`SPEAK` durum makinesi, konuşma geçmişi, `SessionLogger` (olay günlüğü) ve `SessionRecorder` (iki kanallı ses kaydı). |
 
 Ana döngü (mikrofon → VAD → ASR → durum kararları) tek bir thread'de
-çalışır; LLM → TTS → hoparlör cevabı ayrı bir worker thread'de üretilir
-(büyük bir asyncio dönüşümü yok, mevcut thread tabanlı modüller
-kullanılıyor). Barge-in olduğunda worker beklenmeden hoparlör susturulur,
-LLM isteği iptal edilir ve kullanıcının yeni konuşması (pre-roll dahil)
-kaybolmadan ASR'a akmaya devam eder.
+çalışır ve hiç bloklanmaz; konuşma bitince durum hemen `THINKING` olur,
+final ASR → LLM → TTS → hoparlör ayrı bir worker thread'de yapılır
+(asyncio yok, thread tabanlı). Worker'lar sıraya girer: yeni worker
+öncekini bekler, böylece aynı anda tek worker LLM/TTS/hoparlörü
+kullanır ve konuşma geçmişi sırası korunur. Barge-in olduğunda worker
+beklenmeden hoparlör susturulur, LLM isteği iptal edilir ve kullanıcının
+yeni konuşması (pre-roll dahil) kaybolmadan ASR'a akmaya devam eder.
+Strateji `IGNORE` derse o konuşma bitene kadar tekrar sorulmaz ve
+konuşma atılır; `WAIT`'te kalırken asistan susarsa konuşma normal
+kullanıcı turu olur.
 
 ## 2. Gereksinimler
 
@@ -124,8 +129,9 @@ Sonrasında canlı diyalog döngüsü başlar ve ekranda sade bir akış görün
 
 **Ctrl+C** ile çıkış temizdir: worker iptal edilir, ASR/hoparlör/mikrofon
 kapatılır, oturum ses kaydı diske yazılır ve bir özet basılır (tur
-sayısı, kesinti sayısı, yanıt gecikmesi ve kesinti gecikmesi listeleri,
-log/ses kaydı yolları).
+sayısı, kesinti sayısı — SPEAK'teki gerçek barge-in ve THINKING'deki
+kesintiler ayrı —, yanıt gecikmesi ve (yalnızca SPEAK) kesinti gecikmesi
+listeleri, log/ses kaydı yolları).
 
 `modules/controller.py` doğrudan da çalıştırılabilir (`python
 modules/controller.py`) — `main.py` ile aynı işi yapar.
@@ -139,7 +145,20 @@ oluşur:
   JSON. Olay tipleri: `session_start`, `state_change`, `vad_event`,
   `barge_in_decision`, `speech_end`, `asr_final`, `interrupt`,
   `llm_start`, `llm_sentence`, `response_latency`, `tts_start`,
-  `tts_end`, `llm_error`, `turn_end`, `mic_overflow`, `session_end`.
+  `tts_end`, `llm_error`, `turn_end`, `mic_overflow`,
+  `worker_wait_slow`/`worker_wait_done` (önceki worker'ı bekleme 2 sn'yi
+  aştıysa), `session_end`.
+  Yeni alanlar (eski alanlar korunuyor; araçlar eski loglarla da
+  çalışır): `vad_event.audio_ms` (ses akışına göre ms), `vad_event.onset_ms`
+  (yalnızca SPEECH_START: eşiği aşan ilk VAD penceresinin başı),
+  `vad_event.utt`/`speech_end.utt`/`asr_final.utt` (konuşma numarası;
+  final ASR artık worker'da geç gelebildiği için eşleme bununla
+  yapılır), `barge_in_decision.state` ve `interrupt.state` (karar
+  anındaki durum: `SPEAK` = gerçek barge-in, `THINKING` = ses çalmadan
+  iptal), `session_end.interrupts_speak`/`interrupts_thinking`.
+  `turn_end.interrupted`, THINKING'de iptal edilen turlarda da `true`.
+  `response_latency` hâlâ SPEECH_END anından ölçülür (final ASR ve
+  önceki worker'ı bekleme süresi dahil), eski loglarla karşılaştırılabilir.
 - **`<zaman>.wav`**: stereo, 16 kHz. **Sol kanal mikrofon** (kullanıcı,
   sürekli), **sağ kanal hoparlöre giden ses** (asistan, 16 kHz'e
   resample edilmiş); bir kesinti olduysa o cümlenin sesi kayıtta da tam
@@ -182,6 +201,7 @@ kullanır.
 
 | Script | Ne ölçer | Çalıştırma | Çıktı |
 |---|---|---|---|
+| `tests/unit/` | Donanımsız unit testler (standart `unittest`; mikrofon/hoparlör/whisper/Ollama/piper sahte): kesinti yarışı, IGNORE/WAIT, bloklamayan final ASR, geçmiş sırası, `onset_ms`, `vad_only` | `python -m unittest discover -s tests/unit -v` | sadece konsol (loglar geçici klasöre) |
 | `tests/test_mic.py` | Mikrofon izni/çalışırlığı (3 sn kayıt, maks. genlik) | `python tests/test_mic.py` | `test_mic.wav` (repo kökü) |
 | `tests/test_vad_guided.py` | VAD'ı yönlendirmeli senaryolarla (sessizlik, normal cümle, arada duraklama, "hı hı", vuruş sesi) test eder | `python tests/test_vad_guided.py` | `results/vad_test.txt` |
 | `tests/test_asr_offline.py` | Eski (streaming olmayan) TTS→ASR tek seferlik transcribe, RTF | `python tests/test_asr_offline.py` | sadece konsol |
@@ -251,8 +271,10 @@ içindir). Öne çıkan değişkenler:
   fırlatır. Çözüm: `pip install --upgrade "piper-tts>=1.4"`.
 - **Ctrl+C programı hemen kapatmıyor**: Whisper'ın gerçek bir transcribe
   çağrısı sürerken (saniyeler sürebilir) Python sinyali hemen işleyemez;
-  çağrı bitince (`StreamingASR`/`Controller` zaten `daemon=True` thread'ler
-  ve `join(timeout=2.0)` ile) birkaç saniye içinde temiz kapanır.
+  çağrı bitince (`StreamingASR`/`Controller` zaten `daemon=True` thread'ler;
+  Controller sürmekte olan worker'ı en fazla 3 sn bekler, sıradaki
+  worker'lar bekledikleri worker'ı bırakır) birkaç saniye içinde temiz
+  kapanır.
 - **`HF_TOKEN` / Hugging Face uyarısı**: faster-whisper modelleri ilk kez
   indirirken `huggingface_hub` bir token uyarısı basabilir; genel
   (public) modeller için zararsızdır, işlevi etkilemez.
