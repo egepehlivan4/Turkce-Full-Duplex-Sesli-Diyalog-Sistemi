@@ -41,7 +41,10 @@ SILERO_WINDOW_SAMPLES = 512
 @dataclass
 class VADEvent:
     kind: str  # "SPEECH_START" | "SPEECH_END"
-    timestamp_ms: float
+    timestamp_ms: float  # ses akışına göre olayın tetiklendiği pencerenin SONU
+    # Yalnızca SPEECH_START: eşiği aşan İLK pencerenin BAŞI (ses akışına
+    # göre ms) -- kullanıcı sesinin gerçek başlangıcına en yakın tahmin.
+    onset_ms: float | None = None
 
 
 class VAD:
@@ -120,7 +123,11 @@ class VAD:
                 self._above_since_ms = now_ms
             if not self._in_speech and (now_ms - self._above_since_ms) >= self.min_speech_ms:
                 self._in_speech = True
-                self._last_events.append(VADEvent("SPEECH_START", now_ms))
+                # _above_since_ms ilk eşik-üstü pencerenin SONU; başı bir
+                # pencere süresi öncesi.
+                window_ms = SILERO_WINDOW_SAMPLES / SILERO_SAMPLE_RATE * 1000
+                onset_ms = self._above_since_ms - window_ms
+                self._last_events.append(VADEvent("SPEECH_START", now_ms, onset_ms=onset_ms))
         else:
             self._above_since_ms = None
             if self._below_since_ms is None:
