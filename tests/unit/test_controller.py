@@ -278,21 +278,44 @@ class TestNonBlockingFinal(_TmpDirCase):
         self.assertEqual(h.c._interrupt_latencies_ms, [], "THINKING kesintisi barge-in gecikmesine karışmamalı")
         self.assertEqual(h.llm.calls, [])
 
-    def test_shutdown_with_pending_workers_does_not_hang(self):
+    def test_shutdown_waits_for_all_workers_before_closing_resources(self):
         asr = FakeASR(texts=("bir", "iki"), final_delay_s=1.0)
         h = self.make(asr=asr)
-        _start_turn(h)
+        _start_turn(h)  # birinci worker final ASR'da (1 sn)
         time.sleep(0.05)
         h.c._handle_speech_start()
         h.c._handle_speech_end()  # ikinci worker, birinciyi bekliyor
+        workers = [t for t, _ in h.c._workers]
+        self.assertEqual(len(workers), 2)
+
+        alive_at_close = []
+        asr.on_close = lambda: alive_at_close.extend(t.is_alive() for t in workers)
 
         start = time.perf_counter()
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             h.c._shutdown()
         elapsed = time.perf_counter() - start
-        self.assertLess(elapsed, 3.5, f"kapanış {elapsed:.1f} sn sürdü")
+
+        self.assertLess(elapsed, h.c.SHUTDOWN_TIMEOUT_S, f"kapanış {elapsed:.1f} sn sürdü")
+        self.assertEqual(alive_at_close, [False, False], "ASR kapatılırken hâlâ çalışan worker vardı")
+        self.assertTrue(all(not t.is_alive() for t in workers))
+
+    def test_shutdown_gives_up_after_total_timeout(self):
+        asr = FakeASR(texts=("bir",), final_delay_s=3.0)  # sınırdan uzun süren worker
+        h = self.make(asr=asr)
+        h.c.SHUTDOWN_TIMEOUT_S = 0.3
+        _start_turn(h)
+        time.sleep(0.05)
+
+        stderr = io.StringIO()
+        start = time.perf_counter()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(stderr):
+            h.c._shutdown()
+        elapsed = time.perf_counter() - start
+
+        self.assertLess(elapsed, 1.5, f"kapanış takıldı ({elapsed:.1f} sn)")
+        self.assertIn("bitmedi", stderr.getvalue())
         self.assertTrue(asr.closed)
-        time.sleep(1.2)  # geride kalan daemon worker kapalı logger'a yazmaya çalışsa da patlamamalı
 
 
 class TestVadOnlyBehaviour(_TmpDirCase):

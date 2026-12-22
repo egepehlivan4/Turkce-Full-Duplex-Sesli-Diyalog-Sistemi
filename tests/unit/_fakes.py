@@ -209,6 +209,7 @@ class FakeASR:
         self._running_finals = 0
         self.max_concurrent_finals = 0
         self.closed = False
+        self.on_close = None  # testler için: close() çağrıldığında çalışır
 
     def load(self):
         pass
@@ -252,6 +253,8 @@ class FakeASR:
         return self.transcribe_final(audio, utt_index)
 
     def close(self):
+        if self.on_close is not None:
+            self.on_close()
         self.closed = True
 
 
