@@ -1,7 +1,8 @@
 # Türkçe Full-Duplex Sesli Diyalog Sistemi
 
 TÜBİTAK 2209-A başvurusu için prototip. Amaç çalışan bir ürün değil,
-ölçülebilir bir deney: üç farklı kesinti (barge-in) stratejisini
+ölçülebilir bir deney: asistan konuşurken gelen kullanıcı sesini
+"geri bildirim / söz kesme / diğer" diye ayıran karar yöntemlerini
 karşılaştırmak.
 
 ## Ekip ve platform
@@ -14,25 +15,73 @@ karşılaştırmak.
 - Mutlak yol yazma; her zaman pathlib.Path kullan
 - Platforma/makineye bağlı her ayar config.py içinde, ortam
   değişkeninden okunacak. Kodun geri kalanı platformu bilmeyecek
-- Ses çalma: sounddevice.play() (subprocess ile sistem komutu değil)
+- Ses çalma: SpeakerOut'un kalıcı sounddevice.OutputStream'i
+  (subprocess ile sistem komutu değil)
 
 ## Stack
-- ASR: faster-whisper (model "small", compute_type "int8")
-- LLM: Ollama HTTP API, http://localhost:11434, model qwen2.5:3b
+- ASR: faster-whisper, iki kademeli: partial "tiny" (beam 1), final
+  "small"; compute_type "int8" (CPU)
+- LLM: Ollama HTTP API, http://localhost:11434, model gemma3:4b
 - TTS: piper-tts >= 1.4, Türkçe ses tr_TR-dfki-medium
 - VAD: silero-vad
 - Ses I/O: sounddevice, 16000 Hz, mono, float32
-- Eşzamanlılık: asyncio
+- Eşzamanlılık: thread tabanlı (asyncio YOK)
 
 ## Mimari
-mikrofon -> VAD -> ASR (streaming) -> controller -> LLM -> TTS -> hoparlör
+mikrofon -> VAD -> StreamingASR -> controller -> LLM -> TTS -> hoparlör
+
+- Ana thread (Controller.run): mikrofon okur, VAD ve StreamingASR'ı
+  besler, durumu değiştirir. Hiçbir zaman ağır iş yapmaz (final ASR
+  dahil).
+- StreamingASR kendi thread'inde partial üretir. Konuşma bitince ana
+  thread close_utterance() ile sesi alır; final transcribe
+  (transcribe_final) response worker'da yapılır.
+- Response worker (her tur yeni thread): önceki worker'ı bekler ->
+  final ASR -> LLM -> TTS -> SpeakerOut. Aynı anda tek worker
+  LLM/TTS/SpeakerOut kullanır; geçmiş konuşma sırasıyla yazılır.
+- SpeakerOut: program boyunca açık tek OutputStream; stop() kuyruğu
+  boşaltır, ses anında kesilir.
 
 Controller üç durumlu bir FSM:
-- LISTEN: sessiz, kullanıcıyı bekliyor
+- LISTEN: asistan sessiz, kullanıcıyı bekliyor
+- THINKING: kullanıcı turu bitti; final ASR + LLM sürüyor, henüz ses yok
 - SPEAK: TTS çalıyor, mikrofon AÇIK kalıyor
-- INTERRUPTED: kullanıcı araya girdi, TTS durduruldu
 
-Her modül aynı arayüzü uygular: start(), feed(chunk), stop()
+Barge-in kararını strateji verir (modules/strategies.py):
+INTERRUPT / WAIT / IGNORE. Kesinti olunca durum hemen LISTEN olur
+(ayrı bir INTERRUPTED durumu yok). İptal kontrolü + play() ile
+cancel + stop() aynı kilit altında yapılır.
+
+## Araştırma hedefleri
+- Yöntemler:
+  - Y1 yalnızca VAD (mevcut `vad_only`)
+  - Y2 süre eşiği
+  - Y3 bağlamsız sınıflandırıcı
+  - Y4 LLM hakemi
+  - Y5 bağlama duyarlı sınıflandırıcı
+- Karar pencereleri: 300 / 500 / 750 ms, kullanıcı sesinin GERÇEK
+  başlangıcından itibaren (log'daki `vad_event.onset_ms`, SPEECH_START
+  anı değil).
+- Metrikler: yanlış susma oranı, söz kesme yakalama oranı, karar
+  gecikmesi.
+- Kural: özellikler yalnızca karar anına kadar bilinen bilgiyi kullanır
+  (gelecekteki ses/metin/final ASR sızdırılmaz).
+- Analizde THINKING'deki kesintiler (`interrupt.state == "THINKING"`)
+  gerçek barge-in (`"SPEAK"`) ile karıştırılmaz.
+
+## Bilinen sınırlılıklar
+- LLM.cancel() / stream_tokens() yarışı: stream_tokens() başta
+  `_cancel_event.clear()` çağırır. cancel() bundan hemen önce gelirse
+  silinir; LLM ilk cümleyi boşuna üretir (worker cancel_event'i
+  kontrol ettiği için bu cümle çalınmaz). Henüz düzeltilmedi.
+- `vad_event.audio_ms`/`onset_ms` mikrofonun ilk örneğine göredir;
+  oturum WAV'ının başındaki (ısınma süresi kadar) sessizlik dolgusu
+  bu sayılara dahil değildir.
+
+## Testler
+- Donanımsız unit testler: `python -m unittest discover -s tests/unit -v`
+  (standart unittest; mikrofon/hoparlör/whisper/Ollama/piper sahte,
+  loglar geçici klasöre yazılır).
 
 ## Çalışma tarzı
 - Türkçe açıkla
