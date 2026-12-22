@@ -166,6 +166,8 @@ class FakeSpeaker:
         self._finished = threading.Event()
         self._finished.set()
         self._generation = 0
+        self._sound_start = None
+        self._sound_end = None
         # Testler için: ayarlanırsa play() sesi kuyruğa koymadan ÖNCE bunu
         # çağırır (ör. bir Event ile bekleyip yarışı zorlamak için).
         self.before_play_hook = None
@@ -180,21 +182,35 @@ class FakeSpeaker:
             generation = self._generation
             self.events.append(("play", now, threading.get_ident()))
             self._finished.clear()
+            self._sound_start = None
+            self._sound_end = None
         duration_s = len(audio) / sample_rate
 
         def _start():
             with self._lock:
                 if generation == self._generation and not self._finished.is_set():
                     self.last_sound_at = time.perf_counter()
+                    self._sound_start = self.last_sound_at
 
         def _end():
             with self._lock:
                 if generation == self._generation:
                     self._finished.set()
                     self.last_silence_at = time.perf_counter()
+                    if self._sound_start is not None:
+                        self._sound_end = self.last_silence_at
 
         threading.Timer(self.sound_delay_s, _start).start()
         threading.Timer(self.sound_delay_s + duration_s, _end).start()
+
+    @property
+    def played_ms(self) -> float:
+        """Son play()'in fiilen çaldığı süre (ses başlangıcından bitiş/stop'a ya da şimdiye)."""
+        with self._lock:
+            start, end = self._sound_start, self._sound_end
+        if start is None:
+            return 0.0
+        return ((end if end is not None else time.perf_counter()) - start) * 1000.0
 
     def wait(self):
         self._finished.wait()
@@ -202,6 +218,8 @@ class FakeSpeaker:
     def stop(self):
         with self._lock:
             self._generation += 1
+            if self._sound_start is not None and self._sound_end is None:
+                self._sound_end = time.perf_counter()
             self.events.append(("stop", time.perf_counter(), threading.get_ident()))
             self._finished.set()
             self.last_silence_at = time.perf_counter()
