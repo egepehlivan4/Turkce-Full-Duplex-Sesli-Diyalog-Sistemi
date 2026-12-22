@@ -6,9 +6,10 @@ sözünü kestiğinde (barge-in) farklı kesinti stratejilerinin davranışını
 ve gecikmesini ölçmek. Sistem; mikrofon → VAD → iki kademeli ASR →
 LLM → TTS → hoparlör hattını tek bir durum makinesiyle (`Controller`)
 birleştirir ve her oturumu (ses kaydı + olay günlüğü) analiz edilebilir
-şekilde diske yazar. Şu an tek bir strateji (`vad_only`) uygulanmış
-durumda; mimari ileride `duration`/`semantic` gibi başka stratejileri
-karşılaştırmaya göre tasarlandı.
+şekilde diske yazar. Uygulanan stratejiler: `vad_only` (Y1) ve
+`duration` (Y2, süre eşiği); karar altyapısı (`modules/decision.py`,
+`modules/context.py`) ileride sınıflandırıcı/LLM hakemi yöntemlerini
+aynı pencerelerde karşılaştırmaya göre tasarlandı.
 
 ## 1. Mimari
 
@@ -164,6 +165,25 @@ oluşur:
   (Ctrl+C kesinti sayılmaz).
   `response_latency` hâlâ SPEECH_END anından ölçülür (final ASR ve
   önceki worker'ı bekleme süresi dahil), eski loglarla karşılaştırılabilir.
+  Karar olayları (asistan sesi ONSET anında fiilen çalıyorken başlayan
+  konuşmalar):
+  - `barge_in_decision.phase`: `speak` (strateji uygulanır), `thinking`
+    (asistan sesi henüz başlamamıştı; `hook: "pre_audio"`, her
+    stratejide hemen iptal) ya da `listen`.
+  - `decision_window`: her pencere (300/500/750) için snapshot özeti
+    (`voiced_ms`, `mean_prob`, `asr_text`, `asr_late`, asistan bağlamı)
+    + stratejinin kararı, `selected`/`applied`, `compute_ms`.
+  - `decision`: uygulanan karar; `decision_latency_ms` gerçek ses
+    başlangıcından (onset) karara kadar, `compute_ms` yalnızca hesap.
+  - `decision_asr`: karar tiny'sinin her denemesi (başlama/bitiş,
+    `transcribe_ms`, metin, `no_speech_prob`, `avg_logprob`,
+    `windows_in_time`); `asr_busy`: tiny o an çalıştırılamadı.
+  - `assistant_finished`: asistan karardan önce sustu; konuşma normal
+    tur oldu, karar sayılmaz. `invalid_decision`: strateji karar
+    penceresinde INTERRUPT/IGNORE dışında bir şey döndü (INTERRUPT
+    uygulanır).
+  - `interrupt.phase`, `session_end.decisions`/`decision_latency_median_ms`/
+    `decision_latency_p95_ms`/`asr_in_time`.
 - **`<zaman>.wav`**: stereo, 16 kHz. **Sol kanal mikrofon** (kullanıcı,
   sürekli), **sağ kanal hoparlöre giden ses** (asistan, 16 kHz'e
   resample edilmiş); bir kesinti olduysa o cümlenin sesi kayıtta da tam
@@ -240,7 +260,11 @@ içindir). Öne çıkan değişkenler:
 | `LLM_TIMEOUT_S` | `30` | Ollama isteği zaman aşımı (sn). |
 | `LLM_COMPARE_MODELS` | `qwen2.5:3b,qwen2.5:7b,gemma3:4b` | `tests/compare_llm.py`'nin karşılaştırdığı modeller. |
 | `TTS_VOICE` | `tr_TR-dfki-medium` | piper Türkçe ses modeli adı. |
-| `BARGE_IN_STRATEGY` | `vad_only` | Kesinti stratejisi (şu an tek seçenek). |
+| `BARGE_IN_STRATEGY` | `vad_only` | Kesinti stratejisi: `vad_only` (Y1) ya da `duration` (Y2). |
+| `DECISION_WINDOWS_MS` | `300,500,750` | Loglanan karar pencereleri (onset'ten ms). |
+| `BARGE_IN_DECISION_WINDOW_MS` | `750` | Kararın uygulandığı pencere (listede olmalı). |
+| `BARGE_IN_MIN_DURATION_MS` | `600` | Y2 eşiği (geçici). |
+| `DECISION_ASR_AT_MS` / `DECISION_ASR_PREROLL_MS` | `300,550` / `200` | Karar tiny ASR'ının çalıştığı anlar ve onset öncesi eklenen ses. |
 | `INPUT_DEVICE` / `OUTPUT_DEVICE` | *(boş)* | Belirli bir ses cihazı seçmek için (boşsa sistem varsayılanı). |
 
 (Tam liste için `.env.example` dosyasına bakın; `python config.py` tüm
@@ -249,9 +273,13 @@ içindir). Öne çıkan değişkenler:
 ## 8. Sınırlılıklar
 
 - **Kulaklık zorunlu** — yankı giderme yok (bkz. Gereksinimler).
-- Şu an yalnızca **`vad_only`** stratejisi uygulanmış durumda (konuşma
-  başlar başlamaz keser); `duration`/`semantic` stratejiler için
-  arayüz (`modules/strategies.py`) hazır ama henüz yazılmadı.
+- Uygulanan stratejiler: **`vad_only`** (Y1) ve **`duration`** (Y2).
+  Y2 kısa bir "dur"u kaçırır (beklenen zayıflık); kısa başlayıp uzayan
+  konuşma ("hı hı ... dur bir şey soracağım") karar penceresinde kısa
+  göründüğü için TAMAMEN yok sayılır.
+- 300 ms penceresi pratikte geriye dönük değerlendirilir (SPEECH_START
+  onset'ten ~290-320 ms sonra gelir) ve onset+300'deki tiny o pencereye
+  hiç yetişmez.
 - **Küçük LLM** (`gemma3:4b`) bazen "tek kısa cümle" kuralını bozabilir
   ya da yanlış/uydurma bilgi verebilir; `prompts/system_tr.txt` bunu
   azaltmaya çalışır ama garanti etmez.
