@@ -518,7 +518,18 @@ class Controller:
         if self._shutting_down.is_set():
             return
 
-        result = self.asr.transcribe_final(audio, utt_index)
+        try:
+            result = self.asr.transcribe_final(audio, utt_index)
+        except Exception as exc:
+            # Final ASR çöktü (model/disk/bellek hatası): durum THINKING'de
+            # takılmasın; hata loglanır, iptal edilmediyse LISTEN'a dönülür.
+            # Sonraki worker'lar bu worker'ı join ettiği için çalışmaya devam eder.
+            self.logger.log("asr_error", utt=utt_id, error=f"{type(exc).__name__}: {exc}")
+            self._ui(f"[ASR hata: {exc}]")
+            with self._playback_lock:
+                if not cancel_event.is_set():
+                    self._set_state(LISTEN)
+            return
         self.logger.log(
             "asr_final",
             text=result.text,

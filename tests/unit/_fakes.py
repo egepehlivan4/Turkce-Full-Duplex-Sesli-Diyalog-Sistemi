@@ -246,6 +246,8 @@ class FakeASR:
         with self._lock:
             self._running_finals -= 1
             self.final_calls.append((utt_index, start, end))
+        if isinstance(text, BaseException):  # testler: texts içinde istisna = hata taklidi
+            raise text
         return TranscriptionResult(text=text, no_speech_prob=0.0, avg_logprob=0.0)
 
     def finalize(self):

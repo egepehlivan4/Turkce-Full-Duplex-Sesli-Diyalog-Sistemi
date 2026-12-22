@@ -227,6 +227,26 @@ class TestNonBlockingFinal(_TmpDirCase):
         self.assertEqual(h.llm.calls, [], "boş metinde LLM çağrıldı")
         self.assertEqual(h.c.history, [], "boş metin geçmişe eklendi")
 
+    def test_final_asr_error_logs_and_returns_to_listen(self):
+        asr = FakeASR(texts=(RuntimeError("model bozuk"), "ikinci"), final_delay_s=0.05)
+        h = self.make(asr=asr, llm_kwargs={"sentences": ("Tamam.",)})
+        _start_turn(h)
+        self.assertTrue(h.wait_for(lambda: h.state() == LISTEN), f"ASR hatasında durum {h.state()}'te kaldı")
+        h.join_workers()
+
+        records = h.log_records()
+        errors = [r for r in records if r["event"] == "asr_error"]
+        self.assertEqual(len(errors), 1)
+        self.assertIn("model bozuk", errors[0]["error"])
+        self.assertEqual(errors[0]["utt"], 0)  # run() dışında sürülünce utt sayacı artmaz
+        self.assertEqual(h.llm.calls, [])
+        self.assertEqual(h.c.history, [])
+
+        # Sonraki konuşma normal çalışmaya devam eder.
+        _start_turn(h)
+        self.assertTrue(h.wait_for(lambda: len(h.llm.calls) == 1 and h.state() == LISTEN, timeout=3.0))
+        self.assertEqual(h.llm.calls[0][-1], {"role": "user", "content": "ikinci"})
+
     def test_two_utterances_during_final_asr_keep_order_and_single_worker(self):
         asr = FakeASR(texts=("bir", "iki", "üç"), final_delay_s=0.3)
         h = self.make(asr=asr, llm_kwargs={"sentences": ("Tamam.",)})
