@@ -127,6 +127,10 @@ class Settings:
     barge_in_decision_window_ms: int
     # Y2 (duration): voiced_ms bu değere ulaşırsa INTERRUPT.
     barge_in_min_duration_ms: int
+    # Karar için tiny ASR: onset'ten itibaren hangi anlara kadarki sesle
+    # çalışır ve başına onset öncesinden kaç ms eklenir.
+    decision_asr_at_ms: tuple
+    decision_asr_preroll_ms: int
 
 
 def _load() -> Settings:
@@ -177,6 +181,8 @@ def _load() -> Settings:
         barge_in_decision_window_ms=_get_int("BARGE_IN_DECISION_WINDOW_MS", 750),
         # Geçici varsayılan; doğrulama kümesinde ayarlanacak.
         barge_in_min_duration_ms=_get_int("BARGE_IN_MIN_DURATION_MS", 600),
+        decision_asr_at_ms=_get_int_list("DECISION_ASR_AT_MS", [300, 550]),
+        decision_asr_preroll_ms=_get_int("DECISION_ASR_PREROLL_MS", 200),
     )
 
 

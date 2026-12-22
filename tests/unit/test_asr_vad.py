@@ -68,6 +68,89 @@ class TestStreamingASR(unittest.TestCase):
         self.assertEqual(len(self.asr._audio), 0)
 
 
+class _BlockingASR:
+    """transcribe_detailed içinde bir Event'i bekleyen sahte model."""
+
+    def __init__(self, text: str):
+        import threading
+
+        self.text = text
+        self.entered = threading.Event()
+        self.release = threading.Event()
+        self.calls = 0
+
+    def transcribe_detailed(self, audio, sample_rate, beam_size=None):
+        self.calls += 1
+        self.entered.set()
+        self.release.wait(timeout=5.0)
+        return TranscriptionResult(text=self.text, no_speech_prob=0.0, avg_logprob=0.0)
+
+
+class TestDecisionTranscribe(unittest.TestCase):
+    """Karar tiny'si final ASR ya da başka bir tiny ile çakışmaz."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.asr = StreamingASR(partial_interval_ms=600000, debug_dir=Path(self._tmp.name))
+
+    def tearDown(self):
+        self.asr.close()
+        self._tmp.cleanup()
+
+    def test_decision_returns_none_while_another_decision_runs(self):
+        import threading
+
+        blocking = _BlockingASR("dur")
+        self.asr._partial_asr = blocking
+        audio = np.zeros(8000, dtype=np.float32)
+        results = []
+        t = threading.Thread(target=lambda: results.append(self.asr.transcribe_decision(audio)))
+        t.start()
+        self.assertTrue(blocking.entered.wait(timeout=3.0))
+        self.assertIsNone(self.asr.transcribe_decision(audio), "ikinci tiny meşgulken çalıştı")
+        blocking.release.set()
+        t.join(timeout=3.0)
+        self.assertEqual(results[0].text, "dur")
+        self.assertEqual(blocking.calls, 1)
+
+    def test_decision_returns_none_while_final_runs_and_final_waits_for_decision(self):
+        import threading
+
+        final = _BlockingASR("final")
+        self.asr._final_asr = final
+        self.asr._partial_asr = _FixedASR("dur")
+        audio = np.zeros(8000, dtype=np.float32)
+        t = threading.Thread(target=lambda: self.asr.transcribe_final(audio, 1))
+        t.start()
+        self.assertTrue(final.entered.wait(timeout=3.0))
+        self.assertIsNone(self.asr.transcribe_decision(audio), "tiny final sürerken çalıştı")
+        final.release.set()
+        t.join(timeout=3.0)
+
+        # Tersi: tiny sürerken final başlamaz, tiny bitince başlar.
+        tiny = _BlockingASR("dur")
+        self.asr._partial_asr = tiny
+        self.asr._final_asr = final2 = _BlockingASR("final2")
+        final2.release.set()
+        t1 = threading.Thread(target=lambda: self.asr.transcribe_decision(audio))
+        t1.start()
+        self.assertTrue(tiny.entered.wait(timeout=3.0))
+        t2 = threading.Thread(target=lambda: self.asr.transcribe_final(audio, 2))
+        t2.start()
+        t2.join(timeout=0.2)
+        self.assertEqual(final2.calls, 0, "final, tiny sürerken başladı")
+        tiny.release.set()
+        t1.join(timeout=3.0)
+        t2.join(timeout=3.0)
+        self.assertEqual(final2.calls, 1)
+
+    def test_reset_without_partials_disables_partial_loop_flag(self):
+        self.asr.reset(partials=False)
+        self.assertFalse(self.asr._partials_enabled)
+        self.asr.reset()
+        self.assertTrue(self.asr._partials_enabled)
+
+
 class _ScriptedVAD(VAD):
     """Gerçek VAD durum makinesi, sahte model olasılıklarıyla."""
 

@@ -236,9 +236,14 @@ class FakeASR:
     discard) hem eski (finalize) arayüzü vardır; böylece aynı testler eski
     kodda da çalıştırılabilir."""
 
-    def __init__(self, texts=("merhaba",), final_delay_s=0.0):
+    def __init__(self, texts=("merhaba",), final_delay_s=0.0, decision_text="dur", decision_delay_s=0.02):
         self.texts = list(texts)
         self.final_delay_s = final_delay_s
+        self.decision_text = decision_text
+        self.decision_delay_s = decision_delay_s
+        self.decision_calls = []  # [(ses_uzunluğu_örnek, başla, bitir)]
+        self.partials_enabled = []  # her reset()'teki partials değeri
+        self._decision_lock = threading.Lock()
         self._lock = threading.Lock()
         self._utt_index = 0
         self.partials = []
@@ -261,10 +266,22 @@ class FakeASR:
     def feed(self, chunk):
         pass
 
-    def reset(self):
+    def reset(self, partials=True):
         with self._lock:
             self._utt_index += 1
             self.partials = []
+            self.partials_enabled.append(partials)
+
+    def transcribe_decision(self, audio):
+        if not self._decision_lock.acquire(blocking=False):
+            return None  # meşgul (asr_busy)
+        try:
+            start = time.perf_counter()
+            time.sleep(self.decision_delay_s)
+            self.decision_calls.append((len(audio), start, time.perf_counter()))
+            return TranscriptionResult(text=self.decision_text, no_speech_prob=0.1, avg_logprob=-0.4)
+        finally:
+            self._decision_lock.release()
 
     def discard(self):
         self.discard_count += 1
