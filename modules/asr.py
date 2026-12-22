@@ -35,7 +35,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import SETTINGS
 
 WHISPER_SAMPLE_RATE = 16000
-LANGUAGE = "tr"
 
 # Bundan daha kısa ses hiç transcribe edilmez: whisper çok kısa/gürültü
 # parçalarında sıkça halüsinasyon üretir ("Altyazı M.K." gibi).
@@ -130,7 +129,7 @@ class ASR:
         model = self.load()
         audio_16k = _resample(audio, sample_rate, WHISPER_SAMPLE_RATE)
 
-        kwargs = {"language": LANGUAGE, "condition_on_previous_text": False}
+        kwargs = {"language": SETTINGS.asr_language, "condition_on_previous_text": False}
         if beam_size is not None:
             kwargs["beam_size"] = beam_size
 
@@ -153,7 +152,7 @@ class ASR:
     def transcribe_file(self, path: Path) -> str:
         model = self.load()
         segments, _info = model.transcribe(
-            str(path), language=LANGUAGE, condition_on_previous_text=False
+            str(path), language=SETTINGS.asr_language, condition_on_previous_text=False
         )
         return " ".join(segment.text.strip() for segment in segments).strip()
 
