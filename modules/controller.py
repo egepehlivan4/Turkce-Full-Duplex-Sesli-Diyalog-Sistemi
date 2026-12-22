@@ -449,11 +449,19 @@ class Controller:
         self.logger.log("barge_in_decision", hook="on_partial", decision=decision, state=state)
         self._apply_decision(decision, state)
 
-    def _do_interrupt(self, state: str) -> None:
-        """state: kesinti kararının verildiği andaki durum (SPEAK = gerçek
-        barge-in, THINKING = asistan henüz ses çalmadan iptal)."""
+    def _do_interrupt(self, decision_state: str) -> None:
+        """decision_state: kesinti kararının verildiği andaki durum. Durum
+        kilit altında YENİDEN okunur: worker karar ile bu an arasında
+        doğal olarak bitip LISTEN'a döndüyse kesilecek bir şey yoktur;
+        kesinti ve gecikmesi SAYILMAZ (konuşma normal kullanıcı turu olur).
+        Sayımda kilit altındaki durum kullanılır (SPEAK = gerçek barge-in,
+        THINKING = asistan henüz ses çalmadan iptal)."""
         interrupt_at = time.perf_counter()
         with self._playback_lock:
+            state = self._get_state()
+            if state == LISTEN:
+                self.logger.log("interrupt_skipped", reason="already_listen", decision_state=decision_state)
+                return
             self._worker_cancel.set()
             self.speaker.stop()
             self._set_state(LISTEN)
