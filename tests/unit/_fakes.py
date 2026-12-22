@@ -325,6 +325,7 @@ class ScriptedMic:
         self.n_chunks = n_chunks
         self.pace_s = pace_s
         self._i = 0
+        self.last_chunk_time = None
 
     def start(self):
         pass
@@ -337,6 +338,10 @@ class ScriptedMic:
             raise KeyboardInterrupt
         time.sleep(self.pace_s)
         self._i += 1
+        self.last_chunk_time = time.perf_counter()
+        return self.chunk_for(self._i)
+
+    def chunk_for(self, i: int):
         return CHUNK
 
 

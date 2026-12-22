@@ -43,7 +43,9 @@ Tek başına çalıştırma (canlı diyalog):
 """
 
 import json
+import math
 import queue
+import statistics
 import sys
 import threading
 import time
@@ -336,6 +338,10 @@ class Controller:
         self._interrupt_counts_by_state = {SPEAK: 0, THINKING: 0}
         self._response_latencies_ms = []
         self._interrupt_latencies_ms = []
+        # Karar istatistikleri (oturum özeti için).
+        self._decision_stats = []  # [{"decision", "source", "latency_ms", "compute_ms"}]
+        self._assistant_finished_count = 0
+        self._window_asr_stats = {}  # pencere_ms -> [yetişti, toplam]
 
     # --- kurulum -----------------------------------------------------
 
@@ -423,8 +429,10 @@ class Controller:
             self._shutdown()
 
     def _chunk_arrival_time(self) -> float:
-        """Son okunan mikrofon chunk'ının geliş zamanı (perf_counter)."""
-        return time.perf_counter()
+        """Son okunan mikrofon chunk'ının callback'e geliş zamanı
+        (perf_counter); MicStream bunu vermiyorsa okuma anı."""
+        arrival = getattr(self.mic, "last_chunk_time", None)
+        return arrival if arrival is not None else time.perf_counter()
 
     def _handle_speech_start(self, event=None, onset_wall: float | None = None) -> None:
         """event: VAD SPEECH_START olayı (onset_ms taşır). onset_wall
@@ -498,6 +506,9 @@ class Controller:
             decision_latency_ms=latency_ms,
             compute_ms=compute_ms,
             **extra,
+        )
+        self._decision_stats.append(
+            {"decision": decision, "source": source, "latency_ms": latency_ms, "compute_ms": compute_ms}
         )
         self._ui(f"[karar] {decision} ({source}, {latency_ms:.0f} ms)" if latency_ms is not None else f"[karar] {decision}")
 
@@ -621,6 +632,7 @@ class Controller:
         """Asistan karar verilmeden kendiliğinden sustu: konuşma normal
         kullanıcı turu olur; karar SAYILMAZ."""
         self._utt_mode = UTT_TURN
+        self._assistant_finished_count += 1
         self.logger.log("assistant_finished", utt=self._utt_id)
 
     def _evaluate_window(self, window_ms: float, trigger: str) -> None:
@@ -638,6 +650,10 @@ class Controller:
             for (rec_utt, at_ms), record in self._decision_asr_records.items():
                 if rec_utt == self.engine.utt and at_ms <= window_ms:
                     record["windows"][window_ms] = record["result"] is not None
+            if any(a <= window_ms for a in self.engine.asr_at_ms):
+                stat = self._window_asr_stats.setdefault(window_ms, [0, 0])
+                stat[0] += 1 if snapshot.asr is not None else 0
+                stat[1] += 1
         decision = self.strategy.on_window(snapshot)
         compute_ms = (time.perf_counter() - compute_start) * 1000
 
@@ -1094,9 +1110,31 @@ class Controller:
             interrupts=self._interrupt_count,
             interrupts_speak=self._interrupt_counts_by_state.get(SPEAK, 0),
             interrupts_thinking=self._interrupt_counts_by_state.get(THINKING, 0),
+            **self._decision_summary(),
         )
         self.logger.close()
         self._print_summary(wav_path)
+
+    def _decision_summary(self) -> dict:
+        """Karar sayıları, gecikme medyanı/%95'i ve pencere başına ASR yetişme."""
+        counts = {}
+        for d in self._decision_stats:
+            key = f"{d['decision']}/{d['source']}"
+            counts[key] = counts.get(key, 0) + 1
+        latencies = [d["latency_ms"] for d in self._decision_stats]
+        computes = [d["compute_ms"] for d in self._decision_stats]
+        return {
+            "decisions": counts,
+            "assistant_finished": self._assistant_finished_count,
+            "decision_latency_median_ms": statistics.median([v for v in latencies if v is not None])
+            if any(v is not None for v in latencies)
+            else None,
+            "decision_latency_p95_ms": _percentile(latencies, 95),
+            "compute_median_ms": statistics.median([v for v in computes if v is not None])
+            if any(v is not None for v in computes)
+            else None,
+            "asr_in_time": {str(int(w)): stat for w, stat in sorted(self._window_asr_stats.items())},
+        }
 
     def _print_summary(self, wav_path: Path = None) -> None:
         print("\n=== Oturum özeti ===")
@@ -1120,9 +1158,32 @@ class Controller:
             for i, ms in enumerate(self._interrupt_latencies_ms, 1):
                 print(f"  kesinti {i}: {ms:.0f} ms")
 
+        summary = self._decision_summary()
+        if summary["decisions"] or summary["assistant_finished"]:
+            print("\nKararlar (asistan konuşurken başlayan konuşmalar):")
+            for key, count in sorted(summary["decisions"].items()):
+                print(f"  {key}: {count}")
+            print(f"  assistant_finished (karar sayılmaz): {summary['assistant_finished']}")
+            if summary["decision_latency_median_ms"] is not None:
+                print(
+                    f"  Karar gecikmesi (gerçek ses başlangıcı -> karar): medyan "
+                    f"{summary['decision_latency_median_ms']:.0f} ms, %95 {summary['decision_latency_p95_ms']:.0f} ms"
+                )
+            for window, (ok, total) in summary["asr_in_time"].items():
+                print(f"  {window} ms penceresi: ASR yetişti {ok}/{total}")
+
         print(f"\nOturum log kaydı: {self.logger.path}")
         if wav_path is not None:
             print(f"Oturum ses kaydı: {wav_path}")
+
+
+def _percentile(values: list, q: float) -> float | None:
+    """En yakın sıra yöntemiyle yüzdelik (q: 0-100)."""
+    ordered = sorted(v for v in values if v is not None)
+    if not ordered:
+        return None
+    rank = max(1, math.ceil(q / 100.0 * len(ordered)))
+    return ordered[rank - 1]
 
 
 def main() -> None:
