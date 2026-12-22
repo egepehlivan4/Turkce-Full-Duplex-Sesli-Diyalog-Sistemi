@@ -168,6 +168,7 @@ class FakeSpeaker:
         self._generation = 0
         self._sound_start = None
         self._sound_end = None
+        self._play_id = 0  # play()'in döndürdüğü cümle kimliği (stop() değiştirmez)
         # Testler için: ayarlanırsa play() sesi kuyruğa koymadan ÖNCE bunu
         # çağırır (ör. bir Event ile bekleyip yarışı zorlamak için).
         self.before_play_hook = None
@@ -180,6 +181,8 @@ class FakeSpeaker:
         with self._lock:
             self._generation += 1
             generation = self._generation
+            self._play_id += 1
+            play_id = self._play_id
             self.events.append(("play", now, threading.get_ident()))
             self._finished.clear()
             self._sound_start = None
@@ -202,15 +205,19 @@ class FakeSpeaker:
 
         threading.Timer(self.sound_delay_s, _start).start()
         threading.Timer(self.sound_delay_s + duration_s, _end).start()
+        return play_id
+
+    def playback_position(self):
+        """(son play()'in kimliği, fiilen çaldığı ms: ses başlangıcından bitiş/stop'a ya da şimdiye)."""
+        with self._lock:
+            start, end, sid = self._sound_start, self._sound_end, self._play_id
+        if start is None:
+            return sid, 0.0
+        return sid, ((end if end is not None else time.perf_counter()) - start) * 1000.0
 
     @property
     def played_ms(self) -> float:
-        """Son play()'in fiilen çaldığı süre (ses başlangıcından bitiş/stop'a ya da şimdiye)."""
-        with self._lock:
-            start, end = self._sound_start, self._sound_end
-        if start is None:
-            return 0.0
-        return ((end if end is not None else time.perf_counter()) - start) * 1000.0
+        return self.playback_position()[1]
 
     def wait(self):
         self._finished.wait()

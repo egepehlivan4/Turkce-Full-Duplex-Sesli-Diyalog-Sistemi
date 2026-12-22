@@ -976,7 +976,7 @@ class Controller:
                         interrupted = True
                         break
                     play_call_time = time.perf_counter()
-                    self.speaker.play(audio, sample_rate)
+                    sentence_id = self.speaker.play(audio, sample_rate)
                 actual_start = self._poll_actual_sound_start(play_call_time)
                 self.recorder.add_speaker_audio(actual_start, audio, sample_rate)
                 segment = {
@@ -1002,8 +1002,11 @@ class Controller:
                 self.logger.log("tts_start", text=sentence)
                 self.speaker.wait()
                 self.logger.log("tts_end", text=sentence)
+                played_id, played_ms = self.speaker.playback_position()
+                if played_id != sentence_id:
+                    played_ms = segment["duration_ms"]  # beklenmez: tek worker oynatır
                 with self._timeline_lock:
-                    segment["end_s"] = actual_start + self.speaker.played_ms / 1000.0
+                    segment["end_s"] = actual_start + played_ms / 1000.0
                     segment["completed"] = not cancel_event.is_set()
 
                 if cancel_event.is_set():
