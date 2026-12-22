@@ -68,6 +68,16 @@ cancel + stop() aynı kilit altında yapılır.
   (gelecekteki ses/metin/final ASR sızdırılmaz).
 - Analizde THINKING'deki kesintiler (`interrupt.state == "THINKING"`)
   gerçek barge-in (`"SPEAK"`) ile karıştırılmaz.
+- Karar altyapısı: `modules/decision.py` (DecisionEngine, donanımsız,
+  zaman ekseni ses akışı; ileride kayıtlı WAV'larda da aynı kod),
+  `modules/context.py` (asistan bağlamı, saf fonksiyonlar). Konuşmanın
+  fazı durum değişkeninden değil, ONSET anında asistan sesi fiilen
+  çalıyor muydu diye belirlenir (iki cümle arası boşluk da SPEAK).
+  Asistan sesi başlamadan başlayan konuşma her stratejide hemen iptal.
+- Bağlam özelliklerinde "söylenen kelime / cümledeki TOPLAM kelime"
+  oranı KULLANILMAZ: insan konuşmasında cümlenin toplam uzunluğu karar
+  anında bilinmez; TTS metninden alınırsa geleceği sızdırır ve etiketi
+  (cümle sonuna yakın araya girme = geri bildirim) ele verir.
 
 ## Bilinen sınırlılıklar
 - LLM.cancel() / stream_tokens() yarışı: stream_tokens() başta
@@ -82,6 +92,11 @@ cancel + stop() aynı kilit altında yapılır.
   tuttuğu için yeni konuşmanın partial'ları o süre üretilmez; partial'a
   dayanan yöntemler (Y2-Y5) bu durumlarda karar penceresinde metin
   görmeyebilir.
+- Y2 (duration) kısa başlayıp uzayan konuşmayı ("hı hı ... dur bir şey
+  soracağım") karar penceresinde kısa gördüğü için TAMAMEN yok sayar;
+  karar bir kez verilir, konuşma uzasa da yeniden sorulmaz.
+- 300 ms penceresi SPEECH_START'tan (~290-320 ms) sonra geriye dönük
+  değerlendirilir; onset+300'deki karar tiny'si bu pencereye yetişmez.
 - `vad_event.audio_ms`/`onset_ms` mikrofonun ilk örneğine göredir;
   oturum WAV'ının başındaki (ısınma süresi kadar) sessizlik dolgusu
   bu sayılara dahil değildir.
