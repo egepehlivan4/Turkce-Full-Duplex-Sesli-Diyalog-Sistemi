@@ -338,6 +338,40 @@ class TestNonBlockingFinal(_TmpDirCase):
         self.assertTrue(asr.closed)
 
 
+class TestInterruptAfterWorkerFinished(_TmpDirCase):
+    """Strateji SPEAK'te INTERRUPT dedi ama worker o arada doğal olarak
+    bitip LISTEN'a döndü: kesinti ve gecikme sayılmamalı, konuşma normal
+    kullanıcı turu olmalı. Yarış, durum doğrudan LISTEN'a çekilerek
+    deterministik kurulur."""
+
+    def test_interrupt_not_counted_when_worker_already_finished(self):
+        h = self.make(asr=FakeASR(texts=("birinci", "ikinci")), llm_kwargs={"sentences": ("Tamam.",)})
+        _start_turn(h)
+        self.assertTrue(h.wait_for(lambda: len(h.llm.calls) == 1 and h.state() == LISTEN, timeout=3.0))
+        h.join_workers()
+        plays_before = len(h.speaker.plays())
+
+        # Karar anında durum SPEAK görülmüştü; _do_interrupt çalıştığında worker bitmiş.
+        h.c._handle_speech_start()  # LISTEN: normal konuşma başlangıcı (asr.reset)
+        h.c._utt_mode = "pending"
+        h.c._apply_decision("INTERRUPT", SPEAK)
+
+        self.assertEqual(h.c._interrupt_count, 0)
+        self.assertEqual(h.c._interrupt_counts_by_state, {SPEAK: 0, THINKING: 0})
+        self.assertEqual(h.c._interrupt_latencies_ms, [])
+        records = h.log_records()
+        self.assertEqual([r for r in records if r["event"] == "interrupt"], [])
+        skipped = [r for r in records if r["event"] == "interrupt_skipped"]
+        self.assertEqual(len(skipped), 1)
+        self.assertEqual(skipped[0]["decision_state"], SPEAK)
+
+        # Konuşma bitince normal kullanıcı turu olur.
+        h.c._handle_speech_end()
+        self.assertTrue(h.wait_for(lambda: len(h.llm.calls) == 2 and h.state() == LISTEN, timeout=3.0))
+        self.assertEqual(h.llm.calls[1][-1], {"role": "user", "content": "ikinci"})
+        self.assertEqual(len(h.speaker.plays()), plays_before + 1)
+
+
 class TestVadOnlyBehaviour(_TmpDirCase):
     def test_vad_only_interrupts_immediately_in_speak(self):
         h = self.make(llm_kwargs={"sentences": ("Uzun bir cümle.",)}, tts_kwargs={"audio_s": 0.5})
