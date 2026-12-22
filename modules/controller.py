@@ -68,6 +68,20 @@ UTT_PENDING = "pending"  # asistan konuşurken başladı, strateji henüz WAIT
 UTT_IGNORED = "ignored"  # strateji IGNORE dedi: bitince atılır, bir daha sorulmaz
 
 
+class _CancelEvent(threading.Event):
+    """Worker'ın iptal bayrağı + iptalin nedeni ("user" = kullanıcı
+    kesintisi, "shutdown" = Ctrl+C). İlk neden korunur."""
+
+    def __init__(self):
+        super().__init__()
+        self.reason: str | None = None
+
+    def cancel(self, reason: str) -> None:
+        if not self.is_set():
+            self.reason = reason
+        self.set()
+
+
 def _resample(audio: np.ndarray, orig_sr: int, target_sr: int) -> np.ndarray:
     """Basit lineer interpolasyonla yeniden örnekleme (ek bağımlılık
     gerektirmez; modules/asr.py ve modules/audio_io.py'deki kopyalarla
@@ -257,10 +271,10 @@ class Controller:
         self.history = []  # [{"role": "user"/"assistant", "content": ...}]
 
         self._worker_thread: threading.Thread | None = None
-        self._worker_cancel = threading.Event()
+        self._worker_cancel = _CancelEvent()
         # Bitmemiş olabilecek tüm worker'lar (kapanışta hepsi iptal edilip
         # beklenir). Yalnızca ana thread değiştirir.
-        self._workers: list[tuple[threading.Thread, threading.Event]] = []
+        self._workers: list[tuple[threading.Thread, _CancelEvent]] = []
         # İptal kontrolü + speaker.play() (worker) ile cancel + speaker.stop()
         # (_do_interrupt) bu kilitle atomik yapılır: iptal edilmiş bir
         # worker yeni ses başlatamaz ve durumu değiştiremez. Kilit, sesin
@@ -420,7 +434,7 @@ class Controller:
         self._set_state(THINKING)
 
         previous_worker = self._worker_thread
-        self._worker_cancel = threading.Event()
+        self._worker_cancel = _CancelEvent()
         self._worker_thread = threading.Thread(
             target=self._response_worker,
             args=(audio, utt_index, self._utt_id, speech_end_at, previous_worker, self._worker_cancel),
@@ -462,7 +476,7 @@ class Controller:
             if state == LISTEN:
                 self.logger.log("interrupt_skipped", reason="already_listen", decision_state=decision_state)
                 return
-            self._worker_cancel.set()
+            self._worker_cancel.cancel("user")
             self.speaker.stop()
             self._set_state(LISTEN)
         self.llm.cancel()
@@ -516,7 +530,7 @@ class Controller:
         utt_id: int,
         speech_end_at: float,
         previous_worker: threading.Thread | None,
-        cancel_event: threading.Event,
+        cancel_event: _CancelEvent,
     ) -> None:
         """Final ASR -> (önceki worker'ı bekle) -> LLM -> TTS -> SpeakerOut.
         İptal edilse bile kullanıcının metni geçmişe (konuşma sırasıyla)
@@ -560,6 +574,7 @@ class Controller:
 
         played_sentences = []
         interrupted = False
+        llm_failed = False
         first_sentence = True
 
         try:
@@ -607,15 +622,22 @@ class Controller:
                 played_sentences.append(sentence)
                 self._ui(f"Asistan: {sentence}")
         except RuntimeError as exc:
+            llm_failed = True
             self.logger.log("llm_error", error=str(exc))
             self._ui(f"[LLM hata: {exc}]")
         finally:
             self.history.append({"role": "user", "content": user_text})
             if played_sentences:
                 self.history.append({"role": "assistant", "content": " ".join(played_sentences)})
-            # THINKING'de (ilk ses çalmadan) iptal edilen turlar da kesilmiş sayılır.
-            interrupted = interrupted or cancel_event.is_set()
-            self.logger.log("turn_end", interrupted=interrupted, played=len(played_sentences))
+            # reason: "user" (kullanıcı kesintisi; THINKING'de, ilk ses çalmadan
+            # iptal edilen turlar dahil), "shutdown" (Ctrl+C; kesinti SAYILMAZ),
+            # "error" (LLM hatası) ya da "completed".
+            if cancel_event.is_set():
+                reason = getattr(cancel_event, "reason", None) or "user"
+            else:
+                reason = "error" if llm_failed else "completed"
+            interrupted = reason == "user"
+            self.logger.log("turn_end", interrupted=interrupted, played=len(played_sentences), reason=reason)
             with self._playback_lock:
                 if not cancel_event.is_set():
                     self._set_state(LISTEN)
@@ -646,7 +668,7 @@ class Controller:
             return
         with self._playback_lock:
             for _thread, cancel_event in workers:
-                cancel_event.set()
+                cancel_event.cancel("shutdown")
             self.speaker.stop()
         self.llm.cancel()
 
