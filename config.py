@@ -63,6 +63,11 @@ def _get_path(name: str, default: Path) -> Path:
     return Path(value) if value else default
 
 
+def _get_int_list(name: str, default: list) -> tuple:
+    """Virgülle ayrılmış tamsayı listesi (ör. "300,500,750")."""
+    return tuple(int(item) for item in _get_list(name, [str(d) for d in default]))
+
+
 def _get_list(name: str, default: list) -> list:
     value = os.environ.get(name)
     if not value:
@@ -117,6 +122,9 @@ class Settings:
 
     # --- Controller (barge-in) ---
     barge_in_strategy: str
+    # Karar pencereleri (onset_ms'ten itibaren ms) ve kararın UYGULANDIĞI pencere.
+    decision_windows_ms: tuple
+    barge_in_decision_window_ms: int
 
 
 def _load() -> Settings:
@@ -163,6 +171,8 @@ def _load() -> Settings:
         ),
         # Controller — barge-in stratejisi (bkz. modules/strategies.py)
         barge_in_strategy=_get_str("BARGE_IN_STRATEGY", "vad_only"),
+        decision_windows_ms=_get_int_list("DECISION_WINDOWS_MS", [300, 500, 750]),
+        barge_in_decision_window_ms=_get_int("BARGE_IN_DECISION_WINDOW_MS", 750),
     )
 
 

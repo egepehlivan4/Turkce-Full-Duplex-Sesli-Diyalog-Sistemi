@@ -2,7 +2,22 @@
 Barge-in stratejileri: asistan THINKING/SPEAK durumundayken kullanıcı
 konuşmaya başlarsa, kesip kesmeyeceğimize bu sınıflar karar verir.
 
-BargeInStrategy üç hook tanımlar; her biri şu üç değerden birini döner:
+Hook'lar (her biri şu üç değerden birini döner):
+  on_user_speech_start()  - konuşma, asistan sesi FİİLEN çalarken başladı
+                            (SPEECH_START anında)
+  on_window(snapshot)     - karar penceresi (modules/decision.py,
+                            DecisionSnapshot; onset'ten 300/500/750 ms).
+                            Tüm pencerelerde çağrılır ve loglanır; yalnızca
+                            BARGE_IN_DECISION_WINDOW_MS penceresinin (ya da
+                            pencere dolmadan SPEECH_END gelirse o anın)
+                            kararı uygulanır ve orada yalnızca INTERRUPT ya
+                            da IGNORE geçerlidir.
+  on_partial(text), on_user_speech_end() - eski hook'lar; karar motoru
+                            olmayan yollar için korunuyor.
+Asistan sesi başlamadan önce (THINKING) başlayan konuşmada stratejiye
+sorulmaz: her stratejide hemen iptal edilir.
+
+Değerler:
     INTERRUPT - hemen kes (SpeakerOut durur, LLM iptal edilir, LISTEN'a geçilir)
     WAIT      - henüz karar verme, daha fazla bilgi (partial/konuşma sonu) bekle
     IGNORE    - bu konuşmayı kesinti sayma, asistan konuşmaya devam etsin
@@ -33,6 +48,9 @@ class BargeInStrategy:
     name = "base"
 
     def on_user_speech_start(self) -> str:
+        return WAIT
+
+    def on_window(self, snapshot) -> str:
         return WAIT
 
     def on_partial(self, text: str) -> str:

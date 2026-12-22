@@ -55,6 +55,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import SETTINGS
 from modules.asr import StreamingASR
 from modules.audio_io import MicStream, SpeakerOut
+from modules.context import PlaybackSegment, build_context
+from modules.decision import TRIGGER_SPEECH_END, TRIGGER_WINDOW, DecisionEngine
 from modules.llm import LLM
 from modules.strategies import IGNORE, INTERRUPT, create_strategy
 from modules.tts import TTS
@@ -68,6 +70,12 @@ SPEAK = "SPEAK"
 UTT_TURN = "turn"  # bitince normal kullanıcı turu olur
 UTT_PENDING = "pending"  # asistan konuşurken başladı, strateji henüz WAIT
 UTT_IGNORED = "ignored"  # strateji IGNORE dedi: bitince atılır, bir daha sorulmaz
+
+# Konuşmanın ONSET anında asistanın fazı (durum değişkeninden değil, fiilen
+# çalan sesten belirlenir; SPEECH_START onset'ten ~290-320 ms sonra gelir):
+PHASE_LISTEN = "listen"  # asistan turu yok
+PHASE_THINKING = "thinking"  # tur var ama henüz ses çalmadı -> her stratejide hemen iptal
+PHASE_SPEAK = "speak"  # asistan sesi çalıyor ya da aynı turun iki cümlesi arasında
 
 
 class _CancelEvent(threading.Event):
@@ -288,6 +296,29 @@ class Controller:
         self._last_overflow_count = 0
         self._utt_mode = UTT_TURN
         self._utt_id = 0  # her SPEECH_START'ta artar; loglarda konuşmaları eşler
+        self._utt_phase = PHASE_LISTEN  # aktif konuşmanın onset fazı
+        self._utt_onset_wall = None  # aktif konuşmanın onset'inin perf_counter karşılığı
+
+        # Karar motoru (ses-akışı zamanı; bkz. modules/decision.py).
+        self.decision_window_ms = float(SETTINGS.barge_in_decision_window_ms)
+        if self.decision_window_ms not in [float(w) for w in SETTINGS.decision_windows_ms]:
+            raise ValueError(
+                f"BARGE_IN_DECISION_WINDOW_MS={SETTINGS.barge_in_decision_window_ms} "
+                f"DECISION_WINDOWS_MS={SETTINGS.decision_windows_ms} içinde olmalı"
+            )
+        self.engine = DecisionEngine(
+            sample_rate=self.mic.sample_rate,
+            windows_ms=SETTINGS.decision_windows_ms,
+            vad_threshold=getattr(self.vad, "threshold", SETTINGS.vad_threshold),
+            asr_at_ms=(),
+        )
+
+        # Asistan zaman çizelgesi (perf_counter): turlar ve çalınan cümleler.
+        # Worker yazar, ana thread okur -> _timeline_lock.
+        self._timeline_lock = threading.Lock()
+        self._turns = []  # [{"id", "start_s", "end_s"}]
+        self._segments = []  # [{"turn", "text", "start_s", "duration_ms", "end_s", "completed"}]
+        self._current_turn = None
 
         self._turn_count = 0
         self._interrupt_count = 0
@@ -345,11 +376,15 @@ class Controller:
                     )
                     self._last_overflow_count = overflow_count
 
+                arrival_s = self._chunk_arrival_time()
                 self.recorder.add_mic_chunk(chunk, self.mic.sample_rate)
 
-                # Her zaman, state'ten bağımsız: pre-roll telafi ve VAD.
+                # Her zaman, state'ten bağımsız: pre-roll telafi, karar motoru ve VAD.
                 self.asr.feed_preroll(chunk)
+                self.engine.push_audio(chunk, arrival_s)
                 self.vad.feed(chunk)
+                for window_end_ms, probability in getattr(self.vad, "window_probs", ()):
+                    self.engine.push_vad(window_end_ms, probability)
 
                 just_started = False
                 for event in self.vad.events:
@@ -362,7 +397,7 @@ class Controller:
                         vad_fields["onset_ms"] = getattr(event, "onset_ms", None)
                     self.logger.log("vad_event", **vad_fields)
                     if event.kind == "SPEECH_START":
-                        self._handle_speech_start()
+                        self._handle_speech_start(event)
                         just_started = True
                     elif event.kind == "SPEECH_END":
                         self._handle_speech_end()
@@ -370,31 +405,188 @@ class Controller:
                 if self.vad.in_speech and not just_started and self._utt_mode != UTT_IGNORED:
                     self.asr.feed(chunk)
 
+                self._advance_decision()
                 self._check_pending_partials()
         except KeyboardInterrupt:
             pass
         finally:
             self._shutdown()
 
-    def _handle_speech_start(self) -> None:
+    def _chunk_arrival_time(self) -> float:
+        """Son okunan mikrofon chunk'ının geliş zamanı (perf_counter)."""
+        return time.perf_counter()
+
+    def _handle_speech_start(self, event=None, onset_wall: float | None = None) -> None:
+        """event: VAD SPEECH_START olayı (onset_ms taşır). onset_wall
+        verilmezse onset_ms'in duvar saati karşılığı karar motorundan
+        bulunur; ikisi de yoksa (ör. testler) "şimdi" kullanılır."""
         self._last_partial_count = 0
         state = self._get_state()
+        self.engine.end()  # önceki konuşmanın izlemesi (varsa) kapanır
+
+        onset_ms = getattr(event, "onset_ms", None) if event is not None else None
+        if onset_wall is None and onset_ms is not None:
+            onset_wall = self.engine.audio_to_wall(onset_ms)
+        if onset_wall is None:
+            onset_wall = time.perf_counter()
+        phase = self._assistant_phase_at(onset_wall)
+        self._utt_phase = phase
+        self._utt_onset_wall = onset_wall
 
         # Karar ne olursa olsun kullanıcının konuşması KAYBOLMASIN diye
         # ASR'ı bu yeni konuşma için hemen resetleyip (pre-roll dahil)
         # beslemeye başlıyoruz.
         self.asr.reset()
 
-        if state == LISTEN:
+        if phase == PHASE_LISTEN:
             self._utt_mode = UTT_TURN
             return
 
-        # THINKING ya da SPEAK: asistan konuşuyor/düşünüyor, kullanıcı
-        # araya girdi -- stratejiye sor.
+        if phase == PHASE_THINKING:
+            # Asistan sesi başlamadan önce başlayan konuşma: her stratejide
+            # hemen iptal (stratejiye sorulmaz).
+            self._utt_mode = UTT_TURN
+            self.logger.log(
+                "barge_in_decision", hook="pre_audio", decision=INTERRUPT, state=state, phase=phase, utt=self._utt_id
+            )
+            self._log_decision(INTERRUPT, source="pre_audio", state=state)
+            self._do_interrupt(state)
+            return
+
+        # SPEAK: asistan sesi onset anında fiilen çalıyordu -- stratejiye sor
+        # ve karar pencerelerini izlemeye başla.
         self._utt_mode = UTT_PENDING
+        if onset_ms is not None:
+            self.engine.begin(self._utt_id, onset_ms)
         decision = self.strategy.on_user_speech_start()
-        self.logger.log("barge_in_decision", hook="on_user_speech_start", decision=decision, state=state)
+        self.logger.log(
+            "barge_in_decision",
+            hook="on_user_speech_start",
+            decision=decision,
+            state=state,
+            phase=phase,
+            utt=self._utt_id,
+        )
+        if decision in (INTERRUPT, IGNORE):
+            self._log_decision(decision, source="speech_start", state=state)
         self._apply_decision(decision, state)
+
+    def _log_decision(self, decision: str, source: str, state: str, window_ms=None, compute_ms=None, **extra) -> None:
+        """Uygulanan (ya da hemen verilen) kararı loglar.
+        decision_latency_ms: gerçek ses başlangıcından (onset) karara kadar."""
+        now = time.perf_counter()
+        latency_ms = (now - self._utt_onset_wall) * 1000 if self._utt_onset_wall is not None else None
+        self.logger.log(
+            "decision",
+            utt=self._utt_id,
+            decision=decision,
+            source=source,
+            window_ms=window_ms,
+            state=state,
+            phase=self._utt_phase,
+            decision_latency_ms=latency_ms,
+            compute_ms=compute_ms,
+            **extra,
+        )
+        self._ui(f"[karar] {decision} ({source}, {latency_ms:.0f} ms)" if latency_ms is not None else f"[karar] {decision}")
+
+    # --- karar pencereleri ------------------------------------------------
+
+    def _advance_decision(self) -> None:
+        """Sesi gelmiş pencereleri değerlendirir (ana thread, her chunk)."""
+        if not self.engine.active:
+            return
+        if self._utt_mode == UTT_PENDING and self._get_state() == LISTEN:
+            self._assistant_finished()
+        for window_ms in self.engine.due_windows():
+            self._evaluate_window(window_ms, TRIGGER_WINDOW)
+
+    def _assistant_finished(self) -> None:
+        """Asistan karar verilmeden kendiliğinden sustu: konuşma normal
+        kullanıcı turu olur; karar SAYILMAZ."""
+        self._utt_mode = UTT_TURN
+        self.logger.log("assistant_finished", utt=self._utt_id)
+
+    def _evaluate_window(self, window_ms: float, trigger: str) -> None:
+        if trigger == TRIGGER_SPEECH_END:
+            end_ms = self.engine.audio_ms
+        else:
+            end_ms = self.engine.onset_ms + window_ms
+        t_wall = self.engine.audio_to_wall(end_ms)
+        if t_wall is None:
+            t_wall = time.perf_counter()
+
+        compute_start = time.perf_counter()
+        snapshot = self.engine.snapshot(window_ms, self._context_at(t_wall), trigger=trigger)
+        decision = self.strategy.on_window(snapshot)
+        compute_ms = (time.perf_counter() - compute_start) * 1000
+
+        selected = trigger == TRIGGER_SPEECH_END or window_ms == self.decision_window_ms
+        apply = selected and self._utt_mode == UTT_PENDING
+        latency_ms = (time.perf_counter() - self._utt_onset_wall) * 1000 if self._utt_onset_wall else None
+        self.logger.log(
+            "decision_window",
+            utt=self._utt_id,
+            decision=decision,
+            selected=selected,
+            applied=apply,
+            compute_ms=compute_ms,
+            latency_ms=latency_ms,
+            **snapshot.summary(),
+        )
+        if not apply:
+            return
+
+        state = self._get_state()
+        if state == LISTEN:
+            self._assistant_finished()
+            return
+        if decision not in (INTERRUPT, IGNORE):
+            # Karar penceresinde yalnızca INTERRUPT/IGNORE geçerli; asistan
+            # kullanıcının üstüne konuşmasın diye kesilir.
+            self.logger.log("invalid_decision", utt=self._utt_id, decision=decision, window_ms=window_ms)
+            decision = INTERRUPT
+        self._log_decision(
+            decision,
+            source=trigger,
+            state=state,
+            window_ms=snapshot.window_ms,
+            compute_ms=compute_ms,
+            asr_late=snapshot.asr_late,
+            voiced_ms=snapshot.voiced_ms,
+        )
+        self._apply_decision(decision, state)
+
+    # --- asistan zaman çizelgesi -----------------------------------------
+
+    def _assistant_phase_at(self, t: float) -> str:
+        """t anında (perf_counter) asistanın fazı: o an ses çalıyorsa ya da
+        aynı turun iki cümlesi arasındaysa SPEAK; tur sürüyor ama henüz ses
+        çalmadıysa THINKING; tur yoksa LISTEN."""
+        with self._timeline_lock:
+            for turn in reversed(self._turns):
+                if turn["start_s"] <= t and (turn["end_s"] is None or t < turn["end_s"]):
+                    started = any(s["turn"] == turn["id"] and s["start_s"] <= t for s in self._segments)
+                    return PHASE_SPEAK if started else PHASE_THINKING
+            for seg in self._segments:
+                if seg["start_s"] <= t and (seg["end_s"] is None or t < seg["end_s"]):
+                    return PHASE_SPEAK
+        return PHASE_LISTEN
+
+    def _context_at(self, t: float):
+        """t anına (perf_counter) kadar bilinen asistan bağlamı."""
+        turn_end = {}
+        with self._timeline_lock:
+            for turn in self._turns:
+                turn_end[turn["id"]] = turn["end_s"]
+            segments = [dict(s) for s in self._segments]
+        playback = []
+        for s in segments:
+            end_s = s["end_s"]
+            if end_s is None and turn_end.get(s["turn"]) is not None:
+                end_s = turn_end[s["turn"]]  # kesilen cümlenin sonu henüz yazılmadıysa
+            playback.append(PlaybackSegment(s["text"], s["start_s"], s["duration_ms"], end_s, s["completed"]))
+        return build_context(playback, t)
 
     def _apply_decision(self, decision: str, state: str) -> None:
         """Bekleyen (UTT_PENDING) konuşma için stratejinin kararını uygular."""
@@ -414,12 +606,25 @@ class Controller:
         if mode == UTT_IGNORED:
             # Asistan bu arada susmuş olsa bile yeni tur sayılmaz.
             self.asr.discard()
+            self.engine.end()
             return
 
-        # WAIT'te kalmış bir konuşma: asistan hâlâ konuşuyorsa stratejiye
-        # son kez sorulur; asistan bu arada sustuysa (LISTEN) normal tur olur.
+        # Karar bekleyen konuşma: asistan bu arada sustuysa normal tur
+        # (assistant_finished, karar sayılmaz); hâlâ konuşuyorsa karar
+        # penceresi dolmadan SPEECH_END geldi -> karar şimdi verilir.
         state = self._get_state()
-        if mode == UTT_PENDING and state != LISTEN:
+        if mode == UTT_PENDING and state == LISTEN:
+            self._assistant_finished()
+        elif mode == UTT_PENDING and self.engine.active:
+            self._utt_mode = UTT_PENDING
+            self._evaluate_window(self.decision_window_ms, TRIGGER_SPEECH_END)
+            if self._utt_mode == UTT_IGNORED:
+                self._utt_mode = UTT_TURN
+                self.engine.end()
+                return
+            self._utt_mode = UTT_TURN
+        elif mode == UTT_PENDING:
+            # Karar motoru izlemiyor (onset bilinmiyor): eski hook.
             decision = self.strategy.on_user_speech_end()
             self.logger.log("barge_in_decision", hook="on_user_speech_end", decision=decision, state=state)
             if decision != INTERRUPT:
@@ -427,6 +632,7 @@ class Controller:
                 self.asr.discard()
                 return
             self._do_interrupt(state)
+        self.engine.end()
 
         # Ana thread burada BLOKLANMAZ: ses hızlıca kopyalanıp konuşma
         # kapatılır; final transcribe, önceki worker'ı bekleme ve LLM/TTS
@@ -435,11 +641,18 @@ class Controller:
         audio, utt_index = self.asr.close_utterance()
         self._set_state(THINKING)
 
+        turn = {"id": self._utt_id, "start_s": speech_end_at, "end_s": None}
+        with self._timeline_lock:
+            self._turns.append(turn)
+            self._turns = self._turns[-20:]
+            self._segments = [s for s in self._segments if s["turn"] in {t["id"] for t in self._turns}]
+        self._current_turn = turn
+
         previous_worker = self._worker_thread
         self._worker_cancel = _CancelEvent()
         self._worker_thread = threading.Thread(
             target=self._response_worker,
-            args=(audio, utt_index, self._utt_id, speech_end_at, previous_worker, self._worker_cancel),
+            args=(audio, utt_index, self._utt_id, speech_end_at, previous_worker, self._worker_cancel, turn),
             daemon=True,
         )
         self._worker_thread.start()
@@ -481,6 +694,10 @@ class Controller:
             self._worker_cancel.cancel("user")
             self.speaker.stop()
             self._set_state(LISTEN)
+            if self._current_turn is not None:
+                with self._timeline_lock:
+                    if self._current_turn["end_s"] is None:
+                        self._current_turn["end_s"] = interrupt_at
         self.llm.cancel()
 
         deadline = interrupt_at + 0.5
@@ -505,7 +722,7 @@ class Controller:
         if state == SPEAK:
             # Kesinti gecikmesi yalnızca gerçekten ses çalarken anlamlı.
             self._interrupt_latencies_ms.append(cutoff_ms)
-        self.logger.log("interrupt", cutoff_ms=cutoff_ms, state=state)
+        self.logger.log("interrupt", cutoff_ms=cutoff_ms, state=state, phase=self._utt_phase)
         self._ui(f"⚡ KESİLDİ ({cutoff_ms:.0f} ms)")
 
     # --- worker (LLM -> TTS -> SpeakerOut) --------------------------------
@@ -533,6 +750,30 @@ class Controller:
         speech_end_at: float,
         previous_worker: threading.Thread | None,
         cancel_event: _CancelEvent,
+        turn: dict | None = None,
+    ) -> None:
+        """Turun asistan zaman çizelgesindeki bitişini HER çıkış yolunda
+        (boş metin, ASR hatası, kapanış, normal bitiş) kaydeder; yoksa
+        sonraki konuşmalar yanlışlıkla THINKING fazında sayılır."""
+        try:
+            self._response_worker_body(
+                audio, utt_index, utt_id, speech_end_at, previous_worker, cancel_event, turn
+            )
+        finally:
+            if turn is not None:
+                with self._timeline_lock:
+                    if turn["end_s"] is None:
+                        turn["end_s"] = time.perf_counter()
+
+    def _response_worker_body(
+        self,
+        audio: np.ndarray,
+        utt_index: int,
+        utt_id: int,
+        speech_end_at: float,
+        previous_worker: threading.Thread | None,
+        cancel_event: _CancelEvent,
+        turn: dict | None,
     ) -> None:
         """(önceki worker'ı bekle) -> final ASR -> LLM -> TTS -> SpeakerOut.
         İptal edilse bile kullanıcının metni geçmişe (konuşma sırasıyla)
@@ -602,6 +843,16 @@ class Controller:
                     self.speaker.play(audio, sample_rate)
                 actual_start = self._poll_actual_sound_start(play_call_time)
                 self.recorder.add_speaker_audio(actual_start, audio, sample_rate)
+                segment = {
+                    "turn": turn["id"] if turn else None,
+                    "text": sentence,
+                    "start_s": actual_start,
+                    "duration_ms": len(audio) / sample_rate * 1000.0,
+                    "end_s": None,
+                    "completed": False,
+                }
+                with self._timeline_lock:
+                    self._segments.append(segment)
 
                 if first_sentence:
                     first_sentence = False
@@ -615,6 +866,9 @@ class Controller:
                 self.logger.log("tts_start", text=sentence)
                 self.speaker.wait()
                 self.logger.log("tts_end", text=sentence)
+                with self._timeline_lock:
+                    segment["end_s"] = actual_start + self.speaker.played_ms / 1000.0
+                    segment["completed"] = not cancel_event.is_set()
 
                 if cancel_event.is_set():
                     played_sentences.append(sentence + " [kesildi]")
