@@ -92,5 +92,34 @@ class TestSnapshot(unittest.TestCase):
         self.assertIsNone(engine.audio_to_wall(200.0))
 
 
+class TestDurationStrategy(unittest.TestCase):
+    """Y2: 750 ms karar penceresinde voiced_ms >= 600 ise INTERRUPT."""
+
+    def _decide(self, voiced_windows: int) -> tuple:
+        from modules.strategies import DurationStrategy
+
+        engine = DecisionEngine(SR)
+        probs = [0.0] * 10 + [0.9] * voiced_windows + [0.05] * 40
+        _feed(engine, probs)
+        engine.begin(utt=1, onset_ms=320.0)
+        snap = engine.snapshot(750)
+        return DurationStrategy(min_duration_ms=600).on_window(snap), snap.voiced_ms
+
+    def test_400ms_then_silence_is_ignored(self):
+        decision, voiced = self._decide(voiced_windows=13)  # 416 ms
+        self.assertEqual((decision, voiced), ("IGNORE", 416.0))
+
+    def test_900ms_is_interrupt(self):
+        decision, voiced = self._decide(voiced_windows=29)  # 928 ms; 750'lik pencerede 750
+        self.assertEqual((decision, voiced), ("INTERRUPT", 736.0))
+
+    def test_registered_and_does_not_cut_at_speech_start(self):
+        from modules.strategies import create_strategy
+
+        strategy = create_strategy("duration")
+        self.assertEqual(strategy.name, "duration")
+        self.assertEqual(strategy.on_user_speech_start(), "WAIT")
+
+
 if __name__ == "__main__":
     unittest.main()
