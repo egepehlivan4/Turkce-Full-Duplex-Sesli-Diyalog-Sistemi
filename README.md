@@ -147,7 +147,9 @@ oluşur:
   `llm_start`, `llm_sentence`, `response_latency`, `tts_start`,
   `tts_end`, `llm_error`, `turn_end`, `mic_overflow`,
   `worker_wait_slow`/`worker_wait_done` (önceki worker'ı bekleme 2 sn'yi
-  aştıysa), `session_end`.
+  aştıysa), `asr_error` (final ASR hata verdi; durum LISTEN'a döner),
+  `interrupt_skipped` (kesinti kararı geldiğinde worker zaten bitmişti;
+  kesinti sayılmaz), `session_end`.
   Yeni alanlar (eski alanlar korunuyor; araçlar eski loglarla da
   çalışır): `vad_event.audio_ms` (ses akışına göre ms), `vad_event.onset_ms`
   (yalnızca SPEECH_START: eşiği aşan ilk VAD penceresinin başı),
@@ -156,7 +158,10 @@ oluşur:
   yapılır), `barge_in_decision.state` ve `interrupt.state` (karar
   anındaki durum: `SPEAK` = gerçek barge-in, `THINKING` = ses çalmadan
   iptal), `session_end.interrupts_speak`/`interrupts_thinking`.
-  `turn_end.interrupted`, THINKING'de iptal edilen turlarda da `true`.
+  `turn_end.reason`: `user` (kullanıcı kesintisi, THINKING'de iptal
+  dahil), `shutdown` (Ctrl+C), `error` (LLM hatası) ya da `completed`;
+  `turn_end.interrupted` yalnızca `reason == "user"` iken `true`
+  (Ctrl+C kesinti sayılmaz).
   `response_latency` hâlâ SPEECH_END anından ölçülür (final ASR ve
   önceki worker'ı bekleme süresi dahil), eski loglarla karşılaştırılabilir.
 - **`<zaman>.wav`**: stereo, 16 kHz. **Sol kanal mikrofon** (kullanıcı,
@@ -272,9 +277,9 @@ içindir). Öne çıkan değişkenler:
 - **Ctrl+C programı hemen kapatmıyor**: Whisper'ın gerçek bir transcribe
   çağrısı sürerken (saniyeler sürebilir) Python sinyali hemen işleyemez;
   çağrı bitince (`StreamingASR`/`Controller` zaten `daemon=True` thread'ler;
-  Controller sürmekte olan worker'ı en fazla 3 sn bekler, sıradaki
-  worker'lar bekledikleri worker'ı bırakır) birkaç saniye içinde temiz
-  kapanır.
+  Controller bitmemiş tüm worker'ları iptal edip toplam en fazla 5 sn
+  bekler, ASR/hoparlör/logger'ı ancak ondan sonra kapatır; süre dolarsa
+  uyarı basıp devam eder) birkaç saniye içinde temiz kapanır.
 - **`HF_TOKEN` / Hugging Face uyarısı**: faster-whisper modelleri ilk kez
   indirirken `huggingface_hub` bir token uyarısı basabilir; genel
   (public) modeller için zararsızdır, işlevi etkilemez.
