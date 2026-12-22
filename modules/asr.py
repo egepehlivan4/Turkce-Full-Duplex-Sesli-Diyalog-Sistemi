@@ -369,7 +369,7 @@ class StreamingASR:
                 continue
 
             # Aynı anda yalnızca bir transcribe çalışsın: lock tutulamazsa
-            # (ör. finalize() o an transcribe ediyor), bu turu atla --
+            # (ör. transcribe_final() o an transcribe ediyor), bu turu atla --
             # bekleme, işlemci çakışmasına girme.
             if not self._transcribe_lock.acquire(blocking=False):
                 continue
@@ -392,7 +392,7 @@ class StreamingASR:
                 )
 
             with self._lock:
-                # Transcribe sürerken finalize() çağrılmış ya da yeni bir
+                # Transcribe sürerken konuşma kapatılmış (close_utterance/discard) ya da yeni bir
                 # konuşma başlamış olabilir; öyleyse bu partial'ı atla.
                 if not self._active or self._speech_start_time != start_time:
                     continue

@@ -6,8 +6,10 @@ barge-in (kesinti) stratejisini uygular.
 Mimari (büyük bir asyncio dönüşümü YOK, mevcut thread tabanlı modüller
 kullanılıyor):
   - ANA thread (run()): mikrofon okur, VAD'a besler, StreamingASR'a
-    besler (pre-roll dahil, state'ten BAĞIMSIZ). state sadece burada
-    VAD olaylarına göre değiştirilir (bir Lock ile korunur).
+    besler (pre-roll dahil, state'ten BAĞIMSIZ). VAD olaylarına göre
+    THINKING'e geçişi ve kesintide LISTEN'ı ana thread yapar; worker
+    yalnızca kendi turunda SPEAK'e ve tur sonunda LISTEN'a geçirir (iptal
+    edilmediyse, _playback_lock altında). state bir Lock ile korunur.
   - WORKER thread (_response_worker, her turda yeniden oluşturulur):
     final ASR -> LLM.stream_sentences -> her cümle için TTS.synthesize ->
     SpeakerOut.play/wait. HER cümle için kendi cancel_event'ini kontrol
@@ -517,7 +519,7 @@ class Controller:
         wait_start = time.perf_counter()
         previous_worker.join(timeout=2.0)
         if previous_worker.is_alive():
-            self.logger.log("worker_wait_slow", utt=utt_id, waited_ms=2000.0)
+            self.logger.log("worker_wait_slow", utt=utt_id, waited_ms=(time.perf_counter() - wait_start) * 1000)
             while previous_worker.is_alive() and not self._shutting_down.is_set():
                 previous_worker.join(timeout=0.1)
             waited_ms = (time.perf_counter() - wait_start) * 1000
@@ -532,7 +534,7 @@ class Controller:
         previous_worker: threading.Thread | None,
         cancel_event: _CancelEvent,
     ) -> None:
-        """Final ASR -> (önceki worker'ı bekle) -> LLM -> TTS -> SpeakerOut.
+        """(önceki worker'ı bekle) -> final ASR -> LLM -> TTS -> SpeakerOut.
         İptal edilse bile kullanıcının metni geçmişe (konuşma sırasıyla)
         eklenir; iptal edildiyse LLM çağrılmaz."""
         # Önce sıra: önceki worker'ın final ASR'ı ve geçmiş yazımı bitsin.
