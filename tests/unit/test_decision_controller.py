@@ -271,5 +271,35 @@ class TestSegmentClosedOnWorkerError(_Case):
         self.assertEqual(h.c._assistant_phase_at(time.perf_counter()), PHASE_LISTEN, "asistan hep konuşuyor sayılıyor")
 
 
+class TestTurnStartOnAudioClock(_Case):
+    """Tur başlangıcı ve onset aynı saatte (chunk geliş zamanı) ölçülür;
+    ana döngü gecikse de THINKING'de başlayan konuşma LISTEN sayılmaz."""
+
+    def test_turn_start_uses_arrival_time_of_speech_end_chunk(self):
+        import types
+
+        import numpy as np
+
+        h = self.make(strategy=DurationStrategy(), asr=FakeASR(texts=("birinci",), final_delay_s=0.5))
+        for i in range(50):  # 50 x 20 ms; chunk i, t=200.0 + i*0.02'de geldi
+            h.c.engine.push_audio(np.zeros(320, dtype=np.float32), arrival_s=200.0 + i * 0.02)
+        h.c._handle_speech_start()
+        h.c._handle_speech_end(types.SimpleNamespace(kind="SPEECH_END", timestamp_ms=600.0))
+        self.assertAlmostEqual(h.c._turns[-1]["start_s"], h.c.engine.audio_to_wall(600.0), places=6)
+
+    def test_onset_before_lagging_turn_start_while_thinking_interrupts(self):
+        h = self.make(strategy=DurationStrategy(), asr=FakeASR(texts=("birinci", "ikinci"), final_delay_s=1.0))
+        h.c._handle_speech_start()
+        h.c._handle_speech_end()
+        self.assertEqual(h.state(), "THINKING")
+        # Ana döngü SPEECH_END'i geç işledi: onset (geliş saatiyle) tur
+        # başlangıcından önce görünüyor ama asistan hâlâ düşünüyor.
+        onset = h.c._turns[-1]["start_s"] - 0.05
+        h.c._handle_speech_start(onset_wall=onset)
+        self.assertEqual(h.state(), LISTEN, "THINKING'de başlayan konuşma hemen kesmedi")
+        decision = self.events(h.log_records(), "barge_in_decision")[-1]
+        self.assertEqual((decision["hook"], decision["decision"]), ("pre_audio", "INTERRUPT"))
+
+
 if __name__ == "__main__":
     unittest.main()

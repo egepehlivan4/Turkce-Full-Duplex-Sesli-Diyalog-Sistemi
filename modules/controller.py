@@ -416,7 +416,7 @@ class Controller:
                         self._handle_speech_start(event)
                         just_started = True
                     elif event.kind == "SPEECH_END":
-                        self._handle_speech_end()
+                        self._handle_speech_end(event)
 
                 if self.vad.in_speech and not just_started and self._utt_mode != UTT_IGNORED:
                     self.asr.feed(chunk)
@@ -448,6 +448,11 @@ class Controller:
         if onset_wall is None:
             onset_wall = time.perf_counter()
         phase = self._assistant_phase_at(onset_wall)
+        if phase == PHASE_LISTEN and state != LISTEN:
+            # Zaman çizelgesi henüz tur görmüyor ama bir tur sürüyor (onset,
+            # tur kaydından hemen önce): asistan sesi başlamadan başlayan
+            # konuşma sayılır -> her stratejide hemen iptal.
+            phase = PHASE_THINKING
         self._utt_phase = phase
         self._utt_onset_wall = onset_wall
 
@@ -759,7 +764,9 @@ class Controller:
             self._utt_mode = UTT_IGNORED
             self.asr.discard()
 
-    def _handle_speech_end(self) -> None:
+    def _handle_speech_end(self, event=None) -> None:
+        """event: VAD SPEECH_END olayı (timestamp_ms taşır); tur başlangıcı
+        onun duvar saati karşılığıyla (chunk geliş zamanı) kaydedilir."""
         self.logger.log("speech_end", utt=self._utt_id)
         mode = self._utt_mode
         self._utt_mode = UTT_TURN
@@ -802,7 +809,13 @@ class Controller:
         audio, utt_index = self.asr.close_utterance()
         self._set_state(THINKING)
 
-        turn = {"id": self._utt_id, "start_s": speech_end_at, "end_s": None}
+        # Tur başlangıcı onset'lerle AYNI saatte: SPEECH_END chunk'ının geliş
+        # zamanı. İşleme anı (speech_end_at) ana döngü gecikirse sonraki
+        # onset'ten sonraya düşer ve THINKING'deki konuşma LISTEN sayılırdı.
+        turn_start = None
+        if event is not None and getattr(event, "timestamp_ms", None) is not None:
+            turn_start = self.engine.audio_to_wall(event.timestamp_ms)
+        turn = {"id": self._utt_id, "start_s": turn_start if turn_start is not None else speech_end_at, "end_s": None}
         with self._timeline_lock:
             self._turns.append(turn)
             self._turns = self._turns[-20:]
