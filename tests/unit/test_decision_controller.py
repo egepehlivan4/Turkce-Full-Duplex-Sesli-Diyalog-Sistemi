@@ -1,0 +1,209 @@
+"""
+Karar pencereleri + Controller entegrasyonu için donanımsız testler.
+Gerçek VAD durum makinesi sahte (önceden yazılmış) olasılıklarla, sahte
+mikrofon gerçek zamanlı (20 ms) chunk'larla çalışır; asistan sesi sahte
+hoparlörde "çalar".
+
+Çalıştırma (repo kökünden):
+    python -m unittest discover -s tests/unit -v
+"""
+
+import contextlib
+import io
+import math
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from _fakes import FakeASR, Harness, ScriptedMic
+from modules.controller import LISTEN, PHASE_LISTEN, PHASE_SPEAK, PHASE_THINKING, SPEAK
+from modules.strategies import DurationStrategy, VadOnlyStrategy
+from modules.vad import VAD
+
+WINDOW_MS = 32.0
+
+
+class ProbVAD(VAD):
+    """Gerçek VAD durum makinesi; model olasılıkları önceden yazılmış."""
+
+    def __init__(self, probabilities):
+        super().__init__(threshold=0.5, min_speech_ms=250, min_silence_ms=500)
+        self._probs = list(probabilities)
+
+    def _run_model(self, window):
+        return self._probs.pop(0) if self._probs else 0.0
+
+
+def _probs(silence_before: int, speech: int, silence_after: int) -> list:
+    return [0.02] * silence_before + [0.95] * speech + [0.02] * silence_after
+
+
+def _n_chunks(n_windows: int) -> int:
+    return math.ceil(n_windows * 512 / 320)
+
+
+class _Case(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmpdir = Path(self._tmp.name)
+        self.harnesses = []
+
+    def tearDown(self):
+        for h in self.harnesses:
+            h.close()
+        self._tmp.cleanup()
+
+    def make(self, **kwargs) -> Harness:
+        h = Harness(self.tmpdir, **kwargs)
+        self.harnesses.append(h)
+        return h
+
+    def speak_then_run(self, h: Harness, probs: list) -> list:
+        """Önce asistanı konuşturur (SPEAK), sonra kullanıcı sesini
+        gerçek zamanlı run() döngüsünden geçirir. Log kayıtlarını döner."""
+        h.c._handle_speech_start()
+        h.c._handle_speech_end()
+        self.assertTrue(h.wait_for(lambda: h.state() == SPEAK, timeout=3.0), "asistan konuşmaya başlamadı")
+        h.mic.n_chunks = _n_chunks(len(probs))
+        with contextlib.redirect_stdout(io.StringIO()):
+            h.c.run()
+        return h.log_records()
+
+    @staticmethod
+    def events(records, name):
+        return [r for r in records if r["event"] == name]
+
+
+class TestDurationInController(_Case):
+    def test_short_speech_is_ignored_without_cutting_or_new_turn(self):
+        probs = _probs(10, 13, 45)  # ~416 ms ses + sessizlik
+        h = self.make(
+            strategy=DurationStrategy(min_duration_ms=600),
+            mic=ScriptedMic(0),
+            vad=ProbVAD(probs),
+            asr=FakeASR(texts=("birinci", "hı hı")),
+            llm_kwargs={"sentences": ("Uzun bir cevap cümlesi.",)},
+            tts_kwargs={"audio_s": 5.0},
+        )
+        records = self.speak_then_run(h, probs)
+
+        windows = self.events(records, "decision_window")
+        self.assertEqual([w["window_ms"] for w in windows], [300.0, 500.0, 750.0])
+        self.assertEqual([w["selected"] for w in windows], [False, False, True])
+        decisions = self.events(records, "decision")
+        self.assertEqual(len(decisions), 1)
+        self.assertEqual((decisions[0]["decision"], decisions[0]["window_ms"]), ("IGNORE", 750.0))
+        self.assertEqual(self.events(records, "interrupt"), [], "IGNORE'da asistan kesildi")
+        self.assertEqual(len(h.llm.calls), 1, "IGNORE edilen konuşma yeni tur açtı")
+        self.assertEqual(len(self.events(records, "asr_final")), 1, "yok sayılan konuşma için final ASR çalıştı")
+        self.assertEqual(h.asr.partials_enabled[-1], False, "SPEAK konuşmasında serbest partial döngüsü kapalı olmalı")
+
+    def test_long_speech_interrupts_and_slow_asr_does_not_delay_decision(self):
+        probs = _probs(10, 29, 60)  # ~928 ms ses
+        asr = FakeASR(texts=("birinci", "dur bir saniye"), decision_delay_s=2.0)
+        h = self.make(
+            strategy=DurationStrategy(min_duration_ms=600),
+            mic=ScriptedMic(0),
+            vad=ProbVAD(probs),
+            asr=asr,
+            llm_kwargs={"sentences": ("Uzun bir cevap cümlesi.",)},
+            tts_kwargs={"audio_s": 5.0},
+        )
+        records = self.speak_then_run(h, probs)
+
+        decisions = self.events(records, "decision")
+        self.assertEqual(len(decisions), 1)
+        d = decisions[0]
+        self.assertEqual((d["decision"], d["window_ms"], d["asr_late"]), ("INTERRUPT", 750.0, True))
+        self.assertLess(d["decision_latency_ms"], 1200.0, "yavaş ASR kararı bekletti")
+        self.assertEqual(len(self.events(records, "interrupt")), 1)
+        self.assertEqual(self.events(records, "interrupt")[0]["phase"], PHASE_SPEAK)
+        # 550'deki deneme, 300'deki (2 sn süren) tiny sürerken meşgul.
+        self.assertEqual([r["at_ms"] for r in self.events(records, "asr_busy")], [550.0])
+        # Konuşma normal tura döndü: final ASR + ikinci LLM çağrısı.
+        self.assertEqual(len(h.llm.calls), 2)
+        self.assertEqual(h.llm.calls[1][-1], {"role": "user", "content": "dur bir saniye"})
+
+
+class TestAssistantFinishedBeforeDecision(_Case):
+    def test_assistant_stops_before_window_becomes_normal_turn(self):
+        probs = _probs(3, 29, 70)
+        h = self.make(
+            strategy=DurationStrategy(min_duration_ms=600),
+            mic=ScriptedMic(0),
+            vad=ProbVAD(probs),
+            asr=FakeASR(texts=("birinci", "ikinci")),
+            llm_kwargs={"sentences": ("Kısa.",)},
+            tts_kwargs={"audio_s": 0.6},
+        )
+        records = self.speak_then_run(h, probs)
+
+        self.assertEqual(len(self.events(records, "assistant_finished")), 1)
+        self.assertEqual(self.events(records, "decision"), [], "asistan sustuktan sonra karar sayıldı")
+        self.assertEqual(self.events(records, "interrupt"), [])
+        self.assertEqual(len(h.llm.calls), 2, "konuşma normal tura dönmedi")
+        self.assertEqual(h.llm.calls[1][-1], {"role": "user", "content": "ikinci"})
+
+
+class TestOnsetPhaseBoundary(_Case):
+    """Asistan sesinden hemen ÖNCE başlayan konuşma her stratejide hemen
+    iptal eder; hemen SONRA başlayan konuşmada strateji uygulanır."""
+
+    def _harness_with_audio_started(self, strategy):
+        h = self.make(
+            strategy=strategy,
+            asr=FakeASR(texts=("birinci", "ikinci")),
+            llm_kwargs={"sentences": ("Uzun bir cevap cümlesi.",)},
+            tts_kwargs={"audio_s": 3.0},
+        )
+        h.c._handle_speech_start()
+        h.c._handle_speech_end()
+        self.assertTrue(h.wait_for(lambda: len(h.c._segments) == 1, timeout=3.0), "asistan sesi başlamadı")
+        return h, h.c._segments[0]["start_s"]
+
+    def test_phase_boundaries(self):
+        h, audio_start = self._harness_with_audio_started(DurationStrategy())
+        turn_start = h.c._turns[0]["start_s"]
+        self.assertEqual(h.c._assistant_phase_at(turn_start - 0.010), PHASE_LISTEN)
+        self.assertEqual(h.c._assistant_phase_at(audio_start - 0.001), PHASE_THINKING)
+        self.assertEqual(h.c._assistant_phase_at(audio_start + 0.001), PHASE_SPEAK)
+
+    def test_onset_just_before_audio_interrupts_immediately_for_every_strategy(self):
+        for strategy in (DurationStrategy(), VadOnlyStrategy()):
+            with self.subTest(strategy=strategy.name):
+                h, audio_start = self._harness_with_audio_started(strategy)
+                h.c._handle_speech_start(onset_wall=audio_start - 0.010)
+                self.assertEqual(h.state(), LISTEN, f"{strategy.name}: ses öncesi konuşma hemen kesmedi")
+                records = h.log_records()
+                decision = self.events(records, "barge_in_decision")[-1]
+                self.assertEqual((decision["hook"], decision["decision"]), ("pre_audio", "INTERRUPT"))
+                self.assertEqual(self.events(records, "interrupt")[-1]["phase"], PHASE_THINKING)
+
+    def test_onset_just_after_audio_uses_strategy(self):
+        h, audio_start = self._harness_with_audio_started(DurationStrategy())
+        h.c._handle_speech_start(onset_wall=audio_start + 0.010)
+        self.assertEqual(h.state(), SPEAK, "duration SPEAK'te konuşma başlar başlamaz kesmemeli")
+        decision = self.events(h.log_records(), "barge_in_decision")[-1]
+        self.assertEqual((decision["hook"], decision["decision"], decision["phase"]), ("on_user_speech_start", "WAIT", PHASE_SPEAK))
+
+        h2, audio_start2 = self._harness_with_audio_started(VadOnlyStrategy())
+        h2.c._handle_speech_start(onset_wall=audio_start2 + 0.010)
+        self.assertEqual(h2.state(), LISTEN, "Y1 SPEAK'te konuşma başlayınca hemen kesmeli")
+
+    def test_gap_between_sentences_counts_as_speak(self):
+        h = self.make(
+            strategy=DurationStrategy(),
+            llm_kwargs={"sentences": ("Bir.", "İki.")},
+            tts_kwargs={"audio_s": 0.1, "delay_s": 0.3},  # cümleler arasında ~300 ms sentez boşluğu
+        )
+        h.c._handle_speech_start()
+        h.c._handle_speech_end()
+        self.assertTrue(h.wait_for(lambda: any(s["end_s"] for s in h.c._segments), timeout=3.0))
+        gap_t = h.c._segments[0]["end_s"] + 0.05
+        time.sleep(max(0.0, gap_t - time.perf_counter()) + 0.01)
+        self.assertEqual(h.c._assistant_phase_at(gap_t), PHASE_SPEAK)
+
+
+if __name__ == "__main__":
+    unittest.main()
