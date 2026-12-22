@@ -74,6 +74,14 @@ cancel + stop() aynı kilit altında yapılır.
   `_cancel_event.clear()` çağırır. cancel() bundan hemen önce gelirse
   silinir; LLM ilk cümleyi boşuna üretir (worker cancel_event'i
   kontrol ettiği için bu cümle çalınmaz). Henüz düzeltilmedi.
+- Final ASR, `_transcribe_lock`'u bloklamadan almayı dener; alamazsa
+  (partial o an çalışıyorsa) yine de transcribe eder, yani final ve
+  partial kısa süre aynı anda çalışabilir (bilinçli: final hiç
+  beklemesin).
+- THINKING'de araya girilen konuşmada final ASR (~1-2 sn) kilidi
+  tuttuğu için yeni konuşmanın partial'ları o süre üretilmez; partial'a
+  dayanan yöntemler (Y2-Y5) bu durumlarda karar penceresinde metin
+  görmeyebilir.
 - `vad_event.audio_ms`/`onset_ms` mikrofonun ilk örneğine göredir;
   oturum WAV'ının başındaki (ısınma süresi kadar) sessizlik dolgusu
   bu sayılara dahil değildir.
