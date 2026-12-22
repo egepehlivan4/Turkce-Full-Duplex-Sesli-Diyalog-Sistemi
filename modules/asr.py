@@ -304,6 +304,16 @@ class StreamingASR:
             self._partial_text = result.text
         return result
 
+    def discard(self) -> None:
+        """Aktif konuşmayı transcribe ETMEDEN kapatır (ör. strateji
+        konuşmayı IGNORE/WAIT ile yok saydığında). Worker'da süren bir
+        partial sonucu, konuşma artık aktif olmadığı için atılır."""
+        with self._lock:
+            self._active = False
+            self._audio = np.zeros(0, dtype=np.float32)
+            self._partial_text = ""
+            self._partials = []
+
     def reset(self) -> None:
         """Yeni bir konuşma turu başlatır: tampon, o ana kadar biriken
         pre-roll sesiyle başlatılır (VAD'ın SPEECH_START'ı geç bildirmesi

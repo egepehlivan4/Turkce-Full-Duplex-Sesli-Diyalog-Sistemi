@@ -48,13 +48,18 @@ from config import SETTINGS
 from modules.asr import StreamingASR
 from modules.audio_io import MicStream, SpeakerOut
 from modules.llm import LLM
-from modules.strategies import INTERRUPT, create_strategy
+from modules.strategies import IGNORE, INTERRUPT, create_strategy
 from modules.tts import TTS
 from modules.vad import VAD
 
 LISTEN = "LISTEN"
 THINKING = "THINKING"
 SPEAK = "SPEAK"
+
+# Aktif kullanıcı konuşmasının (SPEECH_START..SPEECH_END) modu:
+UTT_TURN = "turn"  # bitince normal kullanıcı turu olur
+UTT_PENDING = "pending"  # asistan konuşurken başladı, strateji henüz WAIT
+UTT_IGNORED = "ignored"  # strateji IGNORE dedi: bitince atılır, bir daha sorulmaz
 
 
 def _resample(audio: np.ndarray, orig_sr: int, target_sr: int) -> np.ndarray:
@@ -243,6 +248,7 @@ class Controller:
         self._playback_lock = threading.Lock()
         self._last_partial_count = 0
         self._last_overflow_count = 0
+        self._utt_mode = UTT_TURN
 
         self._turn_count = 0
         self._interrupt_count = 0
@@ -313,7 +319,7 @@ class Controller:
                     elif event.kind == "SPEECH_END":
                         self._handle_speech_end()
 
-                if self.vad.in_speech and not just_started:
+                if self.vad.in_speech and not just_started and self._utt_mode != UTT_IGNORED:
                     self.asr.feed(chunk)
 
                 self._check_pending_partials()
@@ -326,32 +332,50 @@ class Controller:
         self._last_partial_count = 0
         state = self._get_state()
 
-        if state == LISTEN:
-            self.asr.reset()
-            return
-
-        # THINKING ya da SPEAK: asistan konuşuyor/düşünüyor, kullanıcı
-        # araya girdi -- stratejiye sor.
-        decision = self.strategy.on_user_speech_start()
-        self.logger.log("barge_in_decision", hook="on_user_speech_start", decision=decision)
-
         # Karar ne olursa olsun kullanıcının konuşması KAYBOLMASIN diye
         # ASR'ı bu yeni konuşma için hemen resetleyip (pre-roll dahil)
         # beslemeye başlıyoruz.
         self.asr.reset()
 
+        if state == LISTEN:
+            self._utt_mode = UTT_TURN
+            return
+
+        # THINKING ya da SPEAK: asistan konuşuyor/düşünüyor, kullanıcı
+        # araya girdi -- stratejiye sor.
+        self._utt_mode = UTT_PENDING
+        decision = self.strategy.on_user_speech_start()
+        self.logger.log("barge_in_decision", hook="on_user_speech_start", decision=decision)
+        self._apply_decision(decision)
+
+    def _apply_decision(self, decision: str) -> None:
+        """Bekleyen (UTT_PENDING) konuşma için stratejinin kararını uygular."""
         if decision == INTERRUPT:
+            self._utt_mode = UTT_TURN
             self._do_interrupt()
+        elif decision == IGNORE:
+            # Bu konuşma bitene kadar stratejiye bir daha sorulmaz.
+            self._utt_mode = UTT_IGNORED
+            self.asr.discard()
 
     def _handle_speech_end(self) -> None:
         self.logger.log("speech_end")
-        state = self._get_state()
+        mode = self._utt_mode
+        self._utt_mode = UTT_TURN
 
-        if state != LISTEN:
+        if mode == UTT_IGNORED:
+            # Asistan bu arada susmuş olsa bile yeni tur sayılmaz.
+            self.asr.discard()
+            return
+
+        # WAIT'te kalmış bir konuşma: asistan hâlâ konuşuyorsa stratejiye
+        # son kez sorulur; asistan bu arada sustuysa (LISTEN) normal tur olur.
+        if mode == UTT_PENDING and self._get_state() != LISTEN:
             decision = self.strategy.on_user_speech_end()
             self.logger.log("barge_in_decision", hook="on_user_speech_end", decision=decision)
             if decision != INTERRUPT:
                 # Asistan konuşmaya devam ediyor; bu konuşmayı yok say.
+                self.asr.discard()
                 return
             self._do_interrupt()
 
@@ -391,7 +415,7 @@ class Controller:
         konuşma varsa) yeni partial geldikçe stratejiye sorar. VadOnlyStrategy
         speech_start'ta zaten karar verdiği için bu yol pratikte hiç
         çalışmaz; ileride WAIT dönebilecek stratejiler için hazır bekler."""
-        if self._get_state() == LISTEN or not self.vad.in_speech:
+        if self._utt_mode != UTT_PENDING or self._get_state() == LISTEN or not self.vad.in_speech:
             return
 
         partials = self.asr.partials
@@ -402,8 +426,7 @@ class Controller:
         latest_text = partials[-1][1]
         decision = self.strategy.on_partial(latest_text)
         self.logger.log("barge_in_decision", hook="on_partial", decision=decision)
-        if decision == INTERRUPT:
-            self._do_interrupt()
+        self._apply_decision(decision)
 
     def _do_interrupt(self) -> None:
         interrupt_at = time.perf_counter()
