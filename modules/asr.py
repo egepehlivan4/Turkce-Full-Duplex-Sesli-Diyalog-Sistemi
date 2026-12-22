@@ -170,10 +170,11 @@ class StreamingASR:
     çalışır -- tests/asr_latency.py ölçümlerine göre.
 
     feed() çağrısı sadece numpy concatenate + lock içerdiği için ucuzdur
-    ve ses thread'ini bloklamaz; asıl ağır iş (whisper transcribe) her
-    zaman worker thread'inde çalışır. finalize() çağıran thread'i
-    bloklar (konuşma bittiğinde bir kereliğine tam transcribe yapar) ama
-    worker'da sürmekte olan bir partial'ı BEKLEMEZ.
+    ve ses thread'ini bloklamaz; partial'lar her zaman worker thread'inde
+    çalışır. Konuşma bitince close_utterance() hızlıca sesi alıp konuşmayı
+    kapatır; final transcribe (transcribe_final, bloklar) çağıranın
+    seçtiği başka bir thread'de yapılır. finalize() ikisini birlikte
+    yapan, bloklayan kısayoldur.
 
     feed_preroll(), konuşma durumundan bağımsız sürekli çağrılmalıdır;
     reset() çağrıldığında o ana kadar biriken pre-roll sesi yeni
@@ -216,7 +217,7 @@ class StreamingASR:
         self._speech_start_time = None  # time.perf_counter() değeri
         self._partial_text = ""
         self._partials = []  # [(elapsed_ms, text, transcribe_ms, no_speech_prob, avg_logprob), ...]
-        self._active = False  # reset() çağrıldı, finalize() henüz çağrılmadı
+        self._active = False  # reset() çağrıldı, close_utterance()/discard() henüz çağrılmadı
         self._utt_index = 0
 
         self._stop_event = threading.Event()
@@ -280,18 +281,24 @@ class StreamingASR:
         with self._lock:
             return list(self._partials)
 
-    def finalize(self) -> TranscriptionResult:
-        """Konuşma bitince çağrılır: biriken TÜM sesi transcribe edip
-        kesin sonucu döner, ASR'a verilen sesi debug/utt_<n>.wav'a
-        kaydeder. Worker'ın bu konuşma turu için yeni partial üretmesini
-        durdurur ama worker'da hâlâ süren bir partial'ı BEKLEMEZ; o
-        partial sonunda kendi sonucunu (aktif konuşma artık bitti diye)
-        yok sayar."""
+    def close_utterance(self) -> tuple:
+        """Konuşma bitince ana thread'den çağrılır ve HIZLI döner: biriken
+        sesi kopyalar, konuşmayı kapatır (yeni partial üretilmez).
+        (ses, konuşma_no) döner; asıl transcribe işi transcribe_final()
+        ile başka bir thread'de yapılır."""
         with self._lock:
             audio = self._audio.copy()
             self._active = False
+            utt_index = self._utt_index
+        return audio, utt_index
 
-        self._save_debug_audio(audio)
+    def transcribe_final(self, audio: np.ndarray, utt_index: int) -> TranscriptionResult:
+        """close_utterance()'ın döndürdüğü sesi final modeliyle transcribe
+        eder (bloklar; 1-2 sn sürebilir) ve sesi debug/utt_<n>.wav'a
+        kaydeder. Worker'da hâlâ süren bir partial'ı BEKLEMEZ. Bu arada
+        yeni bir konuşma başladıysa sonuç, yeni konuşmanın partial
+        metninin üzerine YAZILMAZ."""
+        self._save_debug_audio(audio, utt_index)
 
         got_lock = self._transcribe_lock.acquire(blocking=False)
         try:
@@ -301,8 +308,16 @@ class StreamingASR:
                 self._transcribe_lock.release()
 
         with self._lock:
-            self._partial_text = result.text
+            if self._utt_index == utt_index and not self._active:
+                self._partial_text = result.text
         return result
+
+    def finalize(self) -> TranscriptionResult:
+        """close_utterance() + transcribe_final() tek çağrıda (çağıran
+        thread'i bloklar). Canlı test (main()) için korunuyor; Controller
+        ikisini ayrı thread'lerde çağırır."""
+        audio, utt_index = self.close_utterance()
+        return self.transcribe_final(audio, utt_index)
 
     def discard(self) -> None:
         """Aktif konuşmayı transcribe ETMEDEN kapatır (ör. strateji
@@ -334,10 +349,10 @@ class StreamingASR:
         self._stop_event.set()
         self._worker.join(timeout=2.0)
 
-    def _save_debug_audio(self, audio: np.ndarray) -> None:
+    def _save_debug_audio(self, audio: np.ndarray, utt_index: int) -> None:
         try:
             self.debug_dir.mkdir(parents=True, exist_ok=True)
-            path = self.debug_dir / f"utt_{self._utt_index}.wav"
+            path = self.debug_dir / f"utt_{utt_index}.wav"
             _write_wav(path, audio, self.sample_rate)
         except OSError as exc:
             print(f"[StreamingASR] debug wav yazılamadı: {exc}", file=sys.stderr)
