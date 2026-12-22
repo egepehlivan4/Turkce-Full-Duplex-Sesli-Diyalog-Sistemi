@@ -234,6 +234,9 @@ class SessionLogger:
 
 
 class Controller:
+    # Ctrl+C'de bitmemiş TÜM worker'lar için toplam bekleme üst sınırı (sn).
+    SHUTDOWN_TIMEOUT_S = 5.0
+
     def __init__(self, ui: callable = None):
         self._ui = ui or print
 
@@ -255,6 +258,9 @@ class Controller:
 
         self._worker_thread: threading.Thread | None = None
         self._worker_cancel = threading.Event()
+        # Bitmemiş olabilecek tüm worker'lar (kapanışta hepsi iptal edilip
+        # beklenir). Yalnızca ana thread değiştirir.
+        self._workers: list[tuple[threading.Thread, threading.Event]] = []
         # İptal kontrolü + speaker.play() (worker) ile cancel + speaker.stop()
         # (_do_interrupt) bu kilitle atomik yapılır: iptal edilmiş bir
         # worker yeni ses başlatamaz ve durumu değiştiremez. Kilit, sesin
@@ -421,6 +427,8 @@ class Controller:
             daemon=True,
         )
         self._worker_thread.start()
+        self._workers = [(t, ev) for t, ev in self._workers if t.is_alive()]
+        self._workers.append((self._worker_thread, self._worker_cancel))
 
     def _check_pending_partials(self) -> None:
         """THINKING/SPEAK sırasında (henüz kesinti kararı verilmemiş bir
@@ -607,19 +615,35 @@ class Controller:
 
     # --- kapanış -------------------------------------------------------
 
+    def _stop_workers(self) -> None:
+        """Bitmemiş TÜM worker'ları iptal eder ve toplam SHUTDOWN_TIMEOUT_S
+        içinde bitmelerini bekler; ASR/hoparlör/logger ancak bundan sonra
+        kapatılır. Bir worker o an final transcribe'ın içinde olabilir (1-2
+        sn). Süre dolarsa uyarı basılır ve beklemeden devam edilir (worker'lar
+        daemon thread)."""
+        self._shutting_down.set()
+        workers = [(t, ev) for t, ev in self._workers if t.is_alive()]
+        if not workers:
+            return
+        with self._playback_lock:
+            for _thread, cancel_event in workers:
+                cancel_event.set()
+            self.speaker.stop()
+        self.llm.cancel()
+
+        deadline = time.perf_counter() + self.SHUTDOWN_TIMEOUT_S
+        for thread, _cancel_event in workers:
+            thread.join(timeout=max(0.0, deadline - time.perf_counter()))
+        still_alive = sum(1 for thread, _ in workers if thread.is_alive())
+        if still_alive:
+            print(
+                f"{still_alive} worker {self.SHUTDOWN_TIMEOUT_S:.0f} sn içinde bitmedi, beklemeden kapatılıyor.",
+                file=sys.stderr,
+            )
+
     def _shutdown(self) -> None:
         try:
-            self._shutting_down.set()
-            if self._worker_thread is not None and self._worker_thread.is_alive():
-                with self._playback_lock:
-                    self._worker_cancel.set()
-                    self.speaker.stop()
-                self.llm.cancel()
-                # Worker o an final transcribe'ın içinde olabilir (1-2 sn);
-                # daha uzun sürerse beklemeden kapan (worker'lar daemon).
-                self._worker_thread.join(timeout=3.0)
-                if self._worker_thread.is_alive():
-                    print("Worker 3 sn içinde bitmedi, beklemeden kapatılıyor.", file=sys.stderr)
+            self._stop_workers()
         except Exception as exc:
             print(f"Worker kapatılırken hata: {exc}", file=sys.stderr)
 
