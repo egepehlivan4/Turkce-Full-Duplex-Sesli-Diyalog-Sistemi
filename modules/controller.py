@@ -627,13 +627,20 @@ class Controller:
             llm_failed = True
             self.logger.log("llm_error", error=str(exc))
             self._ui(f"[LLM hata: {exc}]")
+        except Exception as exc:
+            # TTS (piper), hoparlör ya da başka bir beklenmeyen hata: worker
+            # sessizce ölmesin; loglanır, tur reason="error" ile kapanır ve
+            # (iptal edilmediyse) finally'de LISTEN'a dönülür.
+            llm_failed = True
+            self.logger.log("worker_error", error=f"{type(exc).__name__}: {exc}")
+            self._ui(f"[Worker hata: {exc}]")
         finally:
             self.history.append({"role": "user", "content": user_text})
             if played_sentences:
                 self.history.append({"role": "assistant", "content": " ".join(played_sentences)})
             # reason: "user" (kullanıcı kesintisi; THINKING'de, ilk ses çalmadan
             # iptal edilen turlar dahil), "shutdown" (Ctrl+C; kesinti SAYILMAZ),
-            # "error" (LLM hatası) ya da "completed".
+            # "error" (LLM/TTS/hoparlör hatası) ya da "completed".
             if cancel_event.is_set():
                 reason = getattr(cancel_event, "reason", None) or "user"
             else:
