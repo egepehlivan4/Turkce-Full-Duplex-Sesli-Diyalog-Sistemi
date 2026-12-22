@@ -205,5 +205,49 @@ class TestOnsetPhaseBoundary(_Case):
         self.assertEqual(h.c._assistant_phase_at(gap_t), PHASE_SPEAK)
 
 
+class TestAssistantFinishedBeforeSpeechStart(_Case):
+    """Onset asistan konuşurken (ya da düşünürken) ama SPEECH_START (~290 ms
+    sonra) geldiğinde asistan zaten susmuşsa: karar sayılmaz,
+    assistant_finished loglanır, konuşma normal tur olur."""
+
+    def test_vad_only_onset_in_speech_but_assistant_done(self):
+        h = self.make(
+            strategy=VadOnlyStrategy(),
+            asr=FakeASR(texts=("birinci", "ikinci")),
+            llm_kwargs={"sentences": ("Kısa.",)},
+            tts_kwargs={"audio_s": 0.2},
+        )
+        h.c._handle_speech_start()
+        h.c._handle_speech_end()
+        self.assertTrue(h.wait_for(lambda: h.c._turns and h.c._turns[0]["end_s"] is not None, timeout=3.0))
+        self.assertEqual(h.state(), LISTEN)
+        onset = h.c._segments[0]["start_s"] + 0.05  # asistan sesi çalarken
+        self.assertEqual(h.c._assistant_phase_at(onset), PHASE_SPEAK)
+        h.c._handle_speech_start(onset_wall=onset)
+        records = h.log_records()
+        self.assertEqual(self.events(records, "decision"), [], "asistan susmuşken karar sayıldı")
+        self.assertEqual(len(self.events(records, "assistant_finished")), 1)
+        self.assertEqual(self.events(records, "interrupt_skipped"), [])
+        self.assertEqual(h.c._decision_stats, [])
+
+    def test_pre_audio_onset_but_turn_already_ended(self):
+        h = self.make(
+            strategy=DurationStrategy(),
+            asr=FakeASR(texts=("", "ikinci"), final_delay_s=0.1),
+        )
+        h.c._handle_speech_start()
+        h.c._handle_speech_end()
+        self.assertTrue(h.wait_for(lambda: h.c._turns and h.c._turns[0]["end_s"] is not None, timeout=3.0))
+        self.assertEqual(h.state(), LISTEN)
+        turn = h.c._turns[0]
+        # Asistan sesi hiç başlamadı (boş metin): onset tur içinde -> THINKING fazı.
+        onset = (turn["start_s"] + turn["end_s"]) / 2
+        self.assertEqual(h.c._assistant_phase_at(onset), PHASE_THINKING)
+        h.c._handle_speech_start(onset_wall=onset)
+        records = h.log_records()
+        self.assertEqual(self.events(records, "decision"), [], "asistan susmuşken pre_audio kararı sayıldı")
+        self.assertEqual(len(self.events(records, "assistant_finished")), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

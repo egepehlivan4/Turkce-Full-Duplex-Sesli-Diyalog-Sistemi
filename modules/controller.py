@@ -451,14 +451,22 @@ class Controller:
         self._utt_phase = phase
         self._utt_onset_wall = onset_wall
 
+        # Onset'te asistan konuşuyor/düşünüyordu ama SPEECH_START (~290 ms
+        # sonra) işlendiğinde zaten susmuş: karar SAYILMAZ, normal tur.
+        assistant_done = phase != PHASE_LISTEN and state == LISTEN
+
         # Karar ne olursa olsun kullanıcının konuşması KAYBOLMASIN diye
         # ASR'ı bu yeni konuşma için hemen resetleyip (pre-roll dahil)
         # beslemeye başlıyoruz. SPEAK'te başlayan konuşmada serbest partial
         # döngüsü yerine karar tiny'si sabit anlarda çalışır.
-        self.asr.reset(partials=phase != PHASE_SPEAK)
+        self.asr.reset(partials=phase != PHASE_SPEAK or assistant_done)
 
         if phase == PHASE_LISTEN:
             self._utt_mode = UTT_TURN
+            return
+
+        if assistant_done:
+            self._assistant_finished()
             return
 
         if phase == PHASE_THINKING:
@@ -508,7 +516,13 @@ class Controller:
             **extra,
         )
         self._decision_stats.append(
-            {"decision": decision, "source": source, "latency_ms": latency_ms, "compute_ms": compute_ms}
+            {
+                "utt": self._utt_id,
+                "decision": decision,
+                "source": source,
+                "latency_ms": latency_ms,
+                "compute_ms": compute_ms,
+            }
         )
         self._ui(f"[karar] {decision} ({source}, {latency_ms:.0f} ms)" if latency_ms is not None else f"[karar] {decision}")
 
@@ -628,12 +642,13 @@ class Controller:
         }
         self.engine.end()
 
-    def _assistant_finished(self) -> None:
+    def _assistant_finished(self, revoked_decision: bool = False) -> None:
         """Asistan karar verilmeden kendiliğinden sustu: konuşma normal
-        kullanıcı turu olur; karar SAYILMAZ."""
+        kullanıcı turu olur; karar SAYILMAZ. revoked_decision: karar
+        loglanmıştı ama kesilecek ses kalmamıştı (istatistikten çıkarıldı)."""
         self._utt_mode = UTT_TURN
         self._assistant_finished_count += 1
-        self.logger.log("assistant_finished", utt=self._utt_id)
+        self.logger.log("assistant_finished", utt=self._utt_id, revoked_decision=revoked_decision)
 
     def _evaluate_window(self, window_ms: float, trigger: str) -> None:
         if trigger == TRIGGER_SPEECH_END:
@@ -829,16 +844,23 @@ class Controller:
         interrupt_at = time.perf_counter()
         with self._playback_lock:
             state = self._get_state()
-            if state == LISTEN:
-                self.logger.log("interrupt_skipped", reason="already_listen", decision_state=decision_state)
-                return
-            self._worker_cancel.cancel("user")
-            self.speaker.stop()
-            self._set_state(LISTEN)
-            if self._current_turn is not None:
-                with self._timeline_lock:
-                    if self._current_turn["end_s"] is None:
-                        self._current_turn["end_s"] = interrupt_at
+            skipped = state == LISTEN
+            if not skipped:
+                self._worker_cancel.cancel("user")
+                self.speaker.stop()
+                self._set_state(LISTEN)
+                if self._current_turn is not None:
+                    with self._timeline_lock:
+                        if self._current_turn["end_s"] is None:
+                            self._current_turn["end_s"] = interrupt_at
+        if skipped:
+            self.logger.log("interrupt_skipped", reason="already_listen", decision_state=decision_state)
+            # Durum, karar ile kilit arasındaki kısa sürede LISTEN oldu: bu
+            # konuşma için az önce sayılan karar geri alınır (karar sayılmaz).
+            if self._decision_stats and self._decision_stats[-1].get("utt") == self._utt_id:
+                self._decision_stats.pop()
+                self._assistant_finished(revoked_decision=True)
+            return
         self.llm.cancel()
 
         deadline = interrupt_at + 0.5
