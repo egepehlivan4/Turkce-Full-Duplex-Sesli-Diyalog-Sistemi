@@ -5,3 +5,6 @@ sounddevice
 numpy
 requests
 matplotlib
+
+# silero-vad torch.jit.load kullaniyor; torch 2.16 bunu kaldirdi
+torch>=2.8,<2.16
