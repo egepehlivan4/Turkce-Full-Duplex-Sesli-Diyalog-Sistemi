@@ -219,6 +219,12 @@ class StreamingASR:
         self._active = False  # reset() çağrıldı, close_utterance()/discard() henüz çağrılmadı
         self._utt_index = 0
 
+        self._partials_enabled = True
+        # Karar tiny'si ile final ASR'ı birbirinden ayırır: tiny bu kilidi
+        # bloklamadan dener (meşgulse çalışmaz), final ise kısa bir süre
+        # bekleyerek alır -- ikisi hiçbir yönde aynı anda çalışmaz.
+        self._decision_lock = threading.Lock()
+
         self._stop_event = threading.Event()
         # daemon=True: Ctrl+C'de ana thread çıkınca worker'ın bir sonraki
         # transcribe turunu beklemeden program kapanabilsin.
@@ -299,17 +305,40 @@ class StreamingASR:
         metninin üzerine YAZILMAZ."""
         self._save_debug_audio(audio, utt_index)
 
+        # Karar için çalışan bir tiny varsa bitmesini bekle (en fazla 2 sn;
+        # tiny tipik olarak ~100-300 ms sürer) ve final sürerken yenisi başlamasın.
+        got_decision_lock = self._decision_lock.acquire(timeout=2.0)
         got_lock = self._transcribe_lock.acquire(blocking=False)
         try:
             result = self._final_asr.transcribe_detailed(audio, self.sample_rate)
         finally:
             if got_lock:
                 self._transcribe_lock.release()
+            if got_decision_lock:
+                self._decision_lock.release()
 
         with self._lock:
             if self._utt_index == utt_index and not self._active:
                 self._partial_text = result.text
         return result
+
+    def transcribe_decision(self, audio: np.ndarray) -> TranscriptionResult | None:
+        """Karar için tiny (partial modeli, beam 1) transcribe. Final ASR,
+        partial döngüsü ya da başka bir karar tiny'si o an çalışıyorsa
+        (transcribe kilidi meşgul) HİÇ çalışmaz ve None döner -- çağıran
+        "asr_busy" loglar. Bloklar; ana döngüden değil ayrı bir thread'den
+        çağrılmalı."""
+        if not self._decision_lock.acquire(blocking=False):
+            return None
+        try:
+            if not self._transcribe_lock.acquire(blocking=False):
+                return None
+            try:
+                return self._partial_asr.transcribe_detailed(audio, self.sample_rate, beam_size=1)
+            finally:
+                self._transcribe_lock.release()
+        finally:
+            self._decision_lock.release()
 
     def finalize(self) -> TranscriptionResult:
         """close_utterance() + transcribe_final() tek çağrıda (çağıran
@@ -328,11 +357,17 @@ class StreamingASR:
             self._partial_text = ""
             self._partials = []
 
-    def reset(self) -> None:
+    def reset(self, partials: bool = True) -> None:
         """Yeni bir konuşma turu başlatır: tampon, o ana kadar biriken
         pre-roll sesiyle başlatılır (VAD'ın SPEECH_START'ı geç bildirmesi
-        yüzünden kaybolan cümle başlarını telafi eder)."""
+        yüzünden kaybolan cümle başlarını telafi eder).
+
+        partials=False: bu konuşmada serbest (partial_interval) partial
+        döngüsü çalışmaz -- asistan konuşurken başlayan konuşmalarda karar
+        için tiny, transcribe_decision() ile sabit anlarda çalıştırılır. Ses
+        yine birikir; konuşma normal tura dönerse final ASR aynen çalışır."""
         with self._lock:
+            self._partials_enabled = partials
             preroll = self._preroll_buffer.copy()
             preroll_ms = len(preroll) / self.sample_rate * 1000 if self.sample_rate else 0.0
 
@@ -361,7 +396,7 @@ class StreamingASR:
         # uyanma sağlar: event set edilirse True döner ve döngü biter.
         while not self._stop_event.wait(timeout=self.partial_interval_s):
             with self._lock:
-                active = self._active
+                active = self._active and self._partials_enabled
                 audio = self._audio.copy()
                 start_time = self._speech_start_time
 

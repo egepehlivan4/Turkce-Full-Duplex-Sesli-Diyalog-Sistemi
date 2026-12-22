@@ -43,6 +43,7 @@ Tek başına çalıştırma (canlı diyalog):
 """
 
 import json
+import queue
 import sys
 import threading
 import time
@@ -56,7 +57,7 @@ from config import SETTINGS
 from modules.asr import StreamingASR
 from modules.audio_io import MicStream, SpeakerOut
 from modules.context import PlaybackSegment, build_context
-from modules.decision import TRIGGER_SPEECH_END, TRIGGER_WINDOW, DecisionEngine
+from modules.decision import TRIGGER_SPEECH_END, TRIGGER_WINDOW, AsrAttempt, DecisionEngine
 from modules.llm import LLM
 from modules.strategies import IGNORE, INTERRUPT, create_strategy
 from modules.tts import TTS
@@ -239,6 +240,10 @@ class SessionLogger:
         self._lock = threading.Lock()
         self._closed = False
 
+    def elapsed(self, t: float) -> float:
+        """perf_counter anını oturum başından beri saniyeye çevirir."""
+        return round(t - self._start, 3)
+
     def log(self, event: str, **fields) -> None:
         record = {"elapsed_s": round(time.perf_counter() - self._start, 3), "event": event, **fields}
         line = json.dumps(record, ensure_ascii=False)
@@ -310,8 +315,13 @@ class Controller:
             sample_rate=self.mic.sample_rate,
             windows_ms=SETTINGS.decision_windows_ms,
             vad_threshold=getattr(self.vad, "threshold", SETTINGS.vad_threshold),
-            asr_at_ms=(),
+            asr_at_ms=SETTINGS.decision_asr_at_ms,
         )
+        self.decision_asr_preroll_ms = float(SETTINGS.decision_asr_preroll_ms)
+        # Karar ASR denemeleri: ayrı thread'lerde çalışır, sonuçları bu
+        # kuyruktan ana thread toplar (karar motoru tek thread'de kalsın).
+        self._decision_asr_results = queue.Queue()
+        self._decision_asr_records = {}  # (utt, at_ms) -> kayıt
 
         # Asistan zaman çizelgesi (perf_counter): turlar ve çalınan cümleler.
         # Worker yazar, ana thread okur -> _timeline_lock.
@@ -422,7 +432,7 @@ class Controller:
         bulunur; ikisi de yoksa (ör. testler) "şimdi" kullanılır."""
         self._last_partial_count = 0
         state = self._get_state()
-        self.engine.end()  # önceki konuşmanın izlemesi (varsa) kapanır
+        self._close_decision()  # önceki konuşmanın izlemesi (varsa) kapanır
 
         onset_ms = getattr(event, "onset_ms", None) if event is not None else None
         if onset_wall is None and onset_ms is not None:
@@ -435,8 +445,9 @@ class Controller:
 
         # Karar ne olursa olsun kullanıcının konuşması KAYBOLMASIN diye
         # ASR'ı bu yeni konuşma için hemen resetleyip (pre-roll dahil)
-        # beslemeye başlıyoruz.
-        self.asr.reset()
+        # beslemeye başlıyoruz. SPEAK'te başlayan konuşmada serbest partial
+        # döngüsü yerine karar tiny'si sabit anlarda çalışır.
+        self.asr.reset(partials=phase != PHASE_SPEAK)
 
         if phase == PHASE_LISTEN:
             self._utt_mode = UTT_TURN
@@ -494,12 +505,117 @@ class Controller:
 
     def _advance_decision(self) -> None:
         """Sesi gelmiş pencereleri değerlendirir (ana thread, her chunk)."""
+        self._drain_decision_asr()
         if not self.engine.active:
             return
         if self._utt_mode == UTT_PENDING and self._get_state() == LISTEN:
             self._assistant_finished()
+        self._schedule_decision_asr()
         for window_ms in self.engine.due_windows():
             self._evaluate_window(window_ms, TRIGGER_WINDOW)
+
+    # --- karar için ASR ---------------------------------------------------
+
+    def _schedule_decision_asr(self) -> None:
+        """Sesi gelmiş karar ASR anları (onset+300, onset+550 ...) için
+        tiny'yi ayrı thread'de başlatır; ana döngüyü bloklamaz."""
+        onset = self.engine.onset_ms
+        utt = self.engine.utt
+        for at_ms in self.engine.asr_at_ms:
+            key = (utt, at_ms)
+            if key in self._decision_asr_records or onset + at_ms > self.engine.audio_ms + 1e-6:
+                continue
+            audio = self.engine.audio_between(onset - self.decision_asr_preroll_ms, onset + at_ms)
+            self._decision_asr_records[key] = {
+                "started_s": None,
+                "finished_s": None,
+                "result": None,
+                "busy": False,
+                "windows": {},
+                "closed": False,
+                "logged": False,
+            }
+            threading.Thread(
+                target=self._decision_asr_job, args=(utt, at_ms, audio), daemon=True
+            ).start()
+
+    def _decision_asr_job(self, utt, at_ms: float, audio: np.ndarray) -> None:
+        started = time.perf_counter()
+        try:
+            result = self.asr.transcribe_decision(audio)
+            error = None
+        except Exception as exc:  # loglanır (ana thread), karar bekletilmez
+            result, error = None, f"{type(exc).__name__}: {exc}"
+        self._decision_asr_results.put((utt, at_ms, result, started, time.perf_counter(), error))
+
+    def _drain_decision_asr(self) -> None:
+        while True:
+            try:
+                utt, at_ms, result, started, finished, error = self._decision_asr_results.get_nowait()
+            except queue.Empty:
+                return
+            record = self._decision_asr_records.get((utt, at_ms))
+            if record is None:
+                continue
+            record["started_s"], record["finished_s"] = started, finished
+            if error is not None:
+                record["error"] = error
+            elif result is None:
+                record["busy"] = True
+                self.logger.log("asr_busy", utt=utt, at_ms=at_ms)
+            else:
+                record["result"] = result
+                if self.engine.active and self.engine.utt == utt:
+                    self.engine.add_asr(
+                        AsrAttempt(
+                            at_ms=at_ms,
+                            text=result.text,
+                            no_speech_prob=result.no_speech_prob,
+                            avg_logprob=result.avg_logprob,
+                            transcribe_ms=(finished - started) * 1000,
+                            started_s=started,
+                            finished_s=finished,
+                        )
+                    )
+            if record["closed"]:
+                self._log_decision_asr(utt, at_ms, record)
+
+    def _log_decision_asr(self, utt, at_ms: float, record: dict) -> None:
+        if record["logged"]:
+            return
+        record["logged"] = True
+        result = record["result"]
+        started, finished = record["started_s"], record["finished_s"]
+        self.logger.log(
+            "decision_asr",
+            utt=utt,
+            at_ms=at_ms,
+            start_s=self.logger.elapsed(started) if started is not None else None,
+            end_s=self.logger.elapsed(finished) if finished is not None else None,
+            transcribe_ms=(finished - started) * 1000 if started is not None and finished is not None else None,
+            text=result.text if result else None,
+            no_speech_prob=result.no_speech_prob if result else None,
+            avg_logprob=result.avg_logprob if result else None,
+            busy=record["busy"],
+            error=record.get("error"),
+            windows_in_time={str(int(w)): ok for w, ok in sorted(record["windows"].items())},
+        )
+
+    def _close_decision(self) -> None:
+        """Konuşmanın pencere izlemesini kapatır; bitmiş ASR denemelerini
+        loglar (bitmemişler, sonuçları gelince loglanır)."""
+        if self.engine.active:
+            utt = self.engine.utt
+            for (rec_utt, at_ms), record in list(self._decision_asr_records.items()):
+                if rec_utt != utt:
+                    continue
+                record["closed"] = True
+                if record["finished_s"] is not None:
+                    self._log_decision_asr(rec_utt, at_ms, record)
+        self._decision_asr_records = {
+            k: r for k, r in self._decision_asr_records.items() if not r["logged"]
+        }
+        self.engine.end()
 
     def _assistant_finished(self) -> None:
         """Asistan karar verilmeden kendiliğinden sustu: konuşma normal
@@ -518,6 +634,10 @@ class Controller:
 
         compute_start = time.perf_counter()
         snapshot = self.engine.snapshot(window_ms, self._context_at(t_wall), trigger=trigger)
+        if trigger == TRIGGER_WINDOW:
+            for (rec_utt, at_ms), record in self._decision_asr_records.items():
+                if rec_utt == self.engine.utt and at_ms <= window_ms:
+                    record["windows"][window_ms] = record["result"] is not None
         decision = self.strategy.on_window(snapshot)
         compute_ms = (time.perf_counter() - compute_start) * 1000
 
@@ -606,7 +726,7 @@ class Controller:
         if mode == UTT_IGNORED:
             # Asistan bu arada susmuş olsa bile yeni tur sayılmaz.
             self.asr.discard()
-            self.engine.end()
+            self._close_decision()
             return
 
         # Karar bekleyen konuşma: asistan bu arada sustuysa normal tur
@@ -620,7 +740,7 @@ class Controller:
             self._evaluate_window(self.decision_window_ms, TRIGGER_SPEECH_END)
             if self._utt_mode == UTT_IGNORED:
                 self._utt_mode = UTT_TURN
-                self.engine.end()
+                self._close_decision()
                 return
             self._utt_mode = UTT_TURN
         elif mode == UTT_PENDING:
@@ -632,7 +752,7 @@ class Controller:
                 self.asr.discard()
                 return
             self._do_interrupt(state)
-        self.engine.end()
+        self._close_decision()
 
         # Ana thread burada BLOKLANMAZ: ses hızlıca kopyalanıp konuşma
         # kapatılır; final transcribe, önceki worker'ı bekleme ve LLM/TTS
