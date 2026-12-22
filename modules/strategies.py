@@ -22,9 +22,10 @@ Değerler:
     WAIT      - henüz karar verme, daha fazla bilgi (partial/konuşma sonu) bekle
     IGNORE    - bu konuşmayı kesinti sayma, asistan konuşmaya devam etsin
 
-Şimdilik tek strateji var: VadOnlyStrategy (konuşma başlar başlamaz
-keser, metni ya da süreyi hiç dikkate almaz). İleride duration/semantic
-stratejiler eklenecek; strateji config'teki BARGE_IN_STRATEGY ile seçilir.
+Stratejiler (config'teki BARGE_IN_STRATEGY ile seçilir):
+  vad_only  (Y1) - SPEAK'te konuşma başlar başlamaz keser.
+  duration  (Y2) - karar penceresinde voiced_ms >= BARGE_IN_MIN_DURATION_MS
+                   ise keser, değilse yok sayar.
 
 Tek başına çalıştırma:
     python modules/strategies.py
@@ -69,8 +70,26 @@ class VadOnlyStrategy(BargeInStrategy):
         return INTERRUPT
 
 
+class DurationStrategy(BargeInStrategy):
+    """Y2 -- süre eşiği: karar penceresinde kullanıcının sesli süresi
+    (snapshot.voiced_ms, eşiği aşan son VAD penceresinin sonu - onset)
+    BARGE_IN_MIN_DURATION_MS'e ulaştıysa INTERRUPT, değilse IGNORE.
+    Kısa bir "dur"u kaçırması beklenen zayıflığıdır (kelime kuralı yok)."""
+
+    name = "duration"
+
+    def __init__(self, min_duration_ms: float = None):
+        self.min_duration_ms = (
+            float(min_duration_ms) if min_duration_ms is not None else float(SETTINGS.barge_in_min_duration_ms)
+        )
+
+    def on_window(self, snapshot) -> str:
+        return INTERRUPT if snapshot.voiced_ms >= self.min_duration_ms else IGNORE
+
+
 _STRATEGIES = {
     "vad_only": VadOnlyStrategy,
+    "duration": DurationStrategy,
 }
 
 
