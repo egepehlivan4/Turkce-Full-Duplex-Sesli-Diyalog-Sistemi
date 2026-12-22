@@ -9,18 +9,24 @@ kullanılıyor):
     besler (pre-roll dahil, state'ten BAĞIMSIZ). state sadece burada
     VAD olaylarına göre değiştirilir (bir Lock ile korunur).
   - WORKER thread (_response_worker, her turda yeniden oluşturulur):
-    LLM.stream_sentences -> her cümle için TTS.synthesize ->
-    SpeakerOut.play/wait. Döngünün başında HER cümle için kendi
-    cancel_event'ini kontrol eder (iptal edilebilir worker).
+    final ASR -> LLM.stream_sentences -> her cümle için TTS.synthesize ->
+    SpeakerOut.play/wait. HER cümle için kendi cancel_event'ini kontrol
+    eder (iptal edilebilir worker).
+
+SPEECH_END'de ana thread BLOKLANMAZ: StreamingASR.close_utterance()
+sesi kopyalayıp konuşmayı kapatır, state hemen THINKING olur ve yeni
+worker başlatılır. Worker sırasıyla: önceki worker'ı join eder (aynı
+anda iki worker LLM/TTS/SpeakerOut kullanmasın, geçmiş sırası
+bozulmasın), final ASR'ı yapar (transcribe_final), metin boşsa LISTEN'a
+döner, değilse LLM -> TTS -> SpeakerOut.
 
 Barge-in: THINKING/SPEAK sırasında SPEECH_START gelirse strateji
-sorulur. INTERRUPT ise: SpeakerOut.stop(), LLM.cancel(), worker'ın
-cancel_event'i set edilir, state hemen LISTEN'a döner (worker burada
-BEKLENMEZ ki kullanıcının yeni konuşması ASR'a gecikmeden akmaya devam
-etsin). Bir sonraki SPEECH_END'de (finalize()'dan hemen önce, zaten
-doğal bir bekleme noktası) yeni worker spawn edilmeden önce eskisi
-join() ile toparlanır -- böylece iki worker aynı anda SpeakerOut'a
-yazmaz.
+sorulur. INTERRUPT ise: worker'ın cancel_event'i set edilip
+SpeakerOut.stop() çağrılır (ikisi, worker'daki iptal kontrolü +
+play() ile aynı kilit altında), LLM.cancel(), state hemen LISTEN'a
+döner (worker BEKLENMEZ). IGNORE ise konuşma bitene kadar stratejiye
+tekrar sorulmaz ve konuşma atılır; WAIT'te kalan konuşma, asistan bu
+arada susarsa normal tur olur.
 
 Konuşma geçmişine yalnızca GERÇEKTEN çalınan cümleler eklenir; kesilen
 cümlenin sonuna " [kesildi]" eklenir.
@@ -207,16 +213,24 @@ class SessionLogger:
         self._file = open(self.path, "a", encoding="utf-8")
         self._start = time.perf_counter()
         self._lock = threading.Lock()
+        self._closed = False
 
     def log(self, event: str, **fields) -> None:
         record = {"elapsed_s": round(time.perf_counter() - self._start, 3), "event": event, **fields}
         line = json.dumps(record, ensure_ascii=False)
         with self._lock:
+            if self._closed:
+                # Kapanıştan sonra bitmeye çalışan (daemon) bir worker'ın
+                # kaydı: dosya kapalı, açıkça bildirip atla.
+                print(f"[SessionLogger] kapandıktan sonra gelen olay atlandı: {event}", file=sys.stderr)
+                return
             self._file.write(line + "\n")
             self._file.flush()
 
     def close(self) -> None:
-        self._file.close()
+        with self._lock:
+            self._closed = True
+            self._file.close()
 
 
 class Controller:
@@ -246,6 +260,8 @@ class Controller:
         # worker yeni ses başlatamaz ve durumu değiştiremez. Kilit, sesin
         # başlamasını beklerken ya da speaker.wait() sırasında TUTULMAZ.
         self._playback_lock = threading.Lock()
+        # Ctrl+C: önceki worker'ı bekleyen worker'lar bu bayrakla bırakır.
+        self._shutting_down = threading.Event()
         self._last_partial_count = 0
         self._last_overflow_count = 0
         self._utt_mode = UTT_TURN
@@ -379,33 +395,18 @@ class Controller:
                 return
             self._do_interrupt()
 
+        # Ana thread burada BLOKLANMAZ: ses hızlıca kopyalanıp konuşma
+        # kapatılır; final transcribe, önceki worker'ı bekleme ve LLM/TTS
+        # yeni worker thread'inde yapılır. Durum hemen THINKING olur.
         speech_end_at = time.perf_counter()
-        result = self.asr.finalize()
-        self.logger.log(
-            "asr_final", text=result.text, no_speech_prob=result.no_speech_prob, avg_logprob=result.avg_logprob
-        )
-
-        text = result.text.strip()
-        if not text:
-            self._ui("(konuşma algılanamadı, dinlemeye devam)")
-            return
-
-        self._ui(f"Sen: {text}")
-
-        # Yeni worker'ı başlatmadan önce eskisinin (varsa, bir kesinti
-        # sonrası) toparlanmasını bekle -- aynı anda iki worker
-        # SpeakerOut/LLM'e dokunmasın.
-        if self._worker_thread is not None:
-            self._worker_thread.join(timeout=2.0)
-
-        messages = list(self.history) + [{"role": "user", "content": text}]
-        self._turn_count += 1
+        audio, utt_index = self.asr.close_utterance()
         self._set_state(THINKING)
 
+        previous_worker = self._worker_thread
         self._worker_cancel = threading.Event()
         self._worker_thread = threading.Thread(
             target=self._response_worker,
-            args=(text, messages, speech_end_at, self._worker_cancel),
+            args=(audio, utt_index, speech_end_at, previous_worker, self._worker_cancel),
             daemon=True,
         )
         self._worker_thread.start()
@@ -460,15 +461,63 @@ class Controller:
 
     # --- worker (LLM -> TTS -> SpeakerOut) --------------------------------
 
+    def _wait_previous_worker(self, previous_worker: threading.Thread | None, utt_index: int) -> None:
+        """Önceki worker bitene kadar bekler: aynı anda iki worker
+        LLM/TTS/SpeakerOut kullanmasın ve konuşma geçmişi sırası
+        bozulmasın. 2 sn'yi aşarsa loglanır ama yine de beklenir."""
+        if previous_worker is None:
+            return
+        wait_start = time.perf_counter()
+        previous_worker.join(timeout=2.0)
+        if previous_worker.is_alive():
+            self.logger.log("worker_wait_slow", utt=utt_index, waited_ms=2000.0)
+            while previous_worker.is_alive() and not self._shutting_down.is_set():
+                previous_worker.join(timeout=0.1)
+            waited_ms = (time.perf_counter() - wait_start) * 1000
+            self.logger.log("worker_wait_done", utt=utt_index, waited_ms=waited_ms)
+
     def _response_worker(
-        self, user_text: str, messages: list, speech_end_at: float, cancel_event: threading.Event
+        self,
+        audio: np.ndarray,
+        utt_index: int,
+        speech_end_at: float,
+        previous_worker: threading.Thread | None,
+        cancel_event: threading.Event,
     ) -> None:
-        self.logger.log("llm_start")
+        """Final ASR -> (önceki worker'ı bekle) -> LLM -> TTS -> SpeakerOut.
+        İptal edilse bile kullanıcının metni geçmişe (konuşma sırasıyla)
+        eklenir; iptal edildiyse LLM çağrılmaz."""
+        # Önce sıra: önceki worker'ın final ASR'ı ve geçmiş yazımı bitsin.
+        self._wait_previous_worker(previous_worker, utt_index)
+        if self._shutting_down.is_set():
+            return
+
+        result = self.asr.transcribe_final(audio, utt_index)
+        self.logger.log(
+            "asr_final", text=result.text, no_speech_prob=result.no_speech_prob, avg_logprob=result.avg_logprob
+        )
+
+        user_text = result.text.strip()
+        if not user_text:
+            self._ui("(konuşma algılanamadı, dinlemeye devam)")
+            with self._playback_lock:
+                if not cancel_event.is_set():
+                    self._set_state(LISTEN)
+            return
+
+        self._ui(f"Sen: {user_text}")
+        self._turn_count += 1
+        messages = list(self.history) + [{"role": "user", "content": user_text}]
+
         played_sentences = []
         interrupted = False
         first_sentence = True
 
         try:
+            if cancel_event.is_set():
+                # THINKING'de (final ASR sürerken) kesildi: LLM çağrılmaz.
+                return
+            self.logger.log("llm_start")
             for sentence in self.llm.stream_sentences(messages):
                 if cancel_event.is_set():
                     interrupted = True
@@ -538,11 +587,17 @@ class Controller:
 
     def _shutdown(self) -> None:
         try:
+            self._shutting_down.set()
             if self._worker_thread is not None and self._worker_thread.is_alive():
-                self._worker_cancel.set()
+                with self._playback_lock:
+                    self._worker_cancel.set()
+                    self.speaker.stop()
                 self.llm.cancel()
-                self.speaker.stop()
-                self._worker_thread.join(timeout=2.0)
+                # Worker o an final transcribe'ın içinde olabilir (1-2 sn);
+                # daha uzun sürerse beklemeden kapan (worker'lar daemon).
+                self._worker_thread.join(timeout=3.0)
+                if self._worker_thread.is_alive():
+                    print("Worker 3 sn içinde bitmedi, beklemeden kapatılıyor.", file=sys.stderr)
         except Exception as exc:
             print(f"Worker kapatılırken hata: {exc}", file=sys.stderr)
 
