@@ -68,30 +68,42 @@ CHUNK = np.zeros(320, dtype=np.float32)  # 20 ms
 
 
 class ResourceMonitor:
-    """LLM akışı süresince o worker thread'ini "aktif" sayar; TTS ve
-    SpeakerOut çağrılarında aynı anda birden fazla aktif worker varsa
-    ihlal sayar."""
+    """LLM akışı ve TTS sentezi süresince o worker thread'ini "aktif"
+    sayar (thread başına sayaçlı, iç içe kullanım desteklenir). Aynı anda
+    birden fazla thread aktifse ya da SpeakerOut çağrısında başka bir
+    thread aktifse ihlal sayar."""
 
     def __init__(self):
         self._lock = threading.Lock()
-        self.active = set()
+        self._depth = {}  # thread_ident -> iç içe kullanım sayısı
         self.violations = 0
         self.max_concurrent = 0
 
-    def enter(self) -> None:
+    @property
+    def active(self) -> set:
         with self._lock:
-            self.active.add(threading.get_ident())
-            self.max_concurrent = max(self.max_concurrent, len(self.active))
-            if len(self.active) > 1:
+            return set(self._depth)
+
+    def enter(self) -> None:
+        ident = threading.get_ident()
+        with self._lock:
+            self._depth[ident] = self._depth.get(ident, 0) + 1
+            self.max_concurrent = max(self.max_concurrent, len(self._depth))
+            if len(self._depth) > 1:
                 self.violations += 1
 
     def leave(self) -> None:
+        ident = threading.get_ident()
         with self._lock:
-            self.active.discard(threading.get_ident())
+            depth = self._depth.get(ident, 0) - 1
+            if depth > 0:
+                self._depth[ident] = depth
+            else:
+                self._depth.pop(ident, None)
 
     def check(self) -> None:
         with self._lock:
-            if len(self.active) > 1:
+            if len(self._depth) > 1:
                 self.violations += 1
 
 
@@ -125,10 +137,15 @@ class FakeTTS:
         self.monitor = monitor
         self.delay_s = delay_s
         self.audio_s = audio_s
+        self.calls = 0
 
     def synthesize(self, text):
-        self.monitor.check()
-        time.sleep(self.delay_s)
+        self.calls += 1
+        self.monitor.enter()
+        try:
+            time.sleep(self.delay_s)
+        finally:
+            self.monitor.leave()
         return np.zeros(int(22050 * self.audio_s), dtype=np.float32), 22050
 
 

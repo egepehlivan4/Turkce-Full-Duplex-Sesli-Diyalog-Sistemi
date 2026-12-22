@@ -275,6 +275,37 @@ class TestNonBlockingFinal(_TmpDirCase):
         self.assertEqual(h.monitor.max_concurrent, 1)
         self.assertTrue(all(e[2] != main_ident for e in h.speaker.plays()), "ana thread ses çaldı")
 
+    def test_new_worker_waits_while_cancelled_worker_is_still_in_tts(self):
+        """Gerçek çakışma: worker A SPEAK'te kesilir ama hâlâ ikinci cümlenin
+        TTS sentezinin içindedir; worker B (final ASR anında biter) hemen
+        başlar. B, A bitene kadar LLM/TTS/SpeakerOut'a dokunmamalı."""
+        asr = FakeASR(texts=("bir", "iki"), final_delay_s=0.0)
+        h = self.make(
+            asr=asr,
+            llm_kwargs={"sentences": ("Birinci.", "İkinci.")},
+            tts_kwargs={"delay_s": 0.2, "audio_s": 0.05},
+        )
+        _start_turn(h)
+        worker_a = h.c._worker_thread
+        self.assertTrue(h.wait_for(lambda: h.tts.calls >= 2, timeout=3.0), "A ikinci cümlenin TTS'ine girmedi")
+        self.assertEqual(h.monitor.active, {worker_a.ident}, "A şu an TTS içinde olmalı")
+
+        h.c._handle_speech_start()  # A'yı keser (A hâlâ TTS'te)
+        h.c._handle_speech_end()  # B başlar
+        worker_b = h.c._worker_thread
+        self.assertIsNot(worker_a, worker_b)
+        self.assertTrue(worker_a.is_alive(), "çakışma kurulamadı: A çoktan bitmiş")
+
+        self.assertTrue(
+            h.wait_for(lambda: len(h.llm.calls) == 2 and h.state() == LISTEN, timeout=5.0),
+            f"B tamamlanmadı (state={h.state()}, llm={len(h.llm.calls)})",
+        )
+        h.join_workers()
+        self.assertEqual(h.monitor.violations, 0, "iki worker aynı anda LLM/TTS/SpeakerOut kullandı")
+        self.assertEqual(h.monitor.max_concurrent, 1)
+        a_plays = [e for e in h.speaker.plays() if e[2] == worker_a.ident]
+        self.assertEqual(len(a_plays), 1, "A iptalden sonra ses çaldı")
+
     def test_turn_cancelled_in_thinking_logs_interrupted_true(self):
         asr = FakeASR(texts=("bir", ""), final_delay_s=0.3)
         h = self.make(asr=asr)
