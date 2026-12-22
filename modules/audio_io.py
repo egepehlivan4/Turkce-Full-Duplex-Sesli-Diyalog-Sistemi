@@ -137,6 +137,9 @@ class SpeakerOut:
         self._finished.set()  # başta kuyruk boş -> "bitmiş" durumda
         self.last_silence_at: float | None = None
         self.last_sound_at: float | None = None
+        # Son play() ile verilen sesin şimdiye kadar FİİLEN çalınan örnek
+        # sayısı (callback'te artar, play()'de sıfırlanır).
+        self._played_samples = 0
 
         self._stream = sd.OutputStream(
             samplerate=self.sample_rate,
@@ -152,6 +155,12 @@ class SpeakerOut:
     def queued_chunks(self) -> int:
         return self._queue.qsize()
 
+    @property
+    def played_ms(self) -> float:
+        """Son play() ile verilen cümlenin şu ana kadar fiilen çalınan
+        süresi (ms). stop() ya da doğal bitişten sonra da son değeri korur."""
+        return self._played_samples / self.sample_rate * 1000.0
+
     def _callback(self, outdata, frames, time_info, status):
         if status:
             print(f"SpeakerOut durumu: {status}", file=sys.stderr)
@@ -165,6 +174,7 @@ class SpeakerOut:
 
         self.last_sound_at = time.perf_counter()
         n = len(block)
+        self._played_samples += min(n, frames)
         if n < frames:
             outdata[:n, :] = block.reshape(-1, 1)
             outdata[n:, :] = 0
@@ -181,6 +191,7 @@ class SpeakerOut:
         if sample_rate != self.sample_rate:
             audio = _resample(audio, sample_rate, self.sample_rate)
 
+        self._played_samples = 0
         self._finished.clear()
         for start_idx in range(0, len(audio), self.blocksize):
             self._queue.put(audio[start_idx : start_idx + self.blocksize])
