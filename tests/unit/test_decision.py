@@ -1,0 +1,96 @@
+"""
+modules/decision.py (karar motoru) için donanımsız testler.
+
+Çalıştırma (repo kökünden):
+    python -m unittest discover -s tests/unit -v
+"""
+
+import unittest
+
+import numpy as np
+
+from _fakes import CHUNK  # noqa: F401  (önce sahte modülleri kurar)
+from modules.decision import TRIGGER_SPEECH_END, AsrAttempt, DecisionEngine
+
+SR = 16000
+WIN = 512  # VAD penceresi = 32 ms
+
+
+def _feed(engine: DecisionEngine, probs, value_fn=lambda i: 0.0, t0=100.0):
+    """Her VAD penceresi için 512 örnek ses + olasılık verir. Pencere i'nin
+    örnekleri value_fn(i) değerini taşır (sızıntıyı görmek için)."""
+    for i, p in enumerate(probs):
+        engine.push_audio(np.full(WIN, value_fn(i), dtype=np.float32), arrival_s=t0 + (i + 1) * 0.032)
+        engine.push_vad((i + 1) * 32.0, p)
+
+
+class TestSnapshot(unittest.TestCase):
+    def test_snapshot_does_not_contain_future_audio_or_vad(self):
+        engine = DecisionEngine(SR)
+        # Pencere i'nin sesi = i (sonradan gelen ses ayırt edilebilsin).
+        probs = [0.0] * 10 + [0.9] * 40
+        _feed(engine, probs, value_fn=lambda i: float(i))
+        engine.begin(utt=1, onset_ms=320.0)
+        snap = engine.snapshot(300)
+
+        self.assertEqual(snap.end_ms, 620.0)
+        self.assertEqual(len(snap.audio), int(0.300 * SR))
+        self.assertLessEqual(float(snap.audio.max()), 620.0 // 32)  # 620 ms'yi içeren pencere = 19
+        self.assertTrue(all(end <= 620.0 for end, _ in snap.vad_probs))
+        self.assertTrue(all(end > 320.0 for end, _ in snap.vad_probs))
+        self.assertFalse(snap.audio.flags.writeable, "snapshot sesi değiştirilebilir olmamalı")
+        with self.assertRaises(Exception):
+            snap.window_ms = 999  # frozen dataclass
+
+    def test_voiced_ms_uses_last_window_above_threshold(self):
+        engine = DecisionEngine(SR, vad_threshold=0.5)
+        probs = [0.0] * 10 + [0.9] * 13 + [0.05] * 30  # 416 ms ses + sessizlik
+        _feed(engine, probs)
+        engine.begin(utt=1, onset_ms=320.0)
+        self.assertEqual(engine.snapshot(750).voiced_ms, 13 * 32.0)
+        self.assertEqual(engine.snapshot(300).voiced_ms, 288.0)  # 620'ye kadarki son sesli pencere sonu 608
+
+    def test_due_windows_follow_audio_time(self):
+        engine = DecisionEngine(SR)
+        engine.begin(utt=1, onset_ms=0.0)
+        _feed(engine, [0.9] * 10)  # 320 ms
+        self.assertEqual(engine.due_windows(), [300.0])
+        engine.snapshot(300)
+        self.assertEqual(engine.due_windows(), [])
+        _feed(engine, [0.9] * 15)  # 800 ms
+        self.assertEqual(engine.due_windows(), [500.0, 750.0])
+
+    def test_asr_only_used_if_given_before_window_and_not_from_future(self):
+        engine = DecisionEngine(SR, asr_at_ms=(300, 550))
+        _feed(engine, [0.9] * 30)
+        engine.begin(utt=1, onset_ms=0.0)
+        late = engine.snapshot(300)
+        self.assertIsNone(late.asr)
+        self.assertTrue(late.asr_late)
+
+        a300 = AsrAttempt(300, "bir", 0.1, -0.3, 120.0, 1.0, 1.1)
+        a550 = AsrAttempt(550, "bir iki", 0.1, -0.3, 130.0, 1.2, 1.3)
+        engine.add_asr(a300)
+        engine.add_asr(a550)
+        snap500 = engine.snapshot(500)
+        self.assertEqual(snap500.asr, a300, "550 ms'lik ses 500 ms penceresine sızmamalı")
+        self.assertFalse(snap500.asr_late)
+        self.assertEqual(engine.snapshot(750).asr, a550)
+
+    def test_speech_end_snapshot_before_window(self):
+        engine = DecisionEngine(SR)
+        _feed(engine, [0.9] * 15)  # 480 ms
+        engine.begin(utt=1, onset_ms=0.0)
+        snap = engine.snapshot(750, trigger=TRIGGER_SPEECH_END)
+        self.assertEqual((snap.trigger, snap.end_ms, snap.window_ms), ("speech_end", 480.0, 480.0))
+
+    def test_audio_to_wall(self):
+        engine = DecisionEngine(SR)
+        _feed(engine, [0.0] * 3, t0=10.0)  # chunk sonları 32/64/96 ms, geliş 10.032/10.064/10.096
+        self.assertAlmostEqual(engine.audio_to_wall(64.0), 10.064)
+        self.assertAlmostEqual(engine.audio_to_wall(50.0), 10.050)
+        self.assertIsNone(engine.audio_to_wall(200.0))
+
+
+if __name__ == "__main__":
+    unittest.main()
