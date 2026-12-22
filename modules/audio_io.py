@@ -47,6 +47,10 @@ class MicStream:
 
         self._queue = queue.Queue()
         self._stream = None
+        # Son read_chunk() ile dönen chunk'ın mikrofon callback'ine GELİŞ
+        # anı (perf_counter). Kuyruktan okuma anı değil: ana döngü gecikse
+        # bile ses-akışı -> duvar saati eşlemesi doğru kalsın.
+        self.last_chunk_time: float | None = None
 
         # input_overflow: PortAudio'nun bizim tüketemediğimiz için attığı
         # örnekler -- SessionRecorder'ın sol kanalının neden kaymış
@@ -60,7 +64,7 @@ class MicStream:
             if getattr(status, "input_overflow", False):
                 with self._overflow_lock:
                     self.overflow_count += 1
-        self._queue.put(indata.copy())
+        self._queue.put((indata.copy(), time.perf_counter()))
 
     def start(self) -> None:
         self._stream = sd.InputStream(
@@ -83,9 +87,11 @@ class MicStream:
         """Kuyruktan bir chunk alır. timeout saniye içinde veri gelmezse
         None döner."""
         try:
-            return self._queue.get(timeout=timeout)
+            chunk, arrival = self._queue.get(timeout=timeout)
         except queue.Empty:
             return None
+        self.last_chunk_time = arrival
+        return chunk
 
 
 def _resample(audio: np.ndarray, orig_sr: int, target_sr: int) -> np.ndarray:
