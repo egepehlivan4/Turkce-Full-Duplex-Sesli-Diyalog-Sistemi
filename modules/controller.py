@@ -236,6 +236,11 @@ class Controller:
 
         self._worker_thread: threading.Thread | None = None
         self._worker_cancel = threading.Event()
+        # İptal kontrolü + speaker.play() (worker) ile cancel + speaker.stop()
+        # (_do_interrupt) bu kilitle atomik yapılır: iptal edilmiş bir
+        # worker yeni ses başlatamaz ve durumu değiştiremez. Kilit, sesin
+        # başlamasını beklerken ya da speaker.wait() sırasında TUTULMAZ.
+        self._playback_lock = threading.Lock()
         self._last_partial_count = 0
         self._last_overflow_count = 0
 
@@ -402,10 +407,11 @@ class Controller:
 
     def _do_interrupt(self) -> None:
         interrupt_at = time.perf_counter()
-        self._worker_cancel.set()
+        with self._playback_lock:
+            self._worker_cancel.set()
+            self.speaker.stop()
+            self._set_state(LISTEN)
         self.llm.cancel()
-        self.speaker.stop()
-        self._set_state(LISTEN)
 
         deadline = interrupt_at + 0.5
         while (
@@ -447,12 +453,15 @@ class Controller:
                 self.logger.log("llm_sentence", text=sentence)
 
                 audio, sample_rate = self.tts.synthesize(sentence)
-                if cancel_event.is_set():
-                    interrupted = True
-                    break
 
-                play_call_time = time.perf_counter()
-                self.speaker.play(audio, sample_rate)
+                # İptal kontrolü ve play() aynı kilit altında: _do_interrupt
+                # araya giremez, iptalden sonra yeni ses başlamaz.
+                with self._playback_lock:
+                    if cancel_event.is_set():
+                        interrupted = True
+                        break
+                    play_call_time = time.perf_counter()
+                    self.speaker.play(audio, sample_rate)
                 actual_start = self._poll_actual_sound_start(play_call_time)
                 self.recorder.add_speaker_audio(actual_start, audio, sample_rate)
 
@@ -461,7 +470,9 @@ class Controller:
                     response_latency_ms = (actual_start - speech_end_at) * 1000
                     self._response_latencies_ms.append(response_latency_ms)
                     self.logger.log("response_latency", ms=response_latency_ms)
-                    self._set_state(SPEAK)
+                    with self._playback_lock:
+                        if not cancel_event.is_set():
+                            self._set_state(SPEAK)
 
                 self.logger.log("tts_start", text=sentence)
                 self.speaker.wait()
@@ -481,9 +492,12 @@ class Controller:
             self.history.append({"role": "user", "content": user_text})
             if played_sentences:
                 self.history.append({"role": "assistant", "content": " ".join(played_sentences)})
+            # THINKING'de (ilk ses çalmadan) iptal edilen turlar da kesilmiş sayılır.
+            interrupted = interrupted or cancel_event.is_set()
             self.logger.log("turn_end", interrupted=interrupted, played=len(played_sentences))
-            if not interrupted:
-                self._set_state(LISTEN)
+            with self._playback_lock:
+                if not cancel_event.is_set():
+                    self._set_state(LISTEN)
 
     def _poll_actual_sound_start(self, play_call_time: float) -> float:
         """play() çağrıldıktan sonra sesin ses callback thread'inde
