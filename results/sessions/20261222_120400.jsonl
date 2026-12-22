@@ -1,0 +1,86 @@
+{"elapsed_s": 9.511, "event": "session_start", "strategy": "vad_only"}
+{"elapsed_s": 14.948, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 5440.0, "utt": 1, "onset_ms": 5152.0}
+{"elapsed_s": 16.493, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 6976.0, "utt": 1}
+{"elapsed_s": 16.493, "event": "speech_end", "utt": 1}
+{"elapsed_s": 16.493, "event": "state_change", "frm": "LISTEN", "to": "THINKING"}
+{"elapsed_s": 17.578, "event": "asr_final", "text": "Cumartesi açık mısınız?", "no_speech_prob": 0.03438689559698105, "avg_logprob": -0.35510711967945097, "utt": 1}
+{"elapsed_s": 17.578, "event": "llm_start"}
+{"elapsed_s": 19.061, "event": "llm_sentence", "text": "Evet, Cumartesi saat 10:00-14:00 arasında randevu alabilirsiniz."}
+{"elapsed_s": 19.307, "event": "response_latency", "ms": 2813.3468329906464}
+{"elapsed_s": 19.307, "event": "state_change", "frm": "THINKING", "to": "SPEAK"}
+{"elapsed_s": 19.308, "event": "tts_start", "text": "Evet, Cumartesi saat 10:00-14:00 arasında randevu alabilirsiniz."}
+{"elapsed_s": 25.267, "event": "tts_end", "text": "Evet, Cumartesi saat 10:00-14:00 arasında randevu alabilirsiniz."}
+{"elapsed_s": 25.268, "event": "llm_sentence", "text": "Hangi gün ve saat dilimini tercih edersiniz?"}
+{"elapsed_s": 25.387, "event": "tts_start", "text": "Hangi gün ve saat dilimini tercih edersiniz?"}
+{"elapsed_s": 28.667, "event": "tts_end", "text": "Hangi gün ve saat dilimini tercih edersiniz?"}
+{"elapsed_s": 28.667, "event": "turn_end", "interrupted": false, "played": 2}
+{"elapsed_s": 28.667, "event": "state_change", "frm": "SPEAK", "to": "LISTEN"}
+{"elapsed_s": 29.728, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 20192.0, "utt": 2, "onset_ms": 19904.0}
+{"elapsed_s": 31.23, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 21696.0, "utt": 2}
+{"elapsed_s": 31.23, "event": "speech_end", "utt": 2}
+{"elapsed_s": 31.23, "event": "state_change", "frm": "LISTEN", "to": "THINKING"}
+{"elapsed_s": 32.272, "event": "asr_final", "text": "Rendevu nasıl alabilirim?", "no_speech_prob": 0.059871215373277664, "avg_logprob": -0.3539411317218434, "utt": 2}
+{"elapsed_s": 32.272, "event": "llm_start"}
+{"elapsed_s": 33.379, "event": "llm_sentence", "text": "Randevu almak için lütfen adınızı ve soyadınızı, ayrıca tercih ettiğiniz gün ve saat dilimini belirtin."}
+{"elapsed_s": 33.567, "event": "response_latency", "ms": 2336.936416802928}
+{"elapsed_s": 33.567, "event": "state_change", "frm": "THINKING", "to": "SPEAK"}
+{"elapsed_s": 33.567, "event": "tts_start", "text": "Randevu almak için lütfen adınızı ve soyadınızı, ayrıca tercih ettiğiniz gün ve saat dilimini belirtin."}
+{"elapsed_s": 35.388, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 25856.0, "utt": 3, "onset_ms": 25568.0}
+{"elapsed_s": 35.389, "event": "barge_in_decision", "hook": "on_user_speech_start", "decision": "INTERRUPT", "state": "SPEAK"}
+{"elapsed_s": 35.389, "event": "state_change", "frm": "SPEAK", "to": "LISTEN"}
+{"elapsed_s": 35.389, "event": "tts_end", "text": "Randevu almak için lütfen adınızı ve soyadınızı, ayrıca tercih ettiğiniz gün ve saat dilimini belirtin."}
+{"elapsed_s": 35.389, "event": "turn_end", "interrupted": true, "played": 1}
+{"elapsed_s": 35.408, "event": "interrupt", "cutoff_ms": 18.117083003744483, "state": "SPEAK"}
+{"elapsed_s": 36.193, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 26656.0, "utt": 3}
+{"elapsed_s": 36.193, "event": "speech_end", "utt": 3}
+{"elapsed_s": 36.193, "event": "state_change", "frm": "LISTEN", "to": "THINKING"}
+{"elapsed_s": 37.123, "event": "asr_final", "text": "Hı hı", "no_speech_prob": 0.2706344723701477, "avg_logprob": -0.5981536081859044, "utt": 3}
+{"elapsed_s": 37.123, "event": "llm_start"}
+{"elapsed_s": 37.802, "event": "llm_sentence", "text": "Anlaşıldı, düzeltmenizi bekliyorum."}
+{"elapsed_s": 37.887, "event": "response_latency", "ms": 1693.6683340463787}
+{"elapsed_s": 37.888, "event": "state_change", "frm": "THINKING", "to": "SPEAK"}
+{"elapsed_s": 37.888, "event": "tts_start", "text": "Anlaşıldı, düzeltmenizi bekliyorum."}
+{"elapsed_s": 40.287, "event": "tts_end", "text": "Anlaşıldı, düzeltmenizi bekliyorum."}
+{"elapsed_s": 40.287, "event": "turn_end", "interrupted": false, "played": 1}
+{"elapsed_s": 40.287, "event": "state_change", "frm": "SPEAK", "to": "LISTEN"}
+{"elapsed_s": 40.931, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 31392.0, "utt": 4, "onset_ms": 31104.0}
+{"elapsed_s": 42.492, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 32960.0, "utt": 4}
+{"elapsed_s": 42.492, "event": "speech_end", "utt": 4}
+{"elapsed_s": 42.492, "event": "state_change", "frm": "LISTEN", "to": "THINKING"}
+{"elapsed_s": 43.556, "event": "asr_final", "text": "Rendevu nasıl alabilirim?", "no_speech_prob": 0.10933560878038406, "avg_logprob": -0.3737573190168901, "utt": 4}
+{"elapsed_s": 43.556, "event": "llm_start"}
+{"elapsed_s": 44.68, "event": "llm_sentence", "text": "Randevu almak için adınızı ve soyadınızı, ayrıca tercih ettiğiniz gün ve saat dilimini belirtmenizi rica ederim."}
+{"elapsed_s": 44.887, "event": "response_latency", "ms": 2394.2649168893695}
+{"elapsed_s": 44.887, "event": "state_change", "frm": "THINKING", "to": "SPEAK"}
+{"elapsed_s": 44.887, "event": "tts_start", "text": "Randevu almak için adınızı ve soyadınızı, ayrıca tercih ettiğiniz gün ve saat dilimini belirtmenizi rica ederim."}
+{"elapsed_s": 47.753, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 38208.0, "utt": 5, "onset_ms": 37920.0}
+{"elapsed_s": 47.753, "event": "barge_in_decision", "hook": "on_user_speech_start", "decision": "INTERRUPT", "state": "SPEAK"}
+{"elapsed_s": 47.753, "event": "state_change", "frm": "SPEAK", "to": "LISTEN"}
+{"elapsed_s": 47.753, "event": "tts_end", "text": "Randevu almak için adınızı ve soyadınızı, ayrıca tercih ettiğiniz gün ve saat dilimini belirtmenizi rica ederim."}
+{"elapsed_s": 47.753, "event": "turn_end", "interrupted": true, "played": 1}
+{"elapsed_s": 47.767, "event": "interrupt", "cutoff_ms": 13.503416907042265, "state": "SPEAK"}
+{"elapsed_s": 49.733, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 40192.0, "utt": 5}
+{"elapsed_s": 49.733, "event": "speech_end", "utt": 5}
+{"elapsed_s": 49.733, "event": "state_change", "frm": "LISTEN", "to": "THINKING"}
+{"elapsed_s": 50.776, "event": "asr_final", "text": "Dur adresiniz neresiydi?", "no_speech_prob": 0.04090334102511406, "avg_logprob": -0.3092128410935402, "utt": 5}
+{"elapsed_s": 50.776, "event": "llm_start"}
+{"elapsed_s": 51.443, "event": "llm_sentence", "text": "Adresimiz Örnek Mahallesi, Ankara'dır."}
+{"elapsed_s": 51.547, "event": "response_latency", "ms": 1813.5276660323143}
+{"elapsed_s": 51.547, "event": "state_change", "frm": "THINKING", "to": "SPEAK"}
+{"elapsed_s": 51.547, "event": "tts_start", "text": "Adresimiz Örnek Mahallesi, Ankara'dır."}
+{"elapsed_s": 54.487, "event": "tts_end", "text": "Adresimiz Örnek Mahallesi, Ankara'dır."}
+{"elapsed_s": 54.487, "event": "turn_end", "interrupted": false, "played": 1}
+{"elapsed_s": 54.487, "event": "state_change", "frm": "SPEAK", "to": "LISTEN"}
+{"elapsed_s": 58.492, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 48960.0, "utt": 6, "onset_ms": 48672.0}
+{"elapsed_s": 59.972, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 50432.0, "utt": 6}
+{"elapsed_s": 59.972, "event": "speech_end", "utt": 6}
+{"elapsed_s": 59.972, "event": "state_change", "frm": "LISTEN", "to": "THINKING"}
+{"elapsed_s": 61.055, "event": "asr_final", "text": "Tamam, teşekkürler.", "no_speech_prob": 0.10287773609161377, "avg_logprob": -0.5670364573597908, "utt": 6}
+{"elapsed_s": 61.055, "event": "llm_start"}
+{"elapsed_s": 61.644, "event": "llm_sentence", "text": "Rica ederim, başka bir konuda yardımcı olabilirim."}
+{"elapsed_s": 61.767, "event": "response_latency", "ms": 1794.3946248851717}
+{"elapsed_s": 61.767, "event": "state_change", "frm": "THINKING", "to": "SPEAK"}
+{"elapsed_s": 61.767, "event": "tts_start", "text": "Rica ederim, başka bir konuda yardımcı olabilirim."}
+{"elapsed_s": 64.609, "event": "tts_end", "text": "Rica ederim, başka bir konuda yardımcı olabilirim."}
+{"elapsed_s": 64.61, "event": "turn_end", "interrupted": true, "played": 1}
+{"elapsed_s": 64.857, "event": "session_end", "turns": 6, "interrupts": 2, "interrupts_speak": 2, "interrupts_thinking": 0}
