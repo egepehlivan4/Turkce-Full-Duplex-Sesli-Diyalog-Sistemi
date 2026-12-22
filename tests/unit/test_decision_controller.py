@@ -249,5 +249,27 @@ class TestAssistantFinishedBeforeSpeechStart(_Case):
         self.assertEqual(len(self.events(records, "assistant_finished")), 1)
 
 
+class TestSegmentClosedOnWorkerError(_Case):
+    def test_speaker_wait_error_does_not_leave_assistant_speaking_forever(self):
+        """Worker speaker.wait() içinde hata verirse (worker_error) açık
+        kalan cümle, sonraki konuşmaları SPEAK fazında saydırmaz."""
+        h = self.make(
+            strategy=DurationStrategy(),
+            llm_kwargs={"sentences": ("Uzun bir cevap cümlesi.",)},
+            tts_kwargs={"audio_s": 0.3},
+        )
+
+        def broken_wait():
+            raise OSError("hoparlör gitti")
+
+        h.speaker.wait = broken_wait
+        h.c._handle_speech_start()
+        h.c._handle_speech_end()
+        self.assertTrue(h.wait_for(lambda: h.c._turns and h.c._turns[0]["end_s"] is not None, timeout=3.0))
+        self.assertEqual(len(self.events(h.log_records(), "worker_error")), 1)
+        time.sleep(0.5)  # cümlenin süresi de geçti
+        self.assertEqual(h.c._assistant_phase_at(time.perf_counter()), PHASE_LISTEN, "asistan hep konuşuyor sayılıyor")
+
+
 if __name__ == "__main__":
     unittest.main()

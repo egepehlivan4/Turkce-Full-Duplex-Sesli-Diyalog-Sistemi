@@ -724,8 +724,13 @@ class Controller:
                 if turn["start_s"] <= t and (turn["end_s"] is None or t < turn["end_s"]):
                     started = any(s["turn"] == turn["id"] and s["start_s"] <= t for s in self._segments)
                     return PHASE_SPEAK if started else PHASE_THINKING
+            turn_end = {turn["id"]: turn["end_s"] for turn in self._turns}
             for seg in self._segments:
-                if seg["start_s"] <= t and (seg["end_s"] is None or t < seg["end_s"]):
+                # Cümlenin bitişi henüz yazılmadıysa (kesilip wait() dönmeden
+                # ya da worker hata verip hiç yazamadan) turun bitişi geçerli
+                # (_context_at ile aynı kural); yoksa cümle sonsuza dek "çalıyor" sayılır.
+                end_s = seg["end_s"] if seg["end_s"] is not None else turn_end.get(seg["turn"])
+                if seg["start_s"] <= t and (end_s is None or t < end_s):
                     return PHASE_SPEAK
         return PHASE_LISTEN
 
