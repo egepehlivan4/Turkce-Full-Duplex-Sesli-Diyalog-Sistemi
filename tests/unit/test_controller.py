@@ -1,0 +1,281 @@
+"""
+Controller FSM'inin donanımsız testleri (mikrofon, hoparlör, whisper,
+Ollama ve piper sahte nesnelerle değiştirilir; bkz. _fakes.py).
+
+Çalıştırma (repo kökünden):
+    python -m unittest discover -s tests/unit -v
+"""
+
+import contextlib
+import io
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+from _fakes import (
+    FakeASR,
+    Harness,
+    IgnoreStrategy,
+    ScriptedMic,
+    ScriptedVAD,
+    WaitStrategy,
+)
+from modules.controller import LISTEN, SPEAK, THINKING
+
+
+class _TmpDirCase(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmpdir = Path(self._tmp.name)
+        self.harnesses = []
+
+    def tearDown(self):
+        for h in self.harnesses:
+            h.close()
+        self._tmp.cleanup()
+
+    def make(self, **kwargs) -> Harness:
+        h = Harness(self.tmpdir, **kwargs)
+        self.harnesses.append(h)
+        return h
+
+
+def _start_turn(h: Harness) -> None:
+    """LISTEN'da kullanıcı konuşup sustu: yeni tur başlar."""
+    h.c._handle_speech_start()
+    h.c._handle_speech_end()
+
+
+class TestInterruptRace(_TmpDirCase):
+    """(a) ve (b): kesinti, ilk cümlenin sesinin başladığı ana denk gelse de
+    durum takılmaz ve iptalden sonra yeni ses başlamaz."""
+
+    REPEATS = 60
+
+    def _run_once(self, delay_s: float):
+        h = self.make()
+        _start_turn(h)
+        time.sleep(delay_s)
+        main_ident = threading.get_ident()
+        h.c._handle_speech_start()  # vad_only: THINKING/SPEAK'te hemen keser
+        h.join_workers()
+        settled = h.wait_for(lambda: h.state() == LISTEN, timeout=1.0)
+        stops = [e for e in h.speaker.events if e[0] == "stop" and e[2] == main_ident]
+        plays_after = [e for e in h.speaker.plays() if stops and e[1] > stops[0][1]]
+        state = h.state()
+        h.close()
+        return settled, state, len(plays_after)
+
+    def _delays(self):
+        # 0 .. ~30 ms arası, 0.5 ms adımlarla: LLM (5 ms) + TTS (5 ms) +
+        # sesin başlaması (8 ms) penceresini tarar.
+        return [(i % 60) * 0.0005 for i in range(self.REPEATS)]
+
+    def test_a_state_not_stuck_when_interrupt_hits_first_sentence(self):
+        stuck = []
+        for i, delay in enumerate(self._delays()):
+            settled, state, _ = self._run_once(delay)
+            if not settled:
+                stuck.append((i, round(delay * 1000, 1), state))
+        self.assertEqual(stuck, [], f"{len(stuck)}/{self.REPEATS} tekrarda durum LISTEN'a dönmedi: {stuck}")
+
+    def test_b_no_new_audio_after_cancel(self):
+        bad = []
+        for i, delay in enumerate(self._delays()):
+            _, _, plays_after = self._run_once(delay)
+            if plays_after:
+                bad.append((i, round(delay * 1000, 1), plays_after))
+        self.assertEqual(bad, [], f"{len(bad)}/{self.REPEATS} tekrarda iptalden sonra ses başladı: {bad}")
+
+
+class TestIgnoreAndWait(_TmpDirCase):
+    def test_c_ignored_speech_does_not_open_turn_even_if_assistant_stops_first(self):
+        strategy = IgnoreStrategy()
+        h = self.make(
+            strategy=strategy,
+            asr=FakeASR(texts=("birinci", "hı hı")),
+            llm_kwargs={"sentences": ("Tek cümle.",)},
+            tts_kwargs={"audio_s": 0.3},
+        )
+        _start_turn(h)
+        self.assertTrue(h.wait_for(lambda: h.state() == SPEAK), "asistan konuşmaya başlamadı")
+
+        h.c._handle_speech_start()  # IGNORE
+        self.assertEqual(strategy.calls, 1)
+
+        # Konuşma sürerken yeni partial gelse de stratejiye tekrar sorulmamalı.
+        h.asr.partials = [(100.0, "hı", 10.0, 0.0, 0.0)]
+        h.vad._in_speech = True
+        h.c._check_pending_partials()
+
+        # Asistan cümlesini bitirip susar, kullanıcı konuşması ondan SONRA biter.
+        self.assertTrue(h.wait_for(lambda: h.state() == LISTEN), "asistan susmadı")
+        h.join_workers()
+        h.vad._in_speech = False
+        h.c._handle_speech_end()
+        time.sleep(0.2)
+        h.join_workers()
+
+        self.assertEqual(len(h.llm.calls), 1, "IGNORE edilen konuşma yeni tur açtı")
+        self.assertEqual(h.state(), LISTEN)
+        self.assertEqual(strategy.calls, 1, "IGNORE sonrası stratejiye tekrar soruldu")
+        self.assertEqual([m["content"] for m in h.c.history if m["role"] == "user"], ["birinci"])
+
+    def test_d_wait_becomes_normal_turn_when_assistant_stops(self):
+        h = self.make(
+            strategy=WaitStrategy(),
+            asr=FakeASR(texts=("birinci", "ikinci")),
+            llm_kwargs={"sentences": ("Tek cümle.",)},
+            tts_kwargs={"audio_s": 0.3},
+        )
+        _start_turn(h)
+        self.assertTrue(h.wait_for(lambda: h.state() == SPEAK))
+        h.c._handle_speech_start()  # WAIT
+        self.assertEqual(h.state(), SPEAK, "WAIT asistanı kesmemeli")
+
+        self.assertTrue(h.wait_for(lambda: h.state() == LISTEN), "asistan susmadı")
+        h.join_workers()
+        h.c._handle_speech_end()
+
+        self.assertTrue(h.wait_for(lambda: len(h.llm.calls) == 2), "WAIT'teki konuşma yeni tur olmadı")
+        self.assertEqual(h.llm.calls[1][-1], {"role": "user", "content": "ikinci"})
+        self.assertTrue(h.wait_for(lambda: h.state() == LISTEN))
+
+
+class TestNonBlockingFinal(_TmpDirCase):
+    def test_e_main_loop_keeps_processing_chunks_during_final_asr(self):
+        mic = ScriptedMic(n_chunks=70, pace_s=0.02)
+        vad = ScriptedVAD({5: "SPEECH_START", 15: "SPEECH_END"})
+        asr = FakeASR(texts=("merhaba",), final_delay_s=0.6)
+        h = self.make(mic=mic, vad=vad, asr=asr)
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            h.c.run()  # mic bitince KeyboardInterrupt -> _shutdown
+
+        self.assertEqual(len(asr.final_calls), 1)
+        _, f_start, f_end = asr.final_calls[0]
+        inside = [t for t in vad.feed_times if f_start < t < f_end]
+        gaps = [b - a for a, b in zip(vad.feed_times, vad.feed_times[1:])]
+        self.assertGreaterEqual(len(inside), 15, f"final ASR sırasında yalnızca {len(inside)} chunk işlendi")
+        self.assertLess(max(gaps), 0.2, f"ana döngü {max(gaps) * 1000:.0f} ms bloklandı")
+
+        records = h.log_records()
+        # Konuşma bitince durum ASR'ı beklemeden THINKING olur.
+        speech_end = next(r for r in records if r["event"] == "speech_end")
+        thinking = next(r for r in records if r["event"] == "state_change" and r["to"] == THINKING)
+        asr_final = next(r for r in records if r["event"] == "asr_final")
+        self.assertLess(thinking["elapsed_s"], asr_final["elapsed_s"])
+        self.assertLess(thinking["elapsed_s"] - speech_end["elapsed_s"], 0.1)
+
+        # Yeni log alanları
+        vad_events = [r for r in records if r["event"] == "vad_event"]
+        start = next(r for r in vad_events if r["kind"] == "SPEECH_START")
+        end = next(r for r in vad_events if r["kind"] == "SPEECH_END")
+        self.assertEqual(start["audio_ms"], 100.0)
+        self.assertEqual(start["onset_ms"], -180.0)
+        self.assertEqual(end["audio_ms"], 300.0)
+        self.assertEqual((start["utt"], end["utt"], asr_final["utt"]), (1, 1, 1))
+        latency = next(r for r in records if r["event"] == "response_latency")
+        self.assertGreaterEqual(latency["ms"], 600.0, "response_latency final ASR süresini içermeli")
+
+    def test_empty_final_text_returns_to_listen(self):
+        h = self.make(asr=FakeASR(texts=("",), final_delay_s=0.1))
+        _start_turn(h)
+        self.assertEqual(h.state(), THINKING, "konuşma bitince durum hemen THINKING olmalı")
+        self.assertTrue(h.wait_for(lambda: h.state() == LISTEN), "boş metinde LISTEN'a dönülmedi")
+        h.join_workers()
+        self.assertEqual(h.llm.calls, [], "boş metinde LLM çağrıldı")
+        self.assertEqual(h.c.history, [], "boş metin geçmişe eklendi")
+
+    def test_two_utterances_during_final_asr_keep_order_and_single_worker(self):
+        asr = FakeASR(texts=("bir", "iki", "üç"), final_delay_s=0.3)
+        h = self.make(asr=asr, llm_kwargs={"sentences": ("Tamam.",)})
+        main_ident = threading.get_ident()
+
+        _start_turn(h)  # bir: final ASR sürüyor (THINKING)
+        time.sleep(0.05)
+        h.c._handle_speech_start()  # vad_only: THINKING'de kesinti
+        h.c._handle_speech_end()  # iki
+        time.sleep(0.05)
+        h.c._handle_speech_start()
+        h.c._handle_speech_end()  # üç
+
+        self.assertTrue(
+            h.wait_for(lambda: len(h.llm.calls) == 1 and h.state() == LISTEN, timeout=5.0),
+            f"son tur tamamlanmadı (state={h.state()}, llm={len(h.llm.calls)})",
+        )
+        h.join_workers()
+
+        users = [m["content"] for m in h.c.history if m["role"] == "user"]
+        self.assertEqual(users, ["bir", "iki", "üç"])
+        self.assertEqual([m["content"] for m in h.llm.calls[0] if m["role"] == "user"], ["bir", "iki", "üç"])
+        self.assertEqual(asr.max_concurrent_finals, 1, "iki final ASR aynı anda çalıştı")
+        self.assertEqual([u for u, _, _ in asr.final_calls], sorted(u for u, _, _ in asr.final_calls))
+        self.assertEqual(h.monitor.violations, 0, "iki worker aynı anda LLM/TTS/SpeakerOut kullandı")
+        self.assertEqual(h.monitor.max_concurrent, 1)
+        self.assertTrue(all(e[2] != main_ident for e in h.speaker.plays()), "ana thread ses çaldı")
+
+    def test_turn_cancelled_in_thinking_logs_interrupted_true(self):
+        asr = FakeASR(texts=("bir", ""), final_delay_s=0.3)
+        h = self.make(asr=asr)
+        _start_turn(h)
+        time.sleep(0.05)
+        h.c._handle_speech_start()  # THINKING'de kesinti (ilk ses çalmadan)
+        h.c._handle_speech_end()
+        self.assertTrue(h.wait_for(lambda: h.state() == LISTEN, timeout=3.0))
+        h.join_workers()
+
+        records = h.log_records()
+        turn_ends = [r for r in records if r["event"] == "turn_end"]
+        self.assertEqual(len(turn_ends), 1)
+        self.assertIs(turn_ends[0]["interrupted"], True)
+        self.assertEqual(turn_ends[0]["played"], 0)
+        interrupts = [r for r in records if r["event"] == "interrupt"]
+        self.assertEqual([r["state"] for r in interrupts], [THINKING])
+        decision = next(r for r in records if r["event"] == "barge_in_decision")
+        self.assertEqual(decision["state"], THINKING)
+        self.assertEqual(h.c._interrupt_counts_by_state, {SPEAK: 0, THINKING: 1})
+        self.assertEqual(h.c._interrupt_latencies_ms, [], "THINKING kesintisi barge-in gecikmesine karışmamalı")
+        self.assertEqual(h.llm.calls, [])
+
+    def test_shutdown_with_pending_workers_does_not_hang(self):
+        asr = FakeASR(texts=("bir", "iki"), final_delay_s=1.0)
+        h = self.make(asr=asr)
+        _start_turn(h)
+        time.sleep(0.05)
+        h.c._handle_speech_start()
+        h.c._handle_speech_end()  # ikinci worker, birinciyi bekliyor
+
+        start = time.perf_counter()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            h.c._shutdown()
+        elapsed = time.perf_counter() - start
+        self.assertLess(elapsed, 3.5, f"kapanış {elapsed:.1f} sn sürdü")
+        self.assertTrue(asr.closed)
+        time.sleep(1.2)  # geride kalan daemon worker kapalı logger'a yazmaya çalışsa da patlamamalı
+
+
+class TestVadOnlyBehaviour(_TmpDirCase):
+    def test_vad_only_interrupts_immediately_in_speak(self):
+        h = self.make(llm_kwargs={"sentences": ("Uzun bir cümle.",)}, tts_kwargs={"audio_s": 0.5})
+        _start_turn(h)
+        self.assertTrue(h.wait_for(lambda: h.state() == SPEAK))
+
+        h.c._handle_speech_start()
+        self.assertEqual(h.state(), LISTEN, "vad_only SPEAK'te konuşma başlayınca hemen kesmeli")
+        h.join_workers()
+
+        records = h.log_records()
+        decision = next(r for r in records if r["event"] == "barge_in_decision")
+        self.assertEqual((decision["decision"], decision["state"]), ("INTERRUPT", SPEAK))
+        interrupt = next(r for r in records if r["event"] == "interrupt")
+        self.assertEqual(interrupt["state"], SPEAK)
+        self.assertIn("cutoff_ms", interrupt)
+        self.assertEqual(len(h.c._interrupt_latencies_ms), 1)
+        self.assertEqual(len(h.speaker.plays()), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
