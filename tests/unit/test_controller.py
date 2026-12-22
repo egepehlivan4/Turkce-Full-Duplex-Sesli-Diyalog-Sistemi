@@ -42,6 +42,55 @@ class _TmpDirCase(unittest.TestCase):
         return h
 
 
+class _ProbingLock:
+    """Controller'ın _playback_lock'unu saran test kilidi. İzlenen thread
+    acquire() çağırdığında önce kilidin o an BOŞ olup olmadığını
+    bloklamadan yoklar (would_block / got_immediately), sonra bunu
+    attempted Event'iyle bildirir ve gerekirse gerçekten bekler. Böylece
+    test, araya giren thread'in kilidi almayı DENEDİĞİNİ ve o anda kilidin
+    tutulup tutulmadığını zamanlamaya bakmadan bilir."""
+
+    def __init__(self, inner):
+        self._inner = inner
+        self.watch_ident = None
+        self.attempted = threading.Event()
+        self.would_block = False
+        self.got_immediately = False
+
+    def acquire(self, blocking=True, timeout=-1):
+        if self.watch_ident is not None and threading.get_ident() == self.watch_ident and not self.attempted.is_set():
+            if self._inner.acquire(blocking=False):
+                self.got_immediately = True
+                self.attempted.set()
+                return True
+            self.would_block = True
+            self.attempted.set()
+        return self._inner.acquire(blocking, timeout)
+
+    def release(self):
+        self._inner.release()
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, *exc):
+        self.release()
+        return False
+
+
+class _SignalingASR(FakeASR):
+    """final transcribe'a GİRİLDİĞİNİ Event ile bildiren FakeASR."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.final_started = threading.Event()
+
+    def transcribe_final(self, audio, utt_index):
+        self.final_started.set()
+        return super().transcribe_final(audio, utt_index)
+
+
 def _start_turn(h: Harness) -> None:
     """LISTEN'da kullanıcı konuşup sustu: yeni tur başlar."""
     h.c._handle_speech_start()
@@ -92,13 +141,16 @@ class TestCancelPlayAtomic(_TmpDirCase):
 
     def test_b_no_new_audio_after_cancel(self):
         h = self.make(llm_kwargs={"sentences": ("Birinci cümle.", "İkinci cümle.")}, tts_kwargs={"audio_s": 0.2})
+        probe = _ProbingLock(h.c._playback_lock)
+        h.c._playback_lock = probe
         in_play = threading.Event()
         release = threading.Event()
+        hook_release_ok = []  # worker thread'indeki sonucu ana thread'de doğrulamak için
 
         def hook():
             h.speaker.before_play_hook = None  # yalnızca ilk play()
             in_play.set()
-            self.assertTrue(release.wait(timeout=5.0))
+            hook_release_ok.append(release.wait(timeout=5.0))
 
         h.speaker.before_play_hook = hook
         _start_turn(h)
@@ -108,17 +160,24 @@ class TestCancelPlayAtomic(_TmpDirCase):
 
         def interrupt():
             interrupter_ident.append(threading.get_ident())
+            probe.watch_ident = threading.get_ident()
             h.c._handle_speech_start()  # vad_only: hemen keser
 
         t = threading.Thread(target=interrupt)
         t.start()
-        # Kilit varsa kesinti play() bitene kadar BİTEMEZ; kilit yoksa hemen
-        # biter. Bu bekleme yalnızca üst sınırdır (sonucu belirlemez).
-        t.join(timeout=0.3)
+        # El sıkışma: araya giren thread kilidi almayı DENEDİ mi? Gelmezse test başarısız.
+        self.assertTrue(probe.attempted.wait(timeout=3.0), "araya giren thread oynatma kilidini hiç denemedi")
+        if probe.got_immediately:
+            # Kilit play() sürerken boştaydı (atomiklik yok): kesintinin play()
+            # bitmeden tamamlanmasını bekle ki sonuç zamanlamaya bağlı olmasın.
+            t.join(timeout=3.0)
         release.set()
         t.join(timeout=3.0)
         self.assertFalse(t.is_alive())
         h.join_workers()
+
+        self.assertEqual(hook_release_ok, [True], "worker play() içinde serbest bırakılmayı beklerken zaman aşımına uğradı")
+        self.assertTrue(probe.would_block, "play() sürerken oynatma kilidi tutulmuyordu (iptal kontrolü + play() atomik değil)")
 
         stops = [e for e in h.speaker.events if e[0] == "stop" and e[2] == interrupter_ident[0]]
         self.assertEqual(len(stops), 1)
@@ -331,10 +390,15 @@ class TestNonBlockingFinal(_TmpDirCase):
         self.assertEqual(h.llm.calls, [])
 
     def test_shutdown_waits_for_all_workers_before_closing_resources(self):
-        asr = FakeASR(texts=("bir", "iki"), final_delay_s=1.0)
+        # final_delay_s, ikinci worker'ın önceki worker'ı kapanışa bakmadan
+        # beklediği 2 sn'den (controller._wait_previous_worker) UZUN ve
+        # SHUTDOWN_TIMEOUT_S'den (5 sn) KISA olmalı: yoksa "yalnızca en yeni
+        # worker'ı bekle" hatası da dolaylı olarak birinciyi bekler ve test
+        # hatayı yakalayamaz.
+        asr = _SignalingASR(texts=("bir", "iki"), final_delay_s=2.6)
         h = self.make(asr=asr)
-        _start_turn(h)  # birinci worker final ASR'da (1 sn)
-        time.sleep(0.05)
+        _start_turn(h)
+        self.assertTrue(asr.final_started.wait(timeout=3.0), "birinci worker final ASR'a girmedi")
         h.c._handle_speech_start()
         h.c._handle_speech_end()  # ikinci worker, birinciyi bekliyor
         workers = [t for t, _ in h.c._workers]
