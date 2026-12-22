@@ -306,6 +306,25 @@ class TestNonBlockingFinal(_TmpDirCase):
         self.assertTrue(h.wait_for(lambda: len(h.llm.calls) == 1 and h.state() == LISTEN, timeout=3.0))
         self.assertEqual(h.llm.calls[0][-1], {"role": "user", "content": "ikinci"})
 
+    def test_tts_error_logs_worker_error_and_returns_to_listen(self):
+        h = self.make(asr=FakeASR(texts=("bir", "iki")), llm_kwargs={"sentences": ("Tamam.",)})
+        h.tts.fail_with = OSError("piper çöktü")
+        _start_turn(h)
+        self.assertTrue(h.wait_for(lambda: h.state() == LISTEN), f"TTS hatasında durum {h.state()}'te kaldı")
+        h.join_workers()
+
+        records = h.log_records()
+        errors = [r for r in records if r["event"] == "worker_error"]
+        self.assertEqual(len(errors), 1)
+        self.assertIn("OSError: piper çöktü", errors[0]["error"])
+        turn_end = next(r for r in records if r["event"] == "turn_end")
+        self.assertEqual((turn_end["reason"], turn_end["interrupted"]), ("error", False))
+
+        # Sonraki tur normal çalışır.
+        h.tts.fail_with = None
+        _start_turn(h)
+        self.assertTrue(h.wait_for(lambda: len(h.speaker.plays()) == 1 and h.state() == LISTEN, timeout=3.0))
+
     def test_two_utterances_during_final_asr_keep_order_and_single_worker(self):
         asr = FakeASR(texts=("bir", "iki", "üç"), final_delay_s=0.3)
         h = self.make(asr=asr, llm_kwargs={"sentences": ("Tamam.",)})

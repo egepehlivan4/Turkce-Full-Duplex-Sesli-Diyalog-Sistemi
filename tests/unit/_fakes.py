@@ -138,9 +138,12 @@ class FakeTTS:
         self.delay_s = delay_s
         self.audio_s = audio_s
         self.calls = 0
+        self.fail_with = None  # testler: ayarlanırsa synthesize() bunu fırlatır
 
     def synthesize(self, text):
         self.calls += 1
+        if self.fail_with is not None:
+            raise self.fail_with
         self.monitor.enter()
         try:
             time.sleep(self.delay_s)
