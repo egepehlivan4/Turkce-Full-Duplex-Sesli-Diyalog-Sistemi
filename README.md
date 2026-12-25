@@ -336,7 +336,10 @@ python tools/evaluate.py --labeler ege
   kimlikleri (`n_labels_missing`, `labels_missing`) yazılır. Tekrar,
   oturumda `mic_overflow` varsa ya da ses/log saat farkı (vad_event log
   zamanı - ses saati) 100 ms'yi aşarsa uyarır (`session_warnings`);
-  evaluate o oturumu `flagged_sessions`'ta işaretler. İki etiketleyici varsa
+  evaluate o oturumu `flagged_sessions`'ta işaretler. Y2 (`duration`) için eşik,
+  pencerede ulaşılabilecek en büyük sesli süreden (kesim - onset =
+  max(W - lead, SPEECH_START - onset)) büyükse "eşik ulaşılamaz" yazılır
+  (ör. lead 30, eşik 600: W300 ve W500'de her karar IGNORE). İki etiketleyici varsa
   uyuşan etiketler kullanılır ve Cohen kappa (`evaluation_kappa.csv`)
   hesaplanır.
 
