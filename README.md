@@ -26,10 +26,12 @@ mikrofon ──▶ VAD ──▶ StreamingASR ──▶ Controller ──▶ LLM
 |---|---|---|
 | Ses I/O | `modules/audio_io.py` | `MicStream` sürekli mikrofon okur, `SpeakerOut` anında kesilebilir şekilde hoparlöre çalar (stream program boyunca açık kalır). |
 | VAD | `modules/vad.py` | silero-vad ile ses chunk'larını işleyip `SPEECH_START` / `SPEECH_END` olayları üretir. |
-| ASR | `modules/asr.py` | `ASR` faster-whisper ile tek seferlik transcribe yapar; `StreamingASR` konuşma sürerken hızlı bir modelle (partial) ara metin, konuşma bitince (`close_utterance()` + worker'da `transcribe_final()`) daha kaliteli bir modelle (final) kesin metin üretir; `discard()` konuşmayı transcribe etmeden kapatır; pre-roll tamponu ve teşhis için `results/debug/utt_<n>.wav` kaydı içerir. |
+| ASR | `modules/asr.py` | `ASR` faster-whisper ile tek seferlik transcribe yapar; `StreamingASR` konuşma sürerken hızlı bir modelle (partial) ara metin, konuşma bitince (`close_utterance()` + worker'da `transcribe_final()`) daha kaliteli bir modelle (final) kesin metin üretir; `discard()` konuşmayı transcribe etmeden kapatır; `transcribe_decision()` karar için tiny'yi bloklamadan dener (meşgulse çalışmaz); aynı anda tek transcribe çalışır; pre-roll tamponu ve teşhis için `results/debug/utt_<n>.wav` kaydı içerir. |
 | LLM | `modules/llm.py` | Ollama `/api/chat` ile streaming sohbet; sistem promptunu `prompts/system_tr.txt`'ten okur, cümle cümle (`stream_sentences`) üretir, `cancel()` ile anında durdurulabilir. |
 | TTS | `modules/tts.py` | piper-tts ile Türkçe metni sese çevirir. |
-| Strateji | `modules/strategies.py` | Barge-in kararını verir (`INTERRUPT`/`WAIT`/`IGNORE`); şu an tek uygulama `VadOnlyStrategy` (konuşma başlar başlamaz keser). |
+| Strateji | `modules/strategies.py` | Barge-in kararını verir (`INTERRUPT`/`WAIT`/`IGNORE`): `VadOnlyStrategy` (Y1, `vad_only`; SPEAK'te konuşma başlar başlamaz keser) ve `DurationStrategy` (Y2, `duration`; karar penceresinde `voiced_ms >= BARGE_IN_MIN_DURATION_MS` ise keser, değilse yok sayar). |
+| Karar motoru | `modules/decision.py` | `DecisionEngine`: donanımsız, ses-akışı zamanlı; onset'ten 300/500/750 ms pencereleri için yalnızca o ana kadarki bilgiyi taşıyan `DecisionSnapshot` (ses, VAD olasılıkları, `voiced_ms`, pencere anında hazır ASR, asistan bağlamı) üretir. |
+| Asistan bağlamı | `modules/context.py` | Saf fonksiyonlar: önceki tamamlanan cümle, o ana kadar söylenen kısım, kelime sayısı, cümle başından beri geçen süre, `is_question` (Türkçe I/İ doğru küçültülür). |
 | Controller | `modules/controller.py` | `LISTEN`/`THINKING`/`SPEAK` durum makinesi, konuşma geçmişi, `SessionLogger` (olay günlüğü) ve `SessionRecorder` (iki kanallı ses kaydı). |
 
 Ana döngü (mikrofon → VAD → ASR → durum kararları) tek bir thread'de
@@ -178,9 +180,27 @@ oluşur:
     + stratejinin kararı, `selected`/`applied`, `compute_ms`.
   - `decision`: uygulanan karar; `decision_latency_ms` gerçek ses
     başlangıcından (onset) karara kadar, `compute_ms` yalnızca hesap.
+    **Neyi ölçer:** başlangıç = `onset_ms`'in duvar saati karşılığı
+    (mikrofon callback'ine geliş zamanından geriye sayılır; cihazın giriş
+    gecikmesi DAHİL DEĞİL, bkz. `session_start.input_latency_s`); bitiş =
+    ana thread'in kararı uyguladığı an (ses kesilmeden önce; kesinti süresi
+    ayrıca `interrupt.cutoff_ms`). Arada pencere süresi (ör. 750 ms),
+    pencere sonunu taşıyan chunk'ın gelmesini bekleme (en fazla bir chunk),
+    ana döngünün o chunk'ı işleme gecikmesi ve `compute_ms` vardır --
+    yani sistemin gerçek tepki süresidir, saf hesap süresi değil.
+    `decision_window.latency_ms` aynı başlangıçtan o pencerenin
+    değerlendirildiği ana kadardır.
   - `decision_asr`: karar tiny'sinin her denemesi (başlama/bitiş,
     `transcribe_ms`, metin, `no_speech_prob`, `avg_logprob`,
-    `windows_in_time`); `asr_busy`: tiny o an çalıştırılamadı. Ctrl+C
+    `windows_in_time`); `asr_busy`: tiny o an çalıştırılamadı.
+    **Neyi ölçer:** `start_s`/`end_s` oturum başından saniye (`elapsed_s`
+    ile aynı taban); `start_s` deneme thread'inin çalışmaya başladığı an
+    (thread başlatma gecikmesi hariç), `end_s` `transcribe_decision()`
+    döndüğü an; `transcribe_ms = end_s - start_s` model çağrısının yanında
+    kilit denemesini ve Python/thread yükünü de içerir. Satırın kendi
+    `elapsed_s`'i loglandığı an (konuşma kapanınca), bitiş anı değil.
+    `windows_in_time` sonucun pencerenin duvar saati anında bitmiş olup
+    olmadığıdır (`end_s` <= pencere anı). Ctrl+C
     anında süren konuşmanın denemeleri de kapanışta yazılır (sonucu
     gelmemişse `unfinished: true`, `end_s: null`).
   - `assistant_finished`: asistan karardan önce sustu; konuşma normal
