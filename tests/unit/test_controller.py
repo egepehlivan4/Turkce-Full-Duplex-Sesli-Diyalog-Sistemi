@@ -540,6 +540,65 @@ class TestSessionStartLatency(unittest.TestCase):
             h.close()
         self.assertEqual((start["input_latency_s"], start["output_latency_s"]), (0.012, 0.034))
 
+    def test_session_start_logs_session_info_and_wav_offset(self):
+        import contextlib
+        import io
+        import wave
+
+        import numpy as np
+
+        with tempfile.TemporaryDirectory() as tmp:
+            h = Harness(Path(tmp), mic=ScriptedMic(3))
+            time.sleep(0.3)  # model yükleme/ısınma gibi: ilk chunk'tan önce boşluk
+            with contextlib.redirect_stdout(io.StringIO()):
+                h.c.run()
+            records = h.log_records()
+            start = [r for r in records if r["event"] == "session_start"][0]
+            with wave.open(str(Path(tmp) / f"{h.c.session_id}.wav"), "rb") as w:
+                left = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).reshape(-1, 2)[:, 0]
+            h.close()
+        self.assertEqual(records[0]["event"], "session_start")
+        for key in (
+            "decision_windows_ms",
+            "barge_in_decision_window_ms",
+            "barge_in_decision_lead_ms",
+            "decision_asr_at_ms",
+            "decision_asr_preroll_ms",
+            "barge_in_min_duration_ms",
+            "vad",
+            "asr",
+            "git_commit",
+            "chunk_samples",
+            "sample_rate",
+            "mic_wav_offset_samples",
+            "wav_epoch_offset_s",
+        ):
+            self.assertIn(key, start)
+        self.assertEqual(start["chunk_samples"], 320)
+        self.assertEqual(set(start["vad"]), {"threshold", "min_speech_ms", "min_silence_ms"})
+        self.assertIn("final_model", start["asr"])
+        self.assertIn("partial_model", start["asr"])
+        # Ofset: WAV sol kanalının başındaki sessizlik dolgusu kadar (~300 ms).
+        offset = start["mic_wav_offset_samples"]
+        self.assertGreater(offset, 0.2 * 16000)
+        self.assertTrue((left[:offset] == 0).all())
+
+    def test_git_commit_reader(self):
+        from modules.controller import read_git_commit
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            self.assertIsNone(read_git_commit(repo))  # .git yok
+            (repo / ".git" / "refs" / "heads").mkdir(parents=True)
+            (repo / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+            (repo / ".git" / "refs" / "heads" / "main").write_text("a" * 40 + "\n")
+            self.assertEqual(read_git_commit(repo), "a" * 40)
+            (repo / ".git" / "refs" / "heads" / "main").unlink()
+            (repo / ".git" / "packed-refs").write_text("# pack\n" + "b" * 40 + " refs/heads/main\n")
+            self.assertEqual(read_git_commit(repo), "b" * 40)
+            (repo / ".git" / "HEAD").write_text("c" * 40 + "\n")  # detached
+            self.assertEqual(read_git_commit(repo), "c" * 40)
+
 
 if __name__ == "__main__":
     unittest.main()

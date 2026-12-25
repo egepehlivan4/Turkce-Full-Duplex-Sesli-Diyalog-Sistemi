@@ -95,6 +95,29 @@ class _CancelEvent(threading.Event):
         self.set()
 
 
+def read_git_commit(repo_dir: Path) -> str | None:
+    """Repo'nun HEAD commit'i; .git dosyalarından okunur (git komutu
+    gerekmez, Windows'ta da çalışır). Bulunamazsa None."""
+    git_dir = Path(repo_dir) / ".git"
+    try:
+        head = (git_dir / "HEAD").read_text(encoding="utf-8").strip()
+        if not head.startswith("ref:"):
+            return head or None
+        ref = head[len("ref:") :].strip()
+        ref_file = git_dir / Path(*ref.split("/"))
+        if ref_file.exists():
+            return ref_file.read_text(encoding="utf-8").strip() or None
+        packed = git_dir / "packed-refs"
+        if packed.exists():
+            for line in packed.read_text(encoding="utf-8").splitlines():
+                parts = line.split()
+                if len(parts) == 2 and parts[1] == ref:
+                    return parts[0]
+    except OSError:
+        return None
+    return None
+
+
 def _resample(audio: np.ndarray, orig_sr: int, target_sr: int) -> np.ndarray:
     """Basit lineer interpolasyonla yeniden örnekleme (ek bağımlılık
     gerektirmez; modules/asr.py ve modules/audio_io.py'deki kopyalarla
@@ -166,6 +189,7 @@ class SessionRecorder:
         self.sample_rate = sample_rate or SETTINGS.sample_rate
         self._session_start = time.perf_counter()
         self._first_mic_arrival = None  # ilk add_mic_chunk() çağrısının perf_counter() anı
+        self._first_mic_samples = 0  # ilk parçanın (yeniden örneklenmiş) uzunluğu
         self._mic_chunks = []  # [(np.ndarray, sample_rate), ...] varış sırasına göre
         self._speaker_events = []  # [(offset_s, np.ndarray, sample_rate), ...]
         self._interrupts = []  # [offset_s, ...]
@@ -176,7 +200,24 @@ class SessionRecorder:
         with self._lock:
             if self._first_mic_arrival is None:
                 self._first_mic_arrival = time.perf_counter()
+                self._first_mic_samples = int(round(len(chunk) * self.sample_rate / sample_rate))
             self._mic_chunks.append((chunk, sample_rate))
+
+    @property
+    def session_start(self) -> float:
+        """WAV'ın 0. örneğinin perf_counter karşılığı."""
+        return self._session_start
+
+    def mic_offset_samples(self) -> int | None:
+        """Mikrofonun ilk örneğinin WAV sol kanalındaki indeksi (başa
+        eklenen sessizlik dolgusu); ilk chunk gelmeden None. save() aynı
+        değeri kullanır."""
+        with self._lock:
+            first_arrival, first_samples = self._first_mic_arrival, self._first_mic_samples
+        if first_arrival is None:
+            return None
+        silence_s = (first_arrival - self._session_start) - first_samples / self.sample_rate
+        return max(0, int(round(silence_s * self.sample_rate)))
 
     def add_speaker_audio(self, played_at: float, audio: np.ndarray, sample_rate: int) -> None:
         offset_s = played_at - self._session_start
@@ -198,10 +239,8 @@ class SessionRecorder:
 
         left_parts = [_resample(chunk, sr, self.sample_rate) for chunk, sr in mic_chunks]
 
-        if left_parts and first_mic_arrival is not None:
-            first_chunk_duration_s = len(left_parts[0]) / self.sample_rate
-            silence_s = (first_mic_arrival - self._session_start) - first_chunk_duration_s
-            silence_samples = max(0, int(round(silence_s * self.sample_rate)))
+        silence_samples = self.mic_offset_samples()
+        if left_parts and silence_samples is not None:
             left_parts.insert(0, np.zeros(silence_samples, dtype=np.float32))
 
         left = np.concatenate(left_parts) if left_parts else np.zeros(0, dtype=np.float32)
@@ -241,6 +280,11 @@ class SessionLogger:
         self._start = time.perf_counter()
         self._lock = threading.Lock()
         self._closed = False
+
+    @property
+    def start(self) -> float:
+        """elapsed_s'in 0 anı (perf_counter)."""
+        return self._start
 
     def elapsed(self, t: float) -> float:
         """perf_counter anını oturum başından beri saniyeye çevirir."""
@@ -304,6 +348,7 @@ class Controller:
         self._utt_mode = UTT_TURN
         self._utt_id = 0  # her SPEECH_START'ta artar; loglarda konuşmaları eşler
         self._utt_phase = PHASE_LISTEN  # aktif konuşmanın onset fazı
+        self._session_start_logged = False
         self._utt_onset_wall = None  # aktif konuşmanın onset'inin perf_counter karşılığı
 
         # Karar motoru (ses-akışı zamanı; bkz. modules/decision.py).
@@ -383,15 +428,6 @@ class Controller:
 
     def run(self) -> None:
         self.mic.start()
-        # Stream gecikmeleri: onset (mikrofon callback zamanı) ile asistan sesi
-        # (hoparlör callback zamanı) karşılaştırması bunları içermez; sonradan
-        # düzeltmek için loglanır (sınıflandırma değişmedi).
-        self.logger.log(
-            "session_start",
-            strategy=self.strategy.name,
-            input_latency_s=getattr(self.mic, "latency_s", None),
-            output_latency_s=getattr(self.speaker, "latency_s", None),
-        )
         self._ui(f"[{self.state}]")
 
         try:
@@ -409,6 +445,10 @@ class Controller:
 
                 arrival_s = self._chunk_arrival_time()
                 self.recorder.add_mic_chunk(chunk, self.mic.sample_rate)
+                if not self._session_start_logged:
+                    # session_start ilk chunk'tan SONRA: mikrofonun WAV içindeki
+                    # başlangıç ofseti ancak o zaman bilinir.
+                    self._log_session_start(len(chunk))
 
                 # Her zaman, state'ten bağımsız: pre-roll telafi, karar motoru ve VAD.
                 self.asr.feed_preroll(chunk)
@@ -446,6 +486,49 @@ class Controller:
             pass
         finally:
             self._shutdown()
+
+    def _log_session_start(self, chunk_samples: int | None) -> None:
+        """Tekrar oynatma (tools/replay_session.py) ve analiz için oturumun
+        ayarları ve ses/log hizası. Eski loglarda bu alanlar yoktur; araçlar
+        varsayılanlara düşer."""
+        self._session_start_logged = True
+        offset = self.recorder.mic_offset_samples()
+        self.logger.log(
+            "session_start",
+            strategy=self.strategy.name,
+            # Stream gecikmeleri: onset (mikrofon callback zamanı) ile asistan
+            # sesi (hoparlör callback zamanı) karşılaştırması bunları içermez.
+            input_latency_s=getattr(self.mic, "latency_s", None),
+            output_latency_s=getattr(self.speaker, "latency_s", None),
+            sample_rate=self.mic.sample_rate,
+            chunk_samples=chunk_samples,
+            decision_windows_ms=list(SETTINGS.decision_windows_ms),
+            barge_in_decision_window_ms=SETTINGS.barge_in_decision_window_ms,
+            barge_in_decision_lead_ms=SETTINGS.barge_in_decision_lead_ms,
+            decision_asr_at_ms=list(SETTINGS.decision_asr_at_ms),
+            decision_asr_preroll_ms=SETTINGS.decision_asr_preroll_ms,
+            barge_in_min_duration_ms=SETTINGS.barge_in_min_duration_ms,
+            vad={
+                "threshold": getattr(self.vad, "threshold", SETTINGS.vad_threshold),
+                "min_speech_ms": getattr(self.vad, "min_speech_ms", SETTINGS.vad_min_speech_ms),
+                "min_silence_ms": getattr(self.vad, "min_silence_ms", SETTINGS.vad_min_silence_ms),
+            },
+            asr={
+                "final_model": SETTINGS.asr_model_size,
+                "partial_model": SETTINGS.asr_partial_model,
+                "device": SETTINGS.asr_device,
+                "compute_type": SETTINGS.asr_compute_type,
+                "language": SETTINGS.asr_language,
+                "partial_interval_ms": SETTINGS.asr_partial_interval_ms,
+                "preroll_ms": SETTINGS.asr_preroll_ms,
+            },
+            git_commit=read_git_commit(SETTINGS.base_dir),
+            # Ses/log hizası: mikrofonun ilk örneği WAV sol kanalında bu
+            # indekste; WAV'ın 0. örneği log zamanında wav_epoch_offset_s'de.
+            mic_wav_offset_samples=offset,
+            mic_wav_offset_s=offset / self.recorder.sample_rate if offset is not None else None,
+            wav_epoch_offset_s=round(self.recorder.session_start - self.logger.start, 6),
+        )
 
     def _chunk_arrival_time(self) -> float:
         """Son okunan mikrofon chunk'ının callback'e geliş zamanı
@@ -1191,6 +1274,8 @@ class Controller:
         except Exception as exc:
             print(f"Worker kapatılırken hata: {exc}", file=sys.stderr)
 
+        if not self._session_start_logged:
+            self._log_session_start(None)  # hiç mikrofon chunk'ı gelmedi
         try:
             self._flush_decision_asr()
         except Exception as exc:
