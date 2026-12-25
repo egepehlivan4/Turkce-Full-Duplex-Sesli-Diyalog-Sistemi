@@ -1013,7 +1013,14 @@ class Controller:
         if bucket == SPEAK:
             # Kesinti gecikmesi yalnızca gerçekten ses çalarken anlamlı.
             self._interrupt_latencies_ms.append(cutoff_ms)
-        self.logger.log("interrupt", cutoff_ms=cutoff_ms, state=state, phase=self._utt_phase, counted_as=bucket)
+        self.logger.log(
+            "interrupt",
+            cutoff_ms=cutoff_ms,
+            state=state,
+            phase=self._utt_phase,
+            counted_as=bucket,
+            interrupt_at_s=self.logger.elapsed(interrupt_at),
+        )
         self._ui(f"⚡ KESİLDİ ({cutoff_ms:.0f} ms)")
 
     # --- worker (LLM -> TTS -> SpeakerOut) --------------------------------
@@ -1055,6 +1062,11 @@ class Controller:
                 with self._timeline_lock:
                     if turn["end_s"] is None:
                         turn["end_s"] = time.perf_counter()
+                    start_s, end_s = turn["start_s"], turn["end_s"]
+                # Faz/bağlam için canlıdaki turun aynısı (tools/replay_session.py).
+                self.logger.log(
+                    "turn_timeline", utt=turn["id"], start_s=self.logger.elapsed(start_s), end_s=self.logger.elapsed(end_s)
+                )
 
     def _response_worker_body(
         self,
@@ -1154,15 +1166,23 @@ class Controller:
                         if not cancel_event.is_set():
                             self._set_state(SPEAK)
 
-                self.logger.log("tts_start", text=sentence)
+                # sound_start_s/duration_ms/played_ms: zaman çizelgesindeki
+                # cümlenin aynısı (bağlamın çevrimdışı tekrarı için).
+                self.logger.log(
+                    "tts_start",
+                    text=sentence,
+                    utt=segment["turn"],
+                    sound_start_s=self.logger.elapsed(actual_start),
+                    duration_ms=segment["duration_ms"],
+                )
                 self.speaker.wait()
-                self.logger.log("tts_end", text=sentence)
                 played_id, played_ms = self.speaker.playback_position()
                 if played_id != sentence_id:
                     played_ms = segment["duration_ms"]  # beklenmez: tek worker oynatır
                 with self._timeline_lock:
                     segment["end_s"] = actual_start + played_ms / 1000.0
                     segment["completed"] = not cancel_event.is_set()
+                self.logger.log("tts_end", text=sentence, played_ms=played_ms, completed=segment["completed"])
 
                 if cancel_event.is_set():
                     played_sentences.append(sentence + " [kesildi]")

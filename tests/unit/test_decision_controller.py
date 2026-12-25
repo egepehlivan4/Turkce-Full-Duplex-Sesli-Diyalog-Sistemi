@@ -299,6 +299,48 @@ class TestContextSameTurnOnly(_Case):
         self.assertEqual((ctx.prev_sentence, ctx.prev_is_question), ("Hangi gün uygun?", True))
 
 
+class TestTimelineLogged(_Case):
+    def test_log_carries_live_timeline(self):
+        """tts_start/tts_end/turn_timeline/interrupt, canlı zaman çizelgesindeki
+        (_segments/_turns) zamanların AYNISINI log saatinde taşır (çevrimdışı
+        tekrar bu alanlardan bağlam kurar)."""
+        h = self.make(
+            strategy=VadOnlyStrategy(),
+            asr=FakeASR(texts=("birinci", "ikinci")),
+            llm_kwargs={"sentences": ("Bir iki.", "Üç dört beş.")},
+            tts_kwargs={"audio_s": 0.15},
+        )
+        h.c._utt_id += 1
+        h.c._handle_speech_start()
+        h.c._handle_speech_end()
+        self.assertTrue(h.wait_for(lambda: h.c._turns[0]["end_s"] is not None, timeout=3.0))
+        h.c._utt_id += 1
+        h.c._handle_speech_start()
+        h.c._handle_speech_end()
+        self.assertTrue(h.wait_for(lambda: len(h.c._segments) == 3, timeout=3.0))
+        h.c._utt_id += 1
+        h.c._handle_speech_start()  # vad_only: ikinci turun ilk cümlesinde kesinti
+        self.assertTrue(h.wait_for(lambda: h.c._turns[1]["end_s"] is not None, timeout=3.0))
+        h.join_workers()
+        self.assertTrue(h.wait_for(lambda: len(self.events(h.log_records(), "turn_timeline")) == 2, timeout=3.0))
+        records = h.log_records()
+        el = h.c.logger.elapsed
+        starts = self.events(records, "tts_start")
+        ends = self.events(records, "tts_end")
+        self.assertEqual(len(starts), 3)
+        for seg, st, en in zip(h.c._segments, starts, ends):
+            self.assertEqual(st["utt"], seg["turn"])
+            self.assertEqual(st["sound_start_s"], el(seg["start_s"]))
+            self.assertAlmostEqual(st["duration_ms"], seg["duration_ms"], places=3)
+            self.assertAlmostEqual(en["played_ms"] / 1000.0, seg["end_s"] - seg["start_s"], places=3)
+            self.assertEqual(en["completed"], seg["completed"])
+        self.assertEqual([e["completed"] for e in ends], [True, True, False])
+        for turn, tl in zip(h.c._turns, self.events(records, "turn_timeline")):
+            self.assertEqual((tl["utt"], tl["start_s"], tl["end_s"]), (turn["id"], el(turn["start_s"]), el(turn["end_s"])))
+        interrupt = self.events(records, "interrupt")[0]
+        self.assertEqual(interrupt["interrupt_at_s"], el(h.c._turns[1]["end_s"]))
+
+
 class TestStaleSoundStart(_Case):
     def test_sound_start_timeout_does_not_reuse_previous_turn_sound(self):
         """Yeni cümlenin sesi 0.5 sn'de başlamazsa önceki turun last_sound_at'i
