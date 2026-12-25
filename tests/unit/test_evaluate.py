@@ -86,6 +86,14 @@ class TestEvaluate(unittest.TestCase):
         lo, hi = ev.wilson(1, 2)
         self.assertEqual((all_["false_stop_ci_low"], all_["false_stop_ci_high"]), (lo, hi))
 
+    def test_labeled_without_replay_row_is_reported(self):
+        labels = {("s1", 1): "backchannel", ("s1", 2): "interruption", ("s1", 3): "other", ("s2", 9): "other"}
+        rows = [_row(1, "IGNORE", 720), _row(3, "INTERRUPT", 720, phase="listen")]
+        all_, _ = ev.evaluate(rows, labels)
+        # 2: hiç satır yok; 3: satır var ama SPEAK değil. s2 bu ayarda tekrar edilmedi: sayılmaz.
+        self.assertEqual(all_["n_labels_missing"], 2)
+        self.assertEqual(all_["labels_missing"], "s1:2;s1:3")
+
     def test_configs_are_separate(self):
         labels = {("s1", 1): "backchannel"}
         rows = [_row(1, "INTERRUPT", 288, strategy="vad_only"), _row(1, "IGNORE", 720)]

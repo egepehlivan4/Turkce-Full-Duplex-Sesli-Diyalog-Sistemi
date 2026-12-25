@@ -300,8 +300,10 @@ python tools/evaluate.py --labeler ege
 - **Tekrar** (`results/replay/<oturum>__<strateji>__w<W>_lead.._asr.._min.._<kaynak>.csv`):
   her kullanıcı sesi için faz, uygulanan karar, karar gecikmesi (onset'ten,
   sanal saat), `voiced_ms`, ASR metni/nedeni, her pencerenin kararı ve
-  canlı kararla karşılaştırma. Ekranda onset karşılaştırması (fark 32
-  ms'yi aşarsa uyarı), saat kontrolü ve canlıyla aynı/farklı kararlar.
+  canlı kararla karşılaştırma. Tekrar ve canlı konuşmalar onset'ten BİRE
+  BİR eşleşir (en yakın, en fazla 32 ms fark); eşleşmeyenler iki yönde de
+  en yakın farkla uyarılır. Ekranda ayrıca saat kontrolü ve canlıyla
+  aynı/farklı kararlar.
   - Hiza: `session_start.mic_wav_offset_samples`, yoksa sol kanalın
     başındaki tam sıfır örnekler.
   - Sanal saat: ana döngü gecikmesi 0 kabul edilir; sonuç makinenin
@@ -325,7 +327,9 @@ python tools/evaluate.py --labeler ege
   yanlış susma oranı (geri bildirimde INTERRUPT), söz kesme yakalama
   oranı, diğer seslerde susma (x/n ve %95 Wilson aralığı), karar
   gecikmesi medyan/%95. Belirsizler ve karar verilmeyenler oranlara
-  girmez; tümü ve truncated hariç ayrı satırlar. İki etiketleyici varsa
+  girmez; tümü ve truncated hariç ayrı satırlar. Etiketli olup o ayarın
+  tekrarında SPEAK satırı olmayan örnekler düşürülmez: sayısı ve
+  kimlikleri (`n_labels_missing`, `labels_missing`) yazılır. İki etiketleyici varsa
   uyuşan etiketler kullanılır ve Cohen kappa (`evaluation_kappa.csv`)
   hesaplanır.
 

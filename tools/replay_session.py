@@ -54,8 +54,7 @@ from modules.strategies import IGNORE, INTERRUPT, create_strategy
 
 SESSIONS_DIR = SETTINGS.base_dir / "results" / "sessions"
 REPLAY_DIR = SETTINGS.base_dir / "results" / "replay"
-ONSET_WARN_MS = 32.0  # tekrar/canlı onset farkı bunu aşarsa uyarı (bir VAD penceresi)
-ONSET_MATCH_MS = 250.0  # bu kadar yakın onset'ler aynı konuşma sayılır
+ONSET_MATCH_MS = 32.0  # tekrar/canlı onset'i en fazla bu kadar farklıysa aynı konuşma (bir VAD penceresi)
 DEFAULT_MS_PER_CHAR = 70.0  # eski log, tamamlanmış cümle yoksa (tahmin)
 
 MISSING = "missing"  # ASR denemesi yok (planlanmadı)
@@ -543,10 +542,13 @@ def make_strategy(name: str, cfg: ReplayConfig):
     return strategy
 
 
-def _nearest_live(live: list, onset_ms: float):
-    best = min(live, key=lambda u: abs(u["onset_ms"] - onset_ms), default=None)
-    if best is None or abs(best["onset_ms"] - onset_ms) > ONSET_MATCH_MS:
-        return None
+def match_live(live: list, onset_ms: float, used: set):
+    """Bire bir eşleşme: henüz kullanılmamış, onset'i en yakın canlı konuşma
+    (fark en fazla ONSET_MATCH_MS); bulunursa used'a eklenir."""
+    candidates = [u for u in live if u["utt"] not in used and abs(u["onset_ms"] - onset_ms) <= ONSET_MATCH_MS + 1e-6]
+    best = min(candidates, key=lambda u: (abs(u["onset_ms"] - onset_ms), u["utt"]), default=None)
+    if best is not None:
+        used.add(best["utt"])
     return best
 
 
@@ -563,6 +565,7 @@ class _Replayer:
         self.strategy = make_strategy(strategy_name, cfg)
         self.asr = asr
         self.live = sorted((u for u in live.values() if u["onset_ms"] is not None), key=lambda u: u["onset_ms"])
+        self.used_live = set()
         self.engine = DecisionEngine(
             cfg.sample_rate,
             windows_ms=cfg.windows_ms,
@@ -622,7 +625,7 @@ class _Replayer:
         return self.rows
 
     def _new_row(self, onset_ms, start_ms, phase):
-        live = _nearest_live(self.live, onset_ms)
+        live = match_live(self.live, onset_ms, self.used_live)
         self.asr.bind(self.utt, live["utt"] if live else None)
         return {
             "utt": self.utt,
@@ -802,14 +805,23 @@ def compare_onsets(rows: list, live: dict) -> dict:
     matched = [r for r in rows if r["live_utt"] is not None]
     diffs = [abs(r["onset_diff_ms"]) for r in matched]
     used = {r["live_utt"] for r in matched}
+    live_onsets = [u["onset_ms"] for u in live.values() if u["onset_ms"] is not None]
+
+    def nearest(onset, others):
+        return round(min((abs(onset - o) for o in others), default=float("nan")), 1)
+
     return {
         "replay": len(rows),
         "live": len([u for u in live.values() if u["onset_ms"] is not None]),
         "matched": len(matched),
         "max_abs_diff_ms": max(diffs) if diffs else None,
-        "over_warn": [r for r in matched if abs(r["onset_diff_ms"]) > ONSET_WARN_MS],
-        "live_unmatched": sorted(u for u in live if u not in used and live[u]["onset_ms"] is not None),
-        "replay_unmatched": [r["utt"] for r in rows if r["live_utt"] is None],
+        # [(id, en yakın karşı onset'e fark ms)]
+        "live_unmatched": [
+            (u, nearest(live[u]["onset_ms"], [r["onset_ms"] for r in rows]))
+            for u in sorted(live)
+            if u not in used and live[u]["onset_ms"] is not None
+        ],
+        "replay_unmatched": [(r["utt"], nearest(r["onset_ms"], live_onsets)) for r in rows if r["live_utt"] is None],
     }
 
 
@@ -917,12 +929,10 @@ def print_report(session: SessionData, cfg: ReplayConfig, strategy: str, rows: l
         f"onset: tekrar {onsets['replay']}, canlı {onsets['live']}, eşleşen {onsets['matched']}, "
         f"en büyük fark {onsets['max_abs_diff_ms']} ms"
     )
-    for r in onsets["over_warn"]:
-        print(f"  UYARI: utt {r['live_utt']} onset farkı {r['onset_diff_ms']} ms > {ONSET_WARN_MS:.0f}")
-    if onsets["live_unmatched"]:
-        print(f"  UYARI: tekrarda bulunmayan canlı konuşmalar: {onsets['live_unmatched']}")
-    if onsets["replay_unmatched"]:
-        print(f"  UYARI: canlıda olmayan tekrar konuşmaları: {onsets['replay_unmatched']}")
+    for utt, diff in onsets["live_unmatched"]:
+        print(f"  UYARI: canlı utt {utt}: {ONSET_MATCH_MS:.0f} ms içinde tekrar onset'i yok (en yakın {diff} ms)")
+    for utt, diff in onsets["replay_unmatched"]:
+        print(f"  UYARI: tekrar utt {utt}: {ONSET_MATCH_MS:.0f} ms içinde canlı onset'i yok (en yakın {diff} ms)")
     header = f"{'utt':>4} {'canlı':>5} {'faz':>8} {'tekrar':>18} {'canlı karar':>18} {'voiced':>7} {'canlı v.':>8} {'trunc':>5}  eşleşme"
     print(header)
     for r in rows:
