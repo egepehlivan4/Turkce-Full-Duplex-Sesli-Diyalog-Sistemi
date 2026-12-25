@@ -66,8 +66,12 @@ cancel + stop() aynı kilit altında yapılır.
   gecikmesi.
 - Kural: özellikler yalnızca karar anına kadar bilinen bilgiyi kullanır
   (gelecekteki ses/metin/final ASR sızdırılmaz).
-- Analizde THINKING'deki kesintiler (`interrupt.state == "THINKING"`)
-  gerçek barge-in (`"SPEAK"`) ile karıştırılmaz.
+- Analizde THINKING'deki kesintiler gerçek barge-in ile karıştırılmaz:
+  `interrupt.counted_as` (`"SPEAK"` = barge-in, `"THINKING"` = asistan
+  sesi başlamadan iptal, pre_audio dahil). `interrupt.state` kilit
+  altındaki durumdur; pre_audio iptali SPEAK durumunda işlenebildiği için
+  tek başına yeterli değildir (eski loglarda `counted_as` yoksa `phase`
+  `"thinking"` olanlar pre_audio).
 - Karar altyapısı: `modules/decision.py` (DecisionEngine, donanımsız,
   zaman ekseni ses akışı; ileride kayıtlı WAV'larda da aynı kod),
   `modules/context.py` (asistan bağlamı, saf fonksiyonlar). Konuşmanın

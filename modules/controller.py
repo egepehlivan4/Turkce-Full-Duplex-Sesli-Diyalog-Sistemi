@@ -943,11 +943,15 @@ class Controller:
         self.recorder.mark_interrupt(silence_at)
 
         self._interrupt_count += 1
-        self._interrupt_counts_by_state[state] = self._interrupt_counts_by_state.get(state, 0) + 1
-        if state == SPEAK:
+        # pre_audio iptali (onset asistan sesinden önce) kilit altındaki durum
+        # SPEAK olsa bile (ilk cümle SPEECH_START işlenmeden başladıysa)
+        # barge-in sayılmaz: THINKING kovasına girer, kesinti gecikmesine girmez.
+        bucket = THINKING if self._utt_phase == PHASE_THINKING else state
+        self._interrupt_counts_by_state[bucket] = self._interrupt_counts_by_state.get(bucket, 0) + 1
+        if bucket == SPEAK:
             # Kesinti gecikmesi yalnızca gerçekten ses çalarken anlamlı.
             self._interrupt_latencies_ms.append(cutoff_ms)
-        self.logger.log("interrupt", cutoff_ms=cutoff_ms, state=state, phase=self._utt_phase)
+        self.logger.log("interrupt", cutoff_ms=cutoff_ms, state=state, phase=self._utt_phase, counted_as=bucket)
         self._ui(f"⚡ KESİLDİ ({cutoff_ms:.0f} ms)")
 
     # --- worker (LLM -> TTS -> SpeakerOut) --------------------------------
