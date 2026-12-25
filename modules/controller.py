@@ -1143,7 +1143,15 @@ class Controller:
             self.speaker.last_sound_at is None or self.speaker.last_sound_at < play_call_time
         ) and time.perf_counter() < deadline:
             time.sleep(0.001)
-        return self.speaker.last_sound_at if self.speaker.last_sound_at else time.perf_counter()
+        sound_at = self.speaker.last_sound_at
+        if sound_at is not None and sound_at >= play_call_time:
+            return sound_at
+        # 0.5 sn'de ses başlamadı: last_sound_at (varsa) ÖNCEKİ bir cümleye ait;
+        # onu kullanmak cümleyi geçmişe yerleştirir ve bu turdaki onset'leri
+        # yanlışlıkla SPEAK saydırır. Sesin en erken başlayabileceği an: şimdi.
+        now = time.perf_counter()
+        self.logger.log("sound_start_timeout", waited_ms=(now - play_call_time) * 1000)
+        return now
 
     # --- kapanış -------------------------------------------------------
 
