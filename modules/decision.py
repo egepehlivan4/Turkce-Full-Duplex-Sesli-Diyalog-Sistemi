@@ -36,7 +36,7 @@ TRIGGER_SPEECH_END = "speech_end"
 @dataclass(frozen=True)
 class AsrAttempt:
     """Karar için yapılan bir tiny transcribe denemesinin sonucu. at_ms:
-    kullanılan sesin onset'e göre sonu (ör. 300 ya da 550)."""
+    kullanılan sesin onset'e göre sonu (ör. 300 ya da 520)."""
 
     at_ms: float
     text: str
@@ -100,7 +100,7 @@ class DecisionEngine:
         sample_rate: int,
         windows_ms=(300, 500, 750),
         vad_threshold: float = 0.5,
-        asr_at_ms=(300, 550),
+        asr_at_ms=(300, 520),
         buffer_s: float = 10.0,
         lead_ms: float = 0.0,
     ):
