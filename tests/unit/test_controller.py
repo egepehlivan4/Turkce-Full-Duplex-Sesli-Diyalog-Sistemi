@@ -525,5 +525,21 @@ class TestVadOnlyBehaviour(_TmpDirCase):
         self.assertEqual(len(h.speaker.plays()), 1)
 
 
+class TestSessionStartLatency(unittest.TestCase):
+    def test_session_start_logs_stream_latencies(self):
+        import contextlib
+        import io
+
+        with tempfile.TemporaryDirectory() as tmp:
+            h = Harness(Path(tmp), mic=ScriptedMic(1))
+            h.mic.latency_s = 0.012
+            h.speaker.latency_s = 0.034
+            with contextlib.redirect_stdout(io.StringIO()):
+                h.c.run()
+            start = [r for r in h.log_records() if r["event"] == "session_start"][0]
+            h.close()
+        self.assertEqual((start["input_latency_s"], start["output_latency_s"]), (0.012, 0.034))
+
+
 if __name__ == "__main__":
     unittest.main()

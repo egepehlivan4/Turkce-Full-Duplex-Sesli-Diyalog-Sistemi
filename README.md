@@ -187,6 +187,10 @@ oluşur:
     tur oldu, karar sayılmaz. `invalid_decision`: strateji karar
     penceresinde INTERRUPT/IGNORE dışında bir şey döndü (INTERRUPT
     uygulanır).
+  - `session_start.input_latency_s`/`output_latency_s`: mikrofon ve
+    hoparlör stream'inin bildirdiği gecikme (sn). Onset fazı callback
+    zamanlarıyla belirlendiği için bu gecikmeleri içermez; sınırdaki
+    konuşmaları sonradan düzeltmek için kaydedilir.
   - `interrupt.phase`, `session_end.decisions`/`decision_latency_median_ms`/
     `decision_latency_p95_ms`/`asr_in_time`. Gecikme medyanı/%95
     yalnızca SPEAK'te verilen strateji kararlarından hesaplanır;
