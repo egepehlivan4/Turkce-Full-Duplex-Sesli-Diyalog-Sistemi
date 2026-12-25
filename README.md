@@ -329,7 +329,10 @@ python tools/evaluate.py --labeler ege
   gecikmesi medyan/%95. Belirsizler ve karar verilmeyenler oranlara
   girmez; tümü ve truncated hariç ayrı satırlar. Etiketli olup o ayarın
   tekrarında SPEAK satırı olmayan örnekler düşürülmez: sayısı ve
-  kimlikleri (`n_labels_missing`, `labels_missing`) yazılır. İki etiketleyici varsa
+  kimlikleri (`n_labels_missing`, `labels_missing`) yazılır. Tekrar,
+  oturumda `mic_overflow` varsa ya da ses/log saat farkı (vad_event log
+  zamanı - ses saati) 100 ms'yi aşarsa uyarır (`session_warnings`);
+  evaluate o oturumu `flagged_sessions`'ta işaretler. İki etiketleyici varsa
   uyuşan etiketler kullanılır ve Cohen kappa (`evaluation_kappa.csv`)
   hesaplanır.
 

@@ -215,6 +215,33 @@ class TestAlignment(_Case):
         self.assertTrue(all(r["live_utt"] is None for r in rows))  # 100 ms fark: eşleşme yok
 
 
+class TestSessionWarnings(_Case):
+    def test_overflow_and_clock_gap_flagged(self):
+        stem, _ = self.session()
+        rows, out = self.run_main([str(stem)])
+        self.assertEqual({r["session_warnings"] for r in rows}, {""})
+        self.assertNotIn("UYARI", out)
+        events = rs.load_events(stem.with_suffix(".jsonl"))
+        events.append({"event": "mic_overflow", "elapsed_s": 3.0, "new": 2, "total": 2})
+        for e in events:
+            if e["event"] == "vad_event" and e["kind"] == "SPEECH_END":
+                e["elapsed_s"] += 0.2  # ses/log saat farkı ~210 ms
+                break
+        stem.with_suffix(".jsonl").write_text("\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
+        rows, out = self.run_main([str(stem)])
+        warnings = {r["session_warnings"] for r in rows}
+        self.assertEqual(len(warnings), 1)
+        (w,) = warnings
+        self.assertIn("mic_overflow=2", w)
+        self.assertIn("clock_gap_ms=210", w)
+        self.assertIn("UYARI: oturum", out)
+
+    def test_clock_gap_threshold(self):
+        self.assertEqual(rs.session_warnings([], [99.9, -50.0]), [])
+        self.assertEqual(rs.session_warnings([], [100.1]), ["clock_gap_ms=100"])
+        self.assertEqual(rs.session_warnings([], [-120.0]), ["clock_gap_ms=120"])
+
+
 class TestOneToOneMatching(unittest.TestCase):
     def test_each_live_utt_matched_once_within_32_ms(self):
         live = [{"utt": 1, "onset_ms": 1000.0}, {"utt": 2, "onset_ms": 1060.0}]
