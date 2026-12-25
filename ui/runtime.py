@@ -4,7 +4,7 @@ modeller) ve oynatma (kayıttan) modları bunu genişletir."""
 from pathlib import Path
 
 from config import SETTINGS
-from ui import sessions
+from ui import compare, sessions
 
 SESSIONS_DIR = SETTINGS.base_dir / "results" / "sessions"
 
@@ -15,10 +15,15 @@ class UiApp:
     def __init__(self, bus, sessions_dir: Path = SESSIONS_DIR):
         self.bus = bus
         self.sessions_dir = Path(sessions_dir)
+        self.compare_dir = compare.COMPARE_DIR
+        self.eval_file = compare.EVAL_FILE
         self.get_routes = {
             "/api/durum": self.status,
             "/api/oturumlar": lambda q: {"oturumlar": sessions.list_sessions(self.sessions_dir)},
             "/api/oturum": lambda q: sessions.timeline(self.sessions_dir, q.get("id", "")),
+            "/api/karsilastirmalar": lambda q: {"karsilastirmalar": compare.list_comparisons(self.compare_dir),
+                                                "degerlendirme": compare.evaluation(self.eval_file)},
+            "/api/karsilastirma": lambda q: compare.comparison(q.get("id", ""), self.compare_dir),
         }
         self.post_routes = {}
 
