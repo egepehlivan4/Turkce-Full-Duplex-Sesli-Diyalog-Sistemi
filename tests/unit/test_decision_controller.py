@@ -104,6 +104,11 @@ class TestDurationInController(_Case):
         self.assertEqual(len(h.llm.calls), 1, "IGNORE edilen konuşma yeni tur açtı")
         self.assertEqual(len(self.events(records, "asr_final")), 1, "yok sayılan konuşma için final ASR çalıştı")
         self.assertEqual(h.asr.partials_enabled[-1], False, "SPEAK konuşmasında serbest partial döngüsü kapalı olmalı")
+        # windows_in_time snapshot ile aynı kural: 300 penceresinin kesimi
+        # SPEECH_START'ta (onset+288) -> 300'deki deneme ona ait değil.
+        attempts = {r["at_ms"]: r["windows_in_time"] for r in self.events(records, "decision_asr")}
+        self.assertEqual(attempts[300.0], {"500": True, "750": True})
+        self.assertEqual(attempts[520.0], {"750": True})
 
     def test_long_speech_interrupts_and_slow_asr_does_not_delay_decision(self):
         probs = _probs(10, 29, 60)  # ~928 ms ses
