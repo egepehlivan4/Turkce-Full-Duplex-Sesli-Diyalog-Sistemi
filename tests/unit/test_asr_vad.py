@@ -21,7 +21,7 @@ class _FixedASR:
     def __init__(self, text: str):
         self.text = text
 
-    def transcribe_detailed(self, audio, sample_rate, beam_size=None):
+    def transcribe_detailed(self, audio, sample_rate, beam_size=None, temperature=None):
         return TranscriptionResult(text=self.text, no_speech_prob=0.0, avg_logprob=0.0)
 
 
@@ -79,7 +79,7 @@ class _BlockingASR:
         self.release = threading.Event()
         self.calls = 0
 
-    def transcribe_detailed(self, audio, sample_rate, beam_size=None):
+    def transcribe_detailed(self, audio, sample_rate, beam_size=None, temperature=None):
         self.calls += 1
         self.entered.set()
         self.release.wait(timeout=5.0)
@@ -194,6 +194,48 @@ class TestDecisionTranscribe(unittest.TestCase):
         self.assertFalse(self.asr._partials_enabled)
         self.asr.reset()
         self.assertTrue(self.asr._partials_enabled)
+
+
+class TestTemperature(unittest.TestCase):
+    """Karar tiny'si ve partial temperature=0.0 ile (yeniden deneme yok);
+    final (small) whisper varsayılanını korur."""
+
+    def setUp(self):
+        from unittest import mock
+
+        self._tmp = tempfile.TemporaryDirectory()
+        self.asr = StreamingASR(partial_interval_ms=20, debug_dir=Path(self._tmp.name))
+        self.partial_model = mock.MagicMock()
+        self.partial_model.transcribe.return_value = ([], None)
+        self.final_model = mock.MagicMock()
+        self.final_model.transcribe.return_value = ([], None)
+        self.asr._partial_asr._model = self.partial_model
+        self.asr._final_asr._model = self.final_model
+        self.audio = np.zeros(8000, dtype=np.float32)  # 500 ms
+
+    def tearDown(self):
+        self.asr.close()
+        self._tmp.cleanup()
+
+    def test_decision_tiny_uses_temperature_zero(self):
+        self.asr.transcribe_decision(self.audio)
+        kwargs = self.partial_model.transcribe.call_args.kwargs
+        self.assertEqual((kwargs.get("temperature"), kwargs.get("beam_size")), (0.0, 1))
+
+    def test_partial_loop_uses_temperature_zero(self):
+        import time
+
+        self.asr.reset()
+        self.asr.feed(self.audio)
+        deadline = time.perf_counter() + 3.0
+        while not self.partial_model.transcribe.called and time.perf_counter() < deadline:
+            time.sleep(0.01)
+        self.assertTrue(self.partial_model.transcribe.called, "partial döngüsü çalışmadı")
+        self.assertEqual(self.partial_model.transcribe.call_args.kwargs.get("temperature"), 0.0)
+
+    def test_final_keeps_whisper_default_temperature(self):
+        self.asr.transcribe_final(self.audio, 1)
+        self.assertNotIn("temperature", self.final_model.transcribe.call_args.kwargs)
 
 
 class _ScriptedVAD(VAD):
