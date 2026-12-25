@@ -393,9 +393,13 @@ sınıf, her pencere (300/500/750) için ayrı model, sabit seed, küçük ağa�
   pencerenin snapshot'ından `features.extract`. Yalnızca SPEAK, truncated
   olmayan, etiketli konuşmalar. Karar tiny'si varsayılan olarak bu makinede
   çalışır (`--asr model`; yönergeli kayıtta ASR logu yok).
-- Değerlendirme oturum bazında (LOSO); INTERRUPT eşiği yalnızca eğitim
-  oturumlarında (iç LOSO tahminleriyle) yakalama >= %85 olacak en yüksek eşik.
-  Eğitimde tek oturum kalırsa eşik örneklem içi (`threshold_source: in_sample`).
+- Değerlendirme oturum bazında (LOSO). INTERRUPT eşiği, modelin eğitildiği
+  örneklerin kendi olasılıklarından DEĞİL, eğitim verisinin out-of-fold
+  olasılıklarından: eğitimde >= 3 oturum varsa oturum bazlı iç çapraz
+  doğrulama (`threshold_source: session_cv`), daha azsa sınıf dengeli 5 katlı
+  (`stratified_5fold`). Yakalama >= %85 olacak en yüksek eşik. Model (LOSO
+  katı ve son model) eğitim verisinin tamamıyla kurulur. compare_methods
+  LOSO tahminlerini ve eşiklerini bu yolla alır.
 - 100'den az örnek ya da 3'ten az oturum: çalışır, belirgin UYARI basar ve
   `meta.json`'a yazar.
 - Oturum seçimi: `--exclude <oturum> ...`; 10'dan az geçerli örneği olan
@@ -447,7 +451,8 @@ tam kendisi ve bir ulp yanı dahil). `load_model_dir()` meta kontrolünü yapar.
 ### Demo modeli (`demo1`): yalnızca demo, başarı ölçüsü değildir
 
 Tek yönergeli oturumdan (20261225_215525) eğitilir. Tek oturumla çapraz
-doğrulama yapılamadığı için başarı oranı yazılmaz; eşikler örneklem içidir.
+doğrulama yapılamadığı için başarı oranı yazılmaz; eşikler sınıf dengeli
+5 katlı out-of-fold olasılıklardan seçilir.
 `meta.json` (`note`) ve `BILGI.md` bunu söyler. Başka oturumlarda (eğitimde
 KULLANILMAMIŞ) denemek için:
 
