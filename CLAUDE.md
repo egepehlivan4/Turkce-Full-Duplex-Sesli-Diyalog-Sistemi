@@ -134,6 +134,12 @@ cancel + stop() aynı kilit altında yapılır.
   asistan hiç susmaz). Yönergeden sonraki 3 sn içindeki ilk onset bağlanır;
   etiketler `results/labels/<oturum>_yonerge.csv` (labeler `yonerge`).
   Tek konuşmacı + yönerge = doğal veri DEĞİL; yalnızca hat denemesi.
+- `tools/train_classifier.py`: Y3/Y5 LightGBM, LOSO, eşik yalnızca eğitim
+  oturumlarında (iç LOSO) yakalama >= %85. torch ve LightGBM AYNI süreçte
+  çalışmaz (iki OpenMP; macOS'ta çöker): veri hazırlama (replay, torch) ana
+  süreçte, eğitim `--from-dataset` ile alt süreçte; `lightgbm()` torch yüklü
+  süreçte hata verir. LightGBM testleri `tests/unit/lgb_cases.py`, torch'suz
+  alt süreçte (test_train_classifier başlatır).
 - Yeni log alanı eklerken eski logların araçları çökertmemesi gerekir
   (alan yoksa varsayılan/tahmin).
 - Eski loglarda (`turn_timeline` yok) zaman çizelgesi tahmindir; tekrar
@@ -144,6 +150,7 @@ cancel + stop() aynı kilit altında yapılır.
 - Donanımsız unit testler: `python -m unittest discover -s tests/unit -v`
   (standart unittest; mikrofon/hoparlör/whisper/Ollama/piper sahte,
   loglar geçici klasöre yazılır).
+- Bağımlılık: lightgbm (onaylı; yalnızca sınıflandırıcı araçları). sklearn YOK.
 
 ## Çalışma tarzı
 - Türkçe açıkla

@@ -383,6 +383,34 @@ onay/durdurma/itiraz/soru sözlük grubu), bağlam (current/prev_is_question,
 söylenen kelime, cümle başından geçen ms; cümlenin toplam uzunluğu YOK).
 Eksik değer NaN. `python modules/features.py` örnek çıktı verir.
 
+### Sınıflandırıcı eğitimi: `tools/train_classifier.py`
+
+Y3 = akustik + ASR, Y5 = Y3 + bağlam (aradaki tek fark bağlam). LightGBM, 3
+sınıf, her pencere (300/500/750) için ayrı model, sabit seed, küçük ağaçlar
+(derinlik 3, 7 yaprak, 100 tur, dengeli sınıf ağırlığı).
+
+- Veri: etiketli oturumlar `never` stratejisiyle tekrar oynatılır; her
+  pencerenin snapshot'ından `features.extract`. Yalnızca SPEAK, truncated
+  olmayan, etiketli konuşmalar. Karar tiny'si varsayılan olarak bu makinede
+  çalışır (`--asr model`; yönergeli kayıtta ASR logu yok).
+- Değerlendirme oturum bazında (LOSO); INTERRUPT eşiği yalnızca eğitim
+  oturumlarında (iç LOSO tahminleriyle) yakalama >= %85 olacak en yüksek eşik.
+  Eğitimde tek oturum kalırsa eşik örneklem içi (`threshold_source: in_sample`).
+- 100'den az örnek ya da 3'ten az oturum: çalışır, belirgin UYARI basar ve
+  `meta.json`'a yazar.
+- Çıktı `results/models/<ad>/`: `meta.json` (özellik listesi, FEATURE_VERSION,
+  `features.py` kaynak özeti, ayarlar, veri özeti, eşikler, özellik önemleri),
+  `y3_w300.txt` ..., `dataset.csv`, `build.json`, `oof.csv`. Yüklerken
+  (`load_models`) özellik listesi/sürümü ya da `features.py` farklıysa açık hata.
+- LightGBM ayrı bir Python sürecinde eğitir (`--from-dataset`): torch
+  (silero) ile aynı süreçte iki OpenMP kopyası yüklenir, macOS'ta süreç çöker.
+- macOS: `brew install libomp` gerekebilir (lightgbm tekerleği Homebrew
+  libomp'a bağlı).
+
+```bash
+python tools/train_classifier.py --labeler yonerge --name yonerge1
+```
+
 ## 6. Testler ve ölçüm araçları
 
 | Script | Ne ölçer | Çalıştırma | Çıktı |
