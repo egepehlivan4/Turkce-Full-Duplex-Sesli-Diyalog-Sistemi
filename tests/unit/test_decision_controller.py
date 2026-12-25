@@ -121,6 +121,10 @@ class TestDurationInController(_Case):
         self.assertEqual(self.events(records, "interrupt")[0]["phase"], PHASE_SPEAK)
         # 550'deki deneme, 300'deki (2 sn süren) tiny sürerken meşgul.
         self.assertEqual([r["at_ms"] for r in self.events(records, "asr_busy")], [550.0])
+        # Karar verilen konuşma "ASR yetişti" sayımına girer (hiçbiri yetişmedi).
+        self.assertEqual(
+            self.events(records, "session_end")[0]["asr_in_time"], {"300": [0, 1], "500": [0, 1], "750": [0, 1]}
+        )
         # Konuşma normal tura döndü: final ASR + ikinci LLM çağrısı.
         self.assertEqual(len(h.llm.calls), 2)
         self.assertEqual(h.llm.calls[1][-1], {"role": "user", "content": "dur bir saniye"})
@@ -260,6 +264,9 @@ class TestAssistantFinishedBeforeDecision(_Case):
         self.assertEqual(len(self.events(records, "assistant_finished")), 1)
         self.assertEqual(self.events(records, "decision"), [], "asistan sustuktan sonra karar sayıldı")
         self.assertEqual(self.events(records, "interrupt"), [])
+        # Karar verilmeyen konuşma "ASR yetişti" sayımına girmez.
+        self.assertTrue(any(w["asr_reason"] in (None, "late") for w in self.events(records, "decision_window")))
+        self.assertEqual(self.events(records, "session_end")[0]["asr_in_time"], {})
         self.assertEqual(len(h.llm.calls), 2, "konuşma normal tura dönmedi")
         self.assertEqual(h.llm.calls[1][-1], {"role": "user", "content": "ikinci"})
 

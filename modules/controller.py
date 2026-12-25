@@ -341,7 +341,9 @@ class Controller:
         # Karar istatistikleri (oturum özeti için).
         self._decision_stats = []  # [{"decision", "source", "latency_ms", "compute_ms"}]
         self._assistant_finished_count = 0
-        self._window_asr_stats = {}  # pencere_ms -> [yetişti, toplam]
+        # utt -> {pencere_ms: ASR pencere anında hazır mıydı}; "ASR yetişti"
+        # özeti yalnızca karar verilen (sayılan) konuşmalardan toplanır.
+        self._window_asr_by_utt = {}
 
     # --- kurulum -----------------------------------------------------
 
@@ -701,9 +703,7 @@ class Controller:
             # "ASR yetişti x/y": yalnızca bu pencereye ait bir deneme
             # PLANLANDIYSA (not_scheduled/not_due sayılmaz).
             if snapshot.asr_reason in (None, "late"):
-                stat = self._window_asr_stats.setdefault(window_ms, [0, 0])
-                stat[0] += 1 if snapshot.asr is not None else 0
-                stat[1] += 1
+                self._window_asr_by_utt.setdefault(self._utt_id, {})[window_ms] = snapshot.asr is not None
         decision = self.strategy.on_window(snapshot)
         compute_ms = (time.perf_counter() - compute_start) * 1000
 
@@ -1216,8 +1216,22 @@ class Controller:
             "compute_median_ms": statistics.median([v for v in computes if v is not None])
             if any(v is not None for v in computes)
             else None,
-            "asr_in_time": {str(int(w)): stat for w, stat in sorted(self._window_asr_stats.items())},
+            "asr_in_time": self._asr_in_time(),
         }
+
+    def _asr_in_time(self) -> dict:
+        """Pencere başına [yetişti, toplam]; yalnızca karar verilen
+        konuşmalar (assistant_finished / geri alınan kararlar hariç)."""
+        decided = {d["utt"] for d in self._decision_stats if d["source"] != "pre_audio"}
+        stats = {}
+        for utt, windows in self._window_asr_by_utt.items():
+            if utt not in decided:
+                continue
+            for window_ms, ok in windows.items():
+                stat = stats.setdefault(window_ms, [0, 0])
+                stat[0] += 1 if ok else 0
+                stat[1] += 1
+        return {str(int(w)): stat for w, stat in sorted(stats.items())}
 
     def _print_summary(self, wav_path: Path = None) -> None:
         print("\n=== Oturum özeti ===")
