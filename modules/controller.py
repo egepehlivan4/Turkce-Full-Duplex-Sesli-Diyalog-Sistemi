@@ -559,8 +559,10 @@ class Controller:
     def _log_session_start(self, chunk_samples: int | None) -> None:
         """bkz. log_session_start (tools/collect_session.py ile ortak)."""
         self._session_start_logged = True
+        describe = getattr(self.strategy, "describe", None)
         log_session_start(
-            self.logger, self.recorder, self.strategy.name, self.mic, self.speaker, self.vad, chunk_samples
+            self.logger, self.recorder, self.strategy.name, self.mic, self.speaker, self.vad, chunk_samples,
+            **(describe() if describe else {}),
         )
 
     def _chunk_arrival_time(self) -> float:
@@ -835,6 +837,8 @@ class Controller:
                 self._window_asr_by_utt.setdefault(self._utt_id, {})[window_ms] = snapshot.asr is not None
         decision = self.strategy.on_window(snapshot)
         compute_ms = (time.perf_counter() - compute_start) * 1000
+        # Y3/Y5: sınıf olasılıkları, eşik, özellik/tahmin süresi (diğerlerinde None)
+        details = getattr(self.strategy, "last_details", None)
 
         selected = trigger == TRIGGER_SPEECH_END or window_ms == self.decision_window_ms
         apply = selected and self._utt_mode == UTT_PENDING
@@ -847,6 +851,7 @@ class Controller:
             applied=apply,
             compute_ms=compute_ms,
             latency_ms=latency_ms,
+            strategy_details=details,
             **snapshot.summary(),
         )
         if not apply:
@@ -868,6 +873,7 @@ class Controller:
             window_ms=snapshot.window_ms,
             compute_ms=compute_ms,
             asr_late=snapshot.asr_late,
+            strategy_details=details,
             voiced_ms=snapshot.voiced_ms,
         )
         self._apply_decision(decision, state)

@@ -40,7 +40,7 @@ from config import SETTINGS
 LABELS_DIR = SETTINGS.base_dir / "results" / "labels"
 REPLAY_DIR = SETTINGS.base_dir / "results" / "replay"
 EVAL_DIR = SETTINGS.base_dir / "results" / "eval"
-CONFIG_KEYS = ("strategy", "applied_window_ms", "lead_ms", "asr_at_ms", "min_duration_ms", "asr_source")
+CONFIG_KEYS = ("strategy", "model", "applied_window_ms", "lead_ms", "asr_at_ms", "min_duration_ms", "asr_source")
 RATES = (
     ("false_stop", "backchannel", "yanlış susma (geri bildirimde kesti)"),
     ("catch", "interruption", "söz kesme yakalama"),
@@ -165,7 +165,7 @@ def evaluate(replay_rows: list, labels: dict) -> list:
     flagged_by_config = defaultdict(dict)  # ayar -> {oturum: replay uyarıları}
     seen_by_config = defaultdict(set)  # ayar -> SPEAK satırı olan (oturum, canlı utt)
     for row in replay_rows:
-        config = tuple(row[k] for k in CONFIG_KEYS)
+        config = tuple(row.get(k, "") for k in CONFIG_KEYS)  # eski CSV: model sütunu yok
         sessions_by_config[config].add(row["session"])
         rows_by_config[config].append(row)
         if row.get("session_warnings"):  # eski replay CSV'lerinde sütun yok
@@ -258,7 +258,7 @@ def print_table(results: list) -> None:
             else "-"
         )
         print(
-            f"{r['strategy']:<10} {r['applied_window_ms']:>5} {r['lead_ms']:>4} {r['asr_at_ms']:>8} "
+            f"{(r['strategy'] + ('-' + r['model'] if r.get('model') else '')):<10} {r['applied_window_ms']:>5} {r['lead_ms']:>4} {r['asr_at_ms']:>8} "
             f"{r['min_duration_ms']:>5} {r['asr_source']:>6} {r['subset']:>12} {r['n_labeled']:>3} "
             f"{r['n_undecided']:>8} {r['n_truncated']:>5}  {_rate_text(r, 'false_stop'):<20} "
             f"{_rate_text(r, 'catch'):<20} {_rate_text(r, 'other_stop'):<20} {lat:>18} {live_lat:>16}"

@@ -480,6 +480,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help=f"bundan az geçerli örneği olan oturum dışarıda kalır (varsayılan {MIN_SESSION_SAMPLES})")
     ap.add_argument("--drop-features", nargs="+", default=[], action="extend", choices=sorted(ft.DROP_GROUPS),
                     help="ek model varyantı: bu özellik grubu olmadan (compare ayrı gösterir)")
+    ap.add_argument("--dataset-only", action="store_true",
+                    help="yalnızca dataset.csv + build.json yaz (eğitme); ör. başka oturumlarda denemek için")
     ap.add_argument("--from-dataset", type=Path, default=None,
                     help="(iç kullanım) bu klasördeki dataset.csv + build.json ile yalnızca eğit")
     return ap
@@ -538,6 +540,10 @@ def main(argv=None, vad_factory=None, model_asr=None) -> dict:
                 "asr_latency_ms": args.asr_latency_ms, "replay_strategy": "never",
                 "git_commit": read_git_commit(SETTINGS.base_dir)}
     write_dataset(out_dir, samples, skipped, settings)
+    if args.dataset_only:
+        summary = data_summary(samples, skipped)
+        print(f"veri: {out_dir} ({summary['n_utterances']} konuşma, {summary['labels']}; atlanan {summary['skipped']})")
+        return {"data": summary, "dataset_only": True}
     # LightGBM ayrı süreçte: bu süreçte torch (silero) yüklü.
     cmd = [sys.executable, str(Path(__file__).resolve()), "--from-dataset", str(out_dir), "--seed", str(args.seed),
            "--target-catch", str(args.target_catch), "--rounds", str(args.rounds)]

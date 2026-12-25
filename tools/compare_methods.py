@@ -24,14 +24,21 @@ kesmelerde medyan / p95). Ek: soru bağlamındaki geri bildirimlerde
 (ctx_prev_is_question ya da ctx_current_is_question = 1) yanlış susma. Y3-Y5:
 geri bildirimlerde kesin McNemar ve en önemli özellikler.
 
+Uygulama modu (--apply): eğitilmiş modeli (ör. tek oturumluk demo) eğitimde
+KULLANILMAMIŞ oturumların dataset.csv'sinde dener; Y1, Y2 (eğitim verisinden
+öğrenilen eşik + sabit), Y3, Y4, Y5 x/n ve örnek başına kararlar. Y3/Y5
+kararı modules/tree_model ile (canlı strateji ve replay ile aynı yol).
+
 Çalıştırma:
     python tools/compare_methods.py results/models/yonerge1
+    python tools/compare_methods.py results/models/demo1 --apply results/models/demo1_test --y4
 """
 
 import argparse
 import csv
 import math
 import sys
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -307,6 +314,115 @@ def write_outputs(out_dir: Path, name: str, report: str, rows: list, y4_details:
     return out_dir / f"{name}.md"
 
 
+# --- başka oturumlarda uygulama (eğitimde kullanılmamış) ---------------------
+
+
+def apply_model(samples: list, model_dir: Path, feature_set: str, variant: str = "full") -> dict:
+    """Ağaç modeliyle (lightgbm'siz; canlı ContextStrategy/AcousticStrategy
+    ile aynı yol) karar. Dönüş (session, utt, W) -> (karar, P(interruption), eşik, sınıf)."""
+    from modules.tree_model import load_model_dir
+
+    meta, models = load_model_dir(model_dir, feature_set, variant)
+    k = meta["classes"].index("interruption")
+    out = {}
+    for s in samples:
+        if s["window_ms"] not in models:
+            continue
+        model, thr, names = models[s["window_ms"]]
+        p = model.predict_proba(np.array([[s[n] for n in names]]))[0]
+        out[(s["session"], s["utt"], s["window_ms"])] = (
+            "INTERRUPT" if p[k] >= thr else "IGNORE", float(p[k]), thr, meta["classes"][int(np.argmax(p))]
+        )
+    return out
+
+
+def apply_rows(train: list, test: list, model_dir: Path, target: float, fixed_ms: float, judge=None,
+               variant: str = "full") -> tuple:
+    """Y1, Y2 (eğitim verisinden öğrenilen ve sabit), Y3, Y4, Y5 test örneklerinde.
+    Dönüş (satırlar, örnek başına kararlar)."""
+    decided = {name: apply_model(test, model_dir, name, variant) for name in tc.SETS}
+    rows, per_sample = [], {}
+    for w in sorted({s["window_ms"] for s in test}):
+        part = [s for s in test if s["window_ms"] == w]
+        tr = [s for s in train if s["window_ms"] == w]
+        y = np.array([tc.CLASSES.index(s["label"]) for s in tr])
+        thr, _ = tc.choose_threshold(np.array([s["voiced_ms"] for s in tr]), y, target)
+        learned = ["INTERRUPT" if s["voiced_ms"] >= thr else "IGNORE" for s in part]
+        fixed = ["INTERRUPT" if s["voiced_ms"] >= fixed_ms else "IGNORE" for s in part]
+        rows.append(method_row("Y1", w, part, ["INTERRUPT"] * len(part), [s["start_ms"] - s["onset_ms"] for s in part]))
+        rows.append(dict(method_row("Y2 öğrenilen", w, part, learned, [s["cut_ms"] for s in part]),
+                         y2_thresholds_ms=[round(thr, 1)]))
+        rows.append(dict(method_row("Y2 sabit", w, part, fixed, [s["cut_ms"] for s in part]), y2_thresholds_ms=[fixed_ms]))
+        for i, s in enumerate(part):
+            per_sample.setdefault((s["session"], s["utt"]), {"sample": s})[w] = {
+                "Y1": "INTERRUPT", "Y2 öğrenilen": learned[i], "Y2 sabit": fixed[i]}
+        if judge is not None and w == Y4_WINDOW_MS:
+            row, details = y4_rows(part, w, judge)
+            rows.append(row)
+            for s, d in zip(part, details):
+                per_sample[(s["session"], s["utt"])][w].update(
+                    Y4=({"interruption": "INTERRUPT"}.get(d["y4_label"], "IGNORE") if d["y4_status"] == "ok"
+                        else d["y4_status"]), y4_raw=d["y4_raw"], y4_response_ms=d["y4_response_ms"])
+        for method, name in (("Y3", "y3"), ("Y5", "y5")):
+            res = [decided[name][(s["session"], s["utt"], w)] for s in part]
+            rows.append(method_row(method, w, part, [r[0] for r in res],
+                                   [s["cut_ms"] + s["compute_ms"] for s in part], [r[3] for r in res]))
+            for s, r in zip(part, res):
+                per_sample[(s["session"], s["utt"])][w].update({method: r[0], f"{method}_p": r[1], f"{method}_thr": r[2]})
+    return rows, per_sample
+
+
+def render_apply(meta: dict, train: list, test: list, rows: list, per_sample: dict) -> str:
+    sessions = sorted({s["session"] for s in test})
+    lines = [f"# {HEADER}", ""]
+    if meta.get("note"):
+        lines += [f"**{meta['note']}**", ""]
+    lines += [f"Model: eğitim oturumları {sorted({s['session'] for s in train})}. Test: {sessions} "
+              f"(eğitimde KULLANILMADI), {len({(s['session'], s['utt']) for s in test})} konuşma; etiketler "
+              f"{dict(sorted(Counter(s['label'] for s in test if s['window_ms'] == max(x['window_ms'] for x in test)).items()))}.",
+              "Eşikler modelden (Y3/Y5) ve eğitim verisinden (Y2 öğrenilen); test verisine göre AYARLANMADI.", ""]
+    lines += render_table(rows) + ["", "## Örnek başına kararlar (W750)", "",
+                                   "| oturum | utt | etiket | tiny metni | Y1 | Y2 öğr. | Y2 600 | Y3 (p) | Y4 | Y5 (p) |",
+                                   "|---|---|---|---|---|---|---|---|---|---|"]
+    short = {"INTERRUPT": "KES", "IGNORE": "devam"}
+    for (session, utt), d in sorted(per_sample.items()):
+        w = d.get(Y4_WINDOW_MS) or d[max(k for k in d if k != "sample")]
+        s = d["sample"]
+        lines.append(
+            f"| {session} | {utt} | {s['label']} | {s.get('asr_text') or '-'} | {short[w['Y1']]} | "
+            f"{short[w['Y2 öğrenilen']]} | {short[w['Y2 sabit']]} | {short[w['Y3']]} ({w['Y3_p']:.2f}) | "
+            f"{short.get(w.get('Y4'), w.get('Y4', '-'))} | {short[w['Y5']]} ({w['Y5_p']:.2f}) |"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def main_apply(args) -> dict:
+    meta, _ = load_meta_checked(args.model_dir)
+    train = tc.read_dataset(args.model_dir / "dataset.csv")
+    test = tc.read_dataset(args.apply / "dataset.csv")
+    overlap = sorted({s["session"] for s in train} & {s["session"] for s in test})
+    if overlap:
+        raise SystemExit(f"test oturumları eğitimde de var: {overlap} (bu kayıtlar eğitimde kullanılmamalı)")
+    fixed = float(SETTINGS.barge_in_min_duration_ms if args.y2_fixed_ms is None else args.y2_fixed_ms)
+    judge = make_judge() if args.y4 else None
+    rows, per_sample = apply_rows(train, test, args.model_dir, meta["target_catch"], fixed, judge)
+    report = render_apply(meta, train, test, rows, per_sample)
+    print(report)
+    name = f"{Path(args.model_dir).name}__{Path(args.apply).name}"
+    path = write_outputs(args.out, name, report, rows)
+    print(f"rapor: {path}")
+    return {"rows": rows, "per_sample": per_sample, "report": report}
+
+
+def load_meta_checked(model_dir: Path) -> tuple:
+    """Meta + kod/özellik kontrolü, lightgbm'siz (tree_model)."""
+    from modules.tree_model import check_meta, read_meta
+
+    meta = read_meta(model_dir)
+    check_meta(meta, model_dir)
+    return meta, None
+
+
 def make_judge():
     from modules.llm_judge import LLMJudge
 
@@ -319,7 +435,11 @@ def main(argv=None) -> dict:
     ap.add_argument("--out", type=Path, default=COMPARE_DIR)
     ap.add_argument("--y2-fixed-ms", type=float, default=None, help="sabit Y2 eşiği (varsayılan BARGE_IN_MIN_DURATION_MS)")
     ap.add_argument("--y4", action="store_true", help="Y4 dil modeli hakemini de çalıştır (Ollama; önbellekli)")
+    ap.add_argument("--apply", type=Path, default=None, metavar="VERI_KLASORU",
+                    help="modeli başka oturumların dataset.csv'sinde uygula (train_classifier --dataset-only)")
     args = ap.parse_args(argv)
+    if args.apply is not None:
+        return main_apply(args)
     meta, _ = tc.load_models(args.model_dir)  # kod/özellik uyuşmazlığında açık hata
     samples = tc.read_dataset(args.model_dir / "dataset.csv")
     oof = ev.read_csv(args.model_dir / "oof.csv")

@@ -26,6 +26,12 @@ Stratejiler (config'teki BARGE_IN_STRATEGY ile seçilir):
   vad_only  (Y1) - SPEAK'te konuşma başlar başlamaz keser.
   duration  (Y2) - karar penceresinde voiced_ms >= BARGE_IN_MIN_DURATION_MS
                    ise keser, değilse yok sayar.
+  acoustic  (Y3) - sınıflandırıcı, akustik + ASR özellikleri
+  context   (Y5) - sınıflandırıcı, akustik + ASR + bağlam özellikleri
+                   (Y3/Y5: BARGE_IN_MODEL_DIR'deki ağaç modeli, modules/
+                   tree_model.py + features.py; INTERRUPT yalnızca
+                   interruption olasılığı modelin eşiğine ulaşınca. Model yoksa
+                   ya da uyuşmuyorsa açılışta hata; başka stratejiye geçilmez.)
   never          - hiç kesmez (yalnızca yönergeli veri toplama için).
 
 Tek başına çalıştırma:
@@ -33,6 +39,7 @@ Tek başına çalıştırma:
 """
 
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -98,14 +105,100 @@ class NeverStrategy(BargeInStrategy):
         return IGNORE
 
 
+class ClassifierStrategy(BargeInStrategy):
+    """Y3/Y5: snapshot -> features.extract -> ağaç modeli (lightgbm'siz).
+    INTERRUPT yalnızca P(interruption) >= modelin eşiği; backchannel ve other
+    IGNORE. Her pencerede last_details (olasılıklar, eşik, süreler) loglanır.
+
+    Pencere modeli: nominal W'nin modeli; SPEECH_END ile erken karar
+    verilirse (window_ms = gerçek kesim) beklenen pencerenin, yani kesimden
+    büyük ya da eşit en küçük W'nin modeli."""
+
+    feature_set = None
+
+    def __init__(self, model_dir=None, variant: str = None, required_windows=None):
+        from modules.tree_model import load_model_dir
+
+        self.model_dir = Path(model_dir) if model_dir is not None else Path(SETTINGS.barge_in_model_dir)
+        self.variant = variant or SETTINGS.barge_in_model_variant
+        try:
+            self.meta, self.models = load_model_dir(self.model_dir, self.feature_set, self.variant)
+        except Exception as exc:
+            raise RuntimeError(
+                f"BARGE_IN_STRATEGY={self.name}: model yüklenemedi ({exc}). BARGE_IN_MODEL_DIR'i "
+                f"(şu an {self.model_dir}) tools/train_classifier.py çıktısına ayarlayın."
+            ) from exc
+        required = required_windows if required_windows is not None else (SETTINGS.barge_in_decision_window_ms,)
+        missing = [w for w in required if float(w) not in self.models]
+        if missing:
+            raise RuntimeError(
+                f"BARGE_IN_STRATEGY={self.name}: {self.model_dir} içinde {missing} ms penceresi için model yok "
+                f"(var: {sorted(self.models)})"
+            )
+        self.classes = list(self.meta.get("classes", ["backchannel", "interruption", "other"]))
+        self.last_details = None
+
+    def model_window(self, window_ms: float) -> float:
+        if float(window_ms) in self.models:
+            return float(window_ms)
+        later = [w for w in sorted(self.models) if w >= window_ms]
+        return later[0] if later else max(self.models)
+
+    def on_window(self, snapshot) -> str:
+        from modules.features import extract
+
+        w = self.model_window(snapshot.window_ms)
+        model, threshold, names = self.models[w]
+        features = extract(snapshot)
+        t0 = time.perf_counter()
+        probs = model.predict_proba(features.vector(names)[None, :])[0]
+        predict_ms = (time.perf_counter() - t0) * 1000.0
+        p_int = float(probs[self.classes.index("interruption")])
+        decision = INTERRUPT if p_int >= threshold else IGNORE
+        self.last_details = {
+            "model_window_ms": w,
+            **{f"p_{c}": round(float(p), 6) for c, p in zip(self.classes, probs)},
+            "threshold": threshold,
+            "feature_ms": round(features.compute_ms, 3),
+            "predict_ms": round(predict_ms, 3),
+        }
+        return decision
+
+    def describe(self) -> dict:
+        """session_start logu için."""
+        return {
+            "model_dir": str(self.model_dir),
+            "model_variant": self.variant,
+            "model_note": self.meta.get("note"),
+            "model_thresholds": {f"{w:g}": thr for w, (_, thr, _) in sorted(self.models.items())},
+        }
+
+
+class AcousticStrategy(ClassifierStrategy):
+    """Y3 -- bağlamsız sınıflandırıcı (akustik + ASR)."""
+
+    name = "acoustic"
+    feature_set = "y3"
+
+
+class ContextStrategy(ClassifierStrategy):
+    """Y5 -- bağlama duyarlı sınıflandırıcı (akustik + ASR + bağlam)."""
+
+    name = "context"
+    feature_set = "y5"
+
+
 _STRATEGIES = {
     "vad_only": VadOnlyStrategy,
     "duration": DurationStrategy,
+    "acoustic": AcousticStrategy,
+    "context": ContextStrategy,
     "never": NeverStrategy,
 }
 
 
-def create_strategy(name: str = None) -> BargeInStrategy:
+def create_strategy(name: str = None, **model_kwargs) -> BargeInStrategy:
+    """model_kwargs (model_dir, variant, required_windows) yalnızca Y3/Y5'e gider."""
     key = (name or SETTINGS.barge_in_strategy).strip().lower()
     try:
         cls = _STRATEGIES[key]
@@ -114,6 +207,8 @@ def create_strategy(name: str = None) -> BargeInStrategy:
             f"Bilinmeyen BARGE_IN_STRATEGY: {key!r}. Geçerli seçenekler: "
             f"{', '.join(_STRATEGIES)}"
         ) from None
+    if issubclass(cls, ClassifierStrategy):
+        return cls(**model_kwargs)
     return cls()
 
 

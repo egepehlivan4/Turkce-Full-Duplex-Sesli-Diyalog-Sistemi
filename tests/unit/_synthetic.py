@@ -41,3 +41,38 @@ def synthetic_samples(n_sessions=4, per_class=8, seed=0, windows=(300.0, 500.0, 
                              compute_ms=1.0)
                     )
     return out
+
+
+def write_handmade_model(model_dir, threshold=0.5, voiced_split=400.0, windows=(300.0, 500.0, 750.0), note=None):
+    """lightgbm'siz model klasörü: interruption skoru voiced_ms > voiced_split ise
+    yüksek; Y5'te ayrıca ctx_prev_is_question = 1 skoru artırır (NaN: sol/düşük)."""
+    import json
+
+    from modules import tree_model as tm
+
+    model_dir = Path(model_dir)
+    model_dir.mkdir(parents=True, exist_ok=True)
+
+    def stump(names, cls, feature, split, left, right, default_left=True):
+        return {"class": cls, "root": 0, "feature": [names.index(feature)], "threshold": [split],
+                "default_left": [default_left], "missing": [tm.MISSING["NaN"]], "left": [~0], "right": [~1],
+                "leaf_value": [left, right]}
+
+    models = {}
+    for name in ("y3", "y5"):
+        names = list(ft.variant_features(name, "full"))
+        trees = [stump(names, 1, "voiced_ms", voiced_split, -2.0, 2.0), stump(names, 0, "lex_onay", 0.5, 0.0, 1.5)]
+        if name == "y5":
+            trees.append(stump(names, 1, "ctx_prev_is_question", 0.5, 0.0, 1.0))
+        for w in windows:
+            key = f"{name}_full_all_w{w:g}"
+            (model_dir / f"{key}.json").write_text(json.dumps(
+                {"format": tm.FORMAT, "num_class": 3, "feature_names": names, "trees": trees}), encoding="utf-8")
+            models[key] = {"set": name, "variant": "full", "subset": "all", "window_ms": w, "json": f"{key}.json",
+                           "file": f"{key}.txt", "features": names, "threshold": threshold, "importance_gain": {}}
+    meta = {"feature_version": ft.FEATURE_VERSION, "feature_signature": ft.feature_signature(),
+            "feature_sets": {k: list(v) for k, v in ft.FEATURE_SETS.items()}, "classes": list(CLASSES),
+            "target_catch": 0.85, "models": models, "note": note, "variants": ["full"], "subsets": ["all"],
+            "data": {"n_utterances": 0, "sessions": {}, "labels": {}, "cue_types": {}}}
+    (model_dir / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    return model_dir
