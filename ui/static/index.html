@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="anahtar" content="{{ANAHTAR}}">
+<title>Türkçe Tam Çift Yönlü Sesli Diyalog</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="ust">
+  <div class="baslik">
+    <h1>Türkçe Tam Çift Yönlü Sesli Diyalog</h1>
+    <p class="alt-baslik">Asistan konuşurken gelen sesi ayırt etme: geri bildirim mi, söz kesme mi?</p>
+  </div>
+  <nav class="sekmeler" aria-label="Ekranlar">
+    <a href="#canli" data-sekme="canli">Canlı</a>
+    <a href="#oturumlar" data-sekme="oturumlar">Oturumlar</a>
+    <a href="#karsilastirma" data-sekme="karsilastirma">Karşılaştırma</a>
+  </nav>
+</header>
+<div id="oynatma-bandi" class="bant" hidden>Kayıttan oynatılıyor: <span id="oynatma-adi"></span> (mikrofon, dil modeli ve sınıflandırıcı kullanılmıyor)</div>
+<div id="baglanti-bandi" class="bant uyari" hidden></div>
+<main>
+  <section id="ekran-canli" class="ekran" data-ekran="canli"></section>
+  <section id="ekran-oturumlar" class="ekran" data-ekran="oturumlar" hidden></section>
+  <section id="ekran-karsilastirma" class="ekran" data-ekran="karsilastirma" hidden></section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>
