@@ -31,9 +31,12 @@ def synthetic_samples(n_sessions=4, per_class=8, seed=0, windows=(300.0, 500.0, 
                 else:
                     base.update(voiced_ms=250 + 100 * rng.random(), f0_voiced_frac=0.1 * rng.random(), asr_has_text=0.0)
                 base["ctx_spoken_words"] = math.nan if rng.random() < 0.2 else base["ctx_spoken_words"]
+                base["ctx_prev_is_question"] = float(rng.random() < 0.5)
+                base["ctx_current_is_question"] = float(rng.random() < 0.3)
+                cue = {"interruption": "answer" if uid % 2 else "interrupt"}.get(label, label)
                 for w in windows:
                     out.append(
-                        dict(base, session=f"s{s}", utt=uid, window_ms=w, label=label, cue_type="", onset_ms=1000.0 * uid,
+                        dict(base, session=f"s{s}", utt=uid, window_ms=w, label=label, cue_type=cue, onset_ms=1000.0 * uid,
                              start_ms=1000.0 * uid + 280, cut_ms=w - 30 + uid * 1e-3, voiced_ms=min(base["voiced_ms"], w - 30),
                              compute_ms=1.0)
                     )

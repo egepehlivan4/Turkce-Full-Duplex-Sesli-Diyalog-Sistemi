@@ -3,17 +3,23 @@ Y1 (yalnızca VAD), Y2 (süre eşiği), Y3 (bağlamsız sınıflandırıcı) ve 
 (bağlama duyarlı sınıflandırıcı) AYNI örneklerde karşılaştırılır
 (tools/train_classifier.py çıktısı: dataset.csv + oof.csv + meta.json).
 
-  Y1  SPEECH_START'ta her zaman keser; gecikme = SPEECH_START - onset
-  Y2  voiced_ms >= eşik; eşik Y3/Y5 ile AYNI oturum ayrımıyla (LOSO) yalnızca
-      eğitim oturumlarında, yakalama >= hedef olan en yüksek eşik; gecikme = kesim
-  Y3  LOSO tahmini; gecikme = kesim + özellik süresi (compute_ms) + tahmin süresi
-  Y5  aynı, bağlam özellikleriyle
+  Y1        SPEECH_START'ta her zaman keser; gecikme = SPEECH_START - onset
+  Y2 öğr.   voiced_ms >= eşik; eşik Y3/Y5 ile AYNI oturum ayrımıyla (LOSO)
+            yalnızca eğitim oturumlarında, yakalama >= hedef olan en yüksek eşik
+  Y2 600    sabit eşik (BARGE_IN_MIN_DURATION_MS; canlı Y2); gecikme = kesim
+  Y3 / Y5   LOSO tahmini; gecikme = kesim + özellik süresi + tahmin süresi
+
+Her tablo iki alt kümede verilir: tümü ve SORUYU CEVAPLA hariç (bu yönergeler
+hem eğitimden hem testten çıkarılmış modellerle; yönerge yalnızca soru
+cümlesinden sonra çıktığı için bağlamı ele verir). train_classifier
+--drop-features energy ile eğitildiyse enerjili ve enerjisiz ayrı gösterilir.
 
 Metrikler (x/n ve %95 Wilson): yanlış susma (geri bildirimde INTERRUPT),
 yakalama (söz kesmede INTERRUPT), "other"da susma, makro F1 (INTERRUPT /
 IGNORE; Y3/Y5 için ayrıca 3 sınıf), karar gecikmesi (yakalanan söz
-kesmelerde medyan / p95). Y3-Y5: geri bildirimlerde kesin McNemar testi ve en
-önemli özellikler.
+kesmelerde medyan / p95). Ek: soru bağlamındaki geri bildirimlerde
+(ctx_prev_is_question ya da ctx_current_is_question = 1) yanlış susma. Y3-Y5:
+geri bildirimlerde kesin McNemar ve en önemli özellikler.
 
 Çalıştırma:
     python tools/compare_methods.py results/models/yonerge1
@@ -34,9 +40,14 @@ import train_classifier as tc  # noqa: E402  (torch'suz; LightGBM yalnızca load
 from config import SETTINGS  # noqa: E402
 
 HEADER = "Tek konuşmacı, yönergeli veri: yalnızca hat denemesi"
-METHODS = ("Y1", "Y2", "Y3", "Y5")
+METHODS = ("Y1", "Y2 öğrenilen", "Y2 sabit", "Y3", "Y5")
 COMPARE_DIR = SETTINGS.base_dir / "results" / "compare"
 TOP_FEATURES = 5
+SUBSET_TITLES = {"all": "Tümü", "no_answer": "SORUYU CEVAPLA hariç (eğitim ve test)"}
+
+
+def variant_title(variant: str) -> str:
+    return "tüm özellikler" if variant == "full" else f"{variant[3:]} özellikleri olmadan"
 
 
 def mcnemar_exact(b: int, c: int) -> float:
@@ -65,9 +76,16 @@ def y2_decisions(samples: list, target: float) -> dict:
     return out
 
 
-def _rate(decisions: list, labels: list, label: str) -> tuple:
-    idx = [i for i, l in enumerate(labels) if l == label]
-    return sum(decisions[i] == "INTERRUPT" for i in idx), len(idx)
+def question_context(sample: dict) -> bool:
+    """Karar anında asistan soru cümlesindeydi ya da soru cümlesinden hemen sonraydı."""
+    return any(sample.get(k) == 1.0 for k in ("ctx_prev_is_question", "ctx_current_is_question"))
+
+
+def rate(decisions: list, mask: list) -> dict:
+    idx = [i for i, m in enumerate(mask) if m]
+    x, n = sum(decisions[i] == "INTERRUPT" for i in idx), len(idx)
+    lo, hi = ev.wilson(x, n)
+    return {"x": x, "n": n, "lo": lo, "hi": hi}
 
 
 def macro_f1(truth: list, pred: list, classes) -> float | None:
@@ -82,12 +100,14 @@ def macro_f1(truth: list, pred: list, classes) -> float | None:
     return sum(scores) / len(scores)
 
 
-def method_row(method: str, window: float, labels: list, decisions: list, latency: list, pred3=None) -> dict:
+def method_row(method: str, window: float, samples: list, decisions: list, latency: list, pred3=None) -> dict:
+    labels = [s["label"] for s in samples]
     row = {"method": method, "window_ms": window, "n": len(labels)}
     for name, label in (("false_stop", "backchannel"), ("catch", "interruption"), ("other_stop", "other")):
-        x, n = _rate(decisions, labels, label)
-        lo, hi = ev.wilson(x, n)
-        row.update({f"{name}_x": x, f"{name}_n": n, f"{name}_lo": lo, f"{name}_hi": hi})
+        for k, v in rate(decisions, [l == label for l in labels]).items():
+            row[f"{name}_{k}"] = v
+    q = rate(decisions, [l == "backchannel" and question_context(s) for l, s in zip(labels, samples)])
+    row.update({f"q_false_stop_{k}": v for k, v in q.items()})
     truth = ["INTERRUPT" if l == "interruption" else "IGNORE" for l in labels]
     row["macro_f1"] = macro_f1(truth, decisions, ("INTERRUPT", "IGNORE"))
     row["macro_f1_3class"] = macro_f1(labels, pred3, tc.CLASSES) if pred3 is not None else None
@@ -98,39 +118,60 @@ def method_row(method: str, window: float, labels: list, decisions: list, latenc
     return row
 
 
-def compare(samples: list, oof: list, target: float) -> tuple:
-    """Pencere başına dört yöntem, aynı örnekler. Dönüş (satırlar, mcnemar)."""
+def baseline_rows(part: list, w: float, target: float, fixed_ms: float) -> list:
+    """Y1, Y2 (öğrenilen, LOSO) ve Y2 (sabit eşik) satırları."""
+    rows = [method_row("Y1", w, part, ["INTERRUPT"] * len(part), [s["start_ms"] - s["onset_ms"] for s in part])]
+    y2 = y2_decisions(part, target)
+    rows.append(method_row("Y2 öğrenilen", w, part, [y2[(s["session"], s["utt"])][0] for s in part],
+                           [s["cut_ms"] for s in part]))
+    rows[-1]["y2_thresholds_ms"] = sorted({round(v[1], 1) for v in y2.values()})
+    fixed = ["INTERRUPT" if s["voiced_ms"] >= fixed_ms else "IGNORE" for s in part]
+    rows.append(method_row("Y2 sabit", w, part, fixed, [s["cut_ms"] for s in part]))
+    rows[-1]["y2_thresholds_ms"] = [fixed_ms]
+    return rows
+
+
+def compare(samples: list, oof: list, target: float, variant: str = "full", subset: str = "all",
+            fixed_ms: float | None = None) -> tuple:
+    """Bir bölüm (varyant x alt küme) için pencere başına yöntemler, aynı
+    örnekler. Dönüş (satırlar, mcnemar)."""
+    fixed_ms = float(SETTINGS.barge_in_min_duration_ms if fixed_ms is None else fixed_ms)
     by_key = {}
     for r in oof:
-        by_key[(r["set"], float(r["window_ms"]), r["session"], int(r["utt"]))] = r
+        if r.get("variant", "full") == variant and r.get("subset", "all") == subset:
+            by_key[(r["set"], float(r["window_ms"]), r["session"], int(r["utt"]))] = r
+    keep = tc.SUBSETS[subset]
     rows, tests = [], []
     for w in sorted({s["window_ms"] for s in samples}):
-        part = [s for s in samples if s["window_ms"] == w and all((m, w, s["session"], s["utt"]) in by_key for m in tc.SETS)]
+        part = [s for s in samples if s["window_ms"] == w and keep(s)
+                and all((m, w, s["session"], s["utt"]) in by_key for m in tc.SETS)]
         if not part:
             continue
-        labels = [s["label"] for s in part]
-        rows.append(method_row("Y1", w, labels, ["INTERRUPT"] * len(part), [s["start_ms"] - s["onset_ms"] for s in part]))
-        y2 = y2_decisions(part, target)
-        rows.append(method_row("Y2", w, labels, [y2[(s["session"], s["utt"])][0] for s in part], [s["cut_ms"] for s in part]))
-        rows[-1]["y2_thresholds_ms"] = sorted({round(v[1], 1) for v in y2.values()})
+        rows.extend(baseline_rows(part, w, target, fixed_ms))
         decisions = {}
         for method, name in (("Y3", "y3"), ("Y5", "y5")):
             o = [by_key[(name, w, s["session"], s["utt"])] for s in part]
             decisions[method] = [r["decision"] for r in o]
             latency = [s["cut_ms"] + s["compute_ms"] + float(r["predict_ms"]) for s, r in zip(part, o)]
-            rows.append(method_row(method, w, labels, decisions[method], latency, [r["pred_class"] for r in o]))
-        back = [i for i, l in enumerate(labels) if l == "backchannel"]
-        b = sum(decisions["Y3"][i] == "INTERRUPT" and decisions["Y5"][i] != "INTERRUPT" for i in back)
-        c = sum(decisions["Y3"][i] != "INTERRUPT" and decisions["Y5"][i] == "INTERRUPT" for i in back)
-        tests.append({"window_ms": w, "n_backchannel": len(back), "y3_only_stop": b, "y5_only_stop": c,
-                      "p": mcnemar_exact(b, c)})
+            rows.append(method_row(method, w, part, decisions[method], latency, [r["pred_class"] for r in o]))
+        tests.append(mcnemar_row(w, part, decisions["Y3"], decisions["Y5"]))
+    for r in rows:
+        r.update(variant=variant, subset=subset)
     return rows, tests
 
 
-def top_features(meta: dict) -> dict:
+def mcnemar_row(w: float, part: list, d3: list, d5: list) -> dict:
+    back = [i for i, s in enumerate(part) if s["label"] == "backchannel"]
+    b = sum(d3[i] == "INTERRUPT" and d5[i] != "INTERRUPT" for i in back)
+    c = sum(d3[i] != "INTERRUPT" and d5[i] == "INTERRUPT" for i in back)
+    return {"window_ms": w, "n_backchannel": len(back), "y3_only_stop": b, "y5_only_stop": c, "p": mcnemar_exact(b, c)}
+
+
+def top_features(meta: dict, variant: str, subset: str) -> dict:
     out = {}
     for info in meta["models"].values():
-        out[(info["set"], float(info["window_ms"]))] = list(info["importance_gain"].items())[:TOP_FEATURES]
+        if info.get("variant", "full") == variant and info.get("subset", "all") == subset:
+            out[(info["set"], float(info["window_ms"]))] = list(info["importance_gain"].items())[:TOP_FEATURES]
     return out
 
 
@@ -149,66 +190,101 @@ def _f(v) -> str:
     return "-" if v is None else f"{v:.2f}"
 
 
-def render(meta: dict, rows: list, tests: list, top: dict) -> str:
-    lines = [f"# {HEADER}", ""]
-    d = meta["data"]
-    lines.append(
-        f"Veri: {d['n_utterances']} konuşma, {len(d['sessions'])} oturum; etiketler {d['labels']}; "
-        f"yönergeler {d['cue_types']}. Değerlendirme LOSO (oturum dışarıda), eşik hedefi yakalama >= "
-        f"%{100 * meta['target_catch']:.0f} (yalnızca eğitim oturumlarında)."
-    )
-    for w in meta.get("warnings", []):
-        lines.append(f"**UYARI:** {w}")
-    lines += ["", "| W | yöntem | yanlış susma | yakalama | other'da susma | makro F1 (2 / 3 sınıf) | gecikme medyan / p95 ms (n) |",
-              "|---|---|---|---|---|---|---|"]
+def _method_label(r: dict) -> str:
+    if r["method"].startswith("Y2"):
+        return f"{r['method']} (eşik {', '.join(f'{t:g}' for t in r['y2_thresholds_ms'])} ms)"
+    return r["method"]
+
+
+def render_table(rows: list) -> list:
+    lines = ["| W | yöntem | yanlış susma | yakalama | other'da susma | makro F1 (2 / 3 sınıf) | gecikme medyan / p95 ms (n) |",
+             "|---|---|---|---|---|---|---|"]
     for r in rows:
-        extra = f" eşik {r['y2_thresholds_ms']} ms" if r["method"] == "Y2" else ""
         lines.append(
-            f"| {r['window_ms']:g} | {r['method']}{extra} | {_xn(r, 'false_stop')} | {_xn(r, 'catch')} | "
+            f"| {r['window_ms']:g} | {_method_label(r)} | {_xn(r, 'false_stop')} | {_xn(r, 'catch')} | "
             f"{_xn(r, 'other_stop')} | {_f(r['macro_f1'])} / {_f(r['macro_f1_3class'])} | "
             f"{_ms(r['latency_median_ms'])} / {_ms(r['latency_p95_ms'])} ({r['latency_n']}) |"
         )
-    lines += ["", "Gecikme: onset'ten (ses akışı) karar anına; Y1 SPEECH_START, Y2 kesim, Y3/Y5 kesim + özellik + "
-              "tahmin süresi. Ana döngü gecikmesi dahil DEĞİL (canlı ölçüm değil).", "",
-              "## Y3 - Y5: geri bildirimlerde kesin McNemar", "",
+    q = [r for r in rows if r["method"] in ("Y3", "Y5")]
+    lines += ["", "Soru bağlamındaki geri bildirimlerde yanlış susma (karar anında ctx_prev_is_question ya da "
+              "ctx_current_is_question = 1):", "", "| W | yöntem | yanlış susma |", "|---|---|---|"]
+    lines += [f"| {r['window_ms']:g} | {r['method']} | {_xn(r, 'q_false_stop')} |" for r in q]
+    return lines
+
+
+def render_section(title: str, rows: list, tests: list, top: dict) -> list:
+    lines = [f"## {title}", ""] + render_table(rows)
+    lines += ["", "Y3 - Y5, geri bildirimlerde kesin McNemar:", "",
               "| W | geri bildirim | yalnızca Y3 susturdu | yalnızca Y5 susturdu | p |", "|---|---|---|---|---|"]
     for t in tests:
         lines.append(f"| {t['window_ms']:g} | {t['n_backchannel']} | {t['y3_only_stop']} | {t['y5_only_stop']} | {t['p']:.3f} |")
-    lines += ["", "## En önemli özellikler (gain, tüm veriyle eğitilen model)", ""]
+    lines += ["", "En önemli özellikler (gain, bu bölümün tüm verisiyle eğitilen model):", ""]
     for (name, w), items in sorted(top.items()):
         lines.append(f"- {name.upper()} W{w:g}: " + ", ".join(f"{n} ({g:.1f})" for n, g in items))
+    return lines + [""]
+
+
+def render_header(meta: dict) -> list:
+    d = meta["data"]
+    lines = [f"# {HEADER}", "",
+             f"Veri: {d['n_utterances']} konuşma, {len(d['sessions'])} oturum; etiketler {d['labels']}; "
+             f"yönergeler {d['cue_types']}. Değerlendirme LOSO (oturum dışarıda), eşik hedefi yakalama >= "
+             f"%{100 * meta['target_catch']:.0f} (yalnızca eğitim oturumlarında)."]
+    lines += [f"**UYARI:** {w}" for w in meta.get("warnings", [])]
+    lines += ["", "Gecikme: onset'ten (ses akışı) karar anına; Y1 SPEECH_START, Y2 kesim, Y3/Y5 kesim + özellik + "
+              "tahmin süresi. Ana döngü gecikmesi dahil DEĞİL (canlı ölçüm değil).", ""]
+    return lines
+
+
+def render(meta: dict, sections: list) -> str:
+    """sections: [(variant, subset, rows, tests)]."""
+    lines = render_header(meta)
+    for variant, subset, rows, tests in sections:
+        title = f"{SUBSET_TITLES[subset]} · {variant_title(variant)}"
+        lines += render_section(title, rows, tests, top_features(meta, variant, subset))
     return "\n".join(lines) + "\n"
 
 
-CSV_FIELDS = ["method", "window_ms", "n", "false_stop_x", "false_stop_n", "false_stop_lo", "false_stop_hi", "catch_x",
-              "catch_n", "catch_lo", "catch_hi", "other_stop_x", "other_stop_n", "other_stop_lo", "other_stop_hi",
-              "macro_f1", "macro_f1_3class", "latency_n", "latency_median_ms", "latency_p95_ms", "y2_thresholds_ms"]
+CSV_FIELDS = ["variant", "subset", "method", "window_ms", "n"] + [
+    f"{m}_{k}" for m in ("false_stop", "catch", "other_stop", "q_false_stop") for k in ("x", "n", "lo", "hi")
+] + ["macro_f1", "macro_f1_3class", "latency_n", "latency_median_ms", "latency_p95_ms", "y2_thresholds_ms"]
+
+
+def write_outputs(out_dir: Path, name: str, report: str, rows: list) -> Path:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / f"{name}.md").write_text(report, encoding="utf-8")
+    with open(out_dir / f"{name}.csv", "w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=CSV_FIELDS, lineterminator="\n", extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
+    return out_dir / f"{name}.md"
 
 
 def main(argv=None) -> dict:
     ap = argparse.ArgumentParser(description="Y1/Y2/Y3/Y5 karşılaştırması (aynı örnekler, LOSO).")
     ap.add_argument("model_dir", type=Path, help="results/models/<ad>")
     ap.add_argument("--out", type=Path, default=COMPARE_DIR)
+    ap.add_argument("--y2-fixed-ms", type=float, default=None, help="sabit Y2 eşiği (varsayılan BARGE_IN_MIN_DURATION_MS)")
     args = ap.parse_args(argv)
     meta, _ = tc.load_models(args.model_dir)  # kod/özellik uyuşmazlığında açık hata
     samples = tc.read_dataset(args.model_dir / "dataset.csv")
     oof = ev.read_csv(args.model_dir / "oof.csv")
     print(HEADER)
     tc.warn_banner(meta.get("warnings", []))
-    rows, tests = compare(samples, oof, meta["target_catch"])
-    if not rows:
+    sections, all_rows = [], []
+    for variant in meta.get("variants", ["full"]):
+        for subset in meta.get("subsets", ["all"]):
+            rows, tests = compare(samples, oof, meta["target_catch"], variant, subset, args.y2_fixed_ms)
+            if rows:
+                sections.append((variant, subset, rows, tests))
+                all_rows.extend(rows)
+    if not sections:
         raise SystemExit("Karşılaştırılacak LOSO tahmini yok (en az 2 oturum gerekir).")
-    report = render(meta, rows, tests, top_features(meta))
+    report = render(meta, sections)
     print(report)
-    args.out.mkdir(parents=True, exist_ok=True)
-    name = Path(args.model_dir).name
-    (args.out / f"{name}.md").write_text(report, encoding="utf-8")
-    with open(args.out / f"{name}.csv", "w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=CSV_FIELDS, lineterminator="\n", extrasaction="ignore")
-        writer.writeheader()
-        writer.writerows(rows)
-    print(f"rapor: {args.out / f'{name}.md'}")
-    return {"rows": rows, "mcnemar": tests, "report": report}
+    path = write_outputs(args.out, Path(args.model_dir).name, report, all_rows)
+    print(f"rapor: {path}")
+    return {"rows": all_rows, "sections": sections, "report": report}
 
 
 if __name__ == "__main__":

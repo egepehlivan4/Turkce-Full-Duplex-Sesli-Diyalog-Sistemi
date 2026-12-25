@@ -140,8 +140,10 @@ cancel + stop() aynı kilit altında yapılır.
   süreçte, eğitim `--from-dataset` ile alt süreçte; `lightgbm()` torch yüklü
   süreçte hata verir. LightGBM testleri `tests/unit/lgb_cases.py`, torch'suz
   alt süreçte (test_train_classifier başlatır).
-- `tools/compare_methods.py`: Y1/Y2/Y3/Y5 aynı örneklerde; Y2 eşiği de
-  aynı LOSO ayrımıyla. Başlık "Tek konuşmacı, yönergeli veri: yalnızca hat
+- `tools/compare_methods.py`: Y1/Y2/Y3/Y5 aynı örneklerde; Y2 iki satır
+  (öğrenilen: aynı LOSO ayrımıyla; sabit 600 ms). Her tablo tümü ve
+  SORUYU CEVAPLA hariç (`no_answer`: eğitimden de çıkarılmış); `no_energy`
+  varyantı (train `--drop-features energy`) ayrı bölüm. Başlık "Tek konuşmacı, yönergeli veri: yalnızca hat
   denemesi". Gecikme ses-akışı kesim anı (+ özellik/tahmin), canlı değil.
 - Yeni log alanı eklerken eski logların araçları çökertmemesi gerekir
   (alan yoksa varsayılan/tahmin).

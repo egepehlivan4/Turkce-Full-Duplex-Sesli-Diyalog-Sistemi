@@ -67,6 +67,16 @@ class TestSummary(unittest.TestCase):
         self.assertEqual(len(tc.data_warnings(tc.data_summary(synthetic_samples(1, 2, windows=(300.0,)), Counter()))), 2)
 
 
+class TestSessionFilter(unittest.TestCase):
+    def test_small_sessions_dropped_and_named(self):
+        samples = synthetic_samples(n_sessions=2, per_class=4, windows=(300.0,))  # 12 konuşma/oturum
+        small = [dict(x, session="tiny") for x in synthetic_samples(1, 1, windows=(300.0,))]  # 3 konuşma
+        kept, dropped = tc.drop_small_sessions(samples + small, 10)
+        self.assertEqual(dropped, {"tiny": 3})
+        self.assertEqual(len(kept), len(samples))
+        self.assertEqual(tc.drop_small_sessions(samples, 13)[1], {"s0": 12, "s1": 12})
+
+
 class TestFromSession(unittest.TestCase):
     """Kayıt -> replay ('never') -> özellik -> eğitim; sahte ASR, enerji VAD'ı."""
 
@@ -93,12 +103,18 @@ class TestFromSession(unittest.TestCase):
                 w.writerow(["session", "utt", "onset_ms", "label", "labeler", "cue_id", "cue_type"])
                 for i, (onset, label) in enumerate(zip(onsets, labels), 1):
                     w.writerow([stem.name, i, onset, label, "yonerge", i, {"interruption": "interrupt"}.get(label, label)])
-            meta, out = _quiet(
-                tc.main,
-                [str(stem), "--labels-dir", str(tmp / "labels"), "--out", str(tmp / "models"), "--name", "t", "--rounds", "5"],
-                vad_factory=EnergyVAD,
-                model_asr=rs.ModelAsr(150.0, SR, transcribe=transcribe),
-            )
+            argv = [str(stem), "--labels-dir", str(tmp / "labels"), "--out", str(tmp / "models"), "--name", "t",
+                    "--rounds", "5"]
+            asr = rs.ModelAsr(150.0, SR, transcribe=transcribe)
+            with self.assertRaises(SystemExit), contextlib.redirect_stdout(io.StringIO()) as printed:
+                tc.main(argv, vad_factory=EnergyVAD, model_asr=asr)  # 5 örnek < 10: oturum dışarıda
+            self.assertIn(f"dışarıda: {stem.name} (5 geçerli örnek < 10)", printed.getvalue())
+            with self.assertRaises(SystemExit):
+                _quiet(tc.main, argv + ["--min-session-samples", "1", "--exclude", stem.name], vad_factory=EnergyVAD,
+                       model_asr=asr)
+            meta, out = _quiet(tc.main, argv + ["--min-session-samples", "1", "--drop-features", "energy"],
+                               vad_factory=EnergyVAD, model_asr=asr)
+            self.assertEqual(meta["variants"], ["full", "no_energy"])
             self.assertEqual(meta["data"]["n_utterances"], 5)
             self.assertEqual(meta["data"]["per_window"], {"300": 5, "500": 5, "750": 5})
             self.assertEqual(meta["data"]["cue_types"], {"backchannel": 2, "interrupt": 2, "other": 1})
