@@ -248,6 +248,45 @@ class TestDecisionAsrLoggedOnShutdown(_Case):
         self.assertLess(max(i for i, n in enumerate(names) if n == "decision_asr"), names.index("session_end"))
 
 
+class TestContextSameTurnOnly(_Case):
+    """prev_sentence yalnızca asistanın AYNI turunda tamamlanan önceki cümle."""
+
+    def test_first_sentence_of_new_turn_has_no_prev_from_previous_turn(self):
+        h = self.make(
+            strategy=DurationStrategy(),
+            asr=FakeASR(texts=("birinci", "ikinci")),
+            llm_kwargs={"sentences": ("Hangi gün uygun?",)},
+            tts_kwargs={"audio_s": 0.2},
+        )
+        h.c._utt_id += 1  # run()'daki gibi her konuşma yeni numara
+        h.c._handle_speech_start()
+        h.c._handle_speech_end()  # tur 1: soru ile biter
+        self.assertTrue(h.wait_for(lambda: h.c._turns and h.c._turns[0]["end_s"] is not None, timeout=3.0))
+        h.llm.sentences = ("Lütfen adınızı ve soyadınızı belirtin.",)
+        h.tts.audio_s = 3.0
+        h.c._utt_id += 1
+        h.c._handle_speech_start()
+        h.c._handle_speech_end()  # kullanıcı -> tur 2
+        self.assertTrue(h.wait_for(lambda: len(h.c._segments) == 2, timeout=3.0))
+        t = h.c._segments[1]["start_s"] + 1.5  # tur 2'nin ilk cümlesinde araya girme
+        ctx = h.c._context_at(t)
+        self.assertEqual(ctx.current_spoken, "Lütfen adınızı")
+        self.assertIsNone(ctx.prev_sentence, "önceki turun sorusu bağlama taşındı")
+        self.assertFalse(ctx.prev_is_question)
+
+    def test_second_sentence_of_same_turn_keeps_prev(self):
+        h = self.make(
+            strategy=DurationStrategy(),
+            llm_kwargs={"sentences": ("Hangi gün uygun?", "Saat kaçta gelirsiniz.")},
+            tts_kwargs={"audio_s": 0.3},
+        )
+        h.c._handle_speech_start()
+        h.c._handle_speech_end()
+        self.assertTrue(h.wait_for(lambda: len(h.c._segments) == 2, timeout=3.0))
+        ctx = h.c._context_at(h.c._segments[1]["start_s"] + 0.1)
+        self.assertEqual((ctx.prev_sentence, ctx.prev_is_question), ("Hangi gün uygun?", True))
+
+
 class TestAssistantFinishedBeforeDecision(_Case):
     def test_assistant_stops_before_window_becomes_normal_turn(self):
         probs = _probs(3, 29, 70)
