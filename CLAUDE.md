@@ -117,6 +117,21 @@ cancel + stop() aynı kilit altında yapılır.
   oturum WAV'ının başındaki (ısınma süresi kadar) sessizlik dolgusu
   bu sayılara dahil değildir.
 
+## Çevrimdışı tekrar ve değerlendirme
+- `tools/replay_session.py`: WAV sol kanalı + JSONL -> gerçek VAD, AYNI
+  DecisionEngine ve strateji sınıfları; faz/bağlam `context.assistant_phase_at`
+  / `context_at` ile. Karar mantığı araca KOPYALANMAZ (yalnızca
+  Controller.run()'ın chunk sıralaması). Sanal saat (ana döngü gecikmesi 0),
+  açık döngü; özgün oturumda asistan kesimden önce susturulduysa `truncated`.
+- `tools/label_session.py`: kör etiketleme (karar gösterilmez; sağ kanal
+  onset'te kısılır). `tools/evaluate.py`: x/n + Wilson, truncated ayrı,
+  Cohen kappa.
+- Yeni log alanı eklerken eski logların araçları çökertmemesi gerekir
+  (alan yoksa varsayılan/tahmin).
+- Eski loglarda (`turn_timeline` yok) zaman çizelgesi tahmindir; tekrar
+  ile canlı arasında `assistant_finished` gibi on ms'lik yarışlar farklı
+  çıkabilir (eşik oynatılarak "düzeltilmez").
+
 ## Testler
 - Donanımsız unit testler: `python -m unittest discover -s tests/unit -v`
   (standart unittest; mikrofon/hoparlör/whisper/Ollama/piper sahte,

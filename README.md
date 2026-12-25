@@ -211,6 +211,24 @@ oluşur:
     hoparlör stream'inin bildirdiği gecikme (sn). Onset fazı callback
     zamanlarıyla belirlendiği için bu gecikmeleri içermez; sınırdaki
     konuşmaları sonradan düzeltmek için kaydedilir.
+  - `session_start` ilk mikrofon chunk'ından sonra yazılır ve tekrar
+    oynatma için oturumun ayarlarını taşır: `decision_windows_ms`,
+    `barge_in_decision_window_ms`, `barge_in_decision_lead_ms`,
+    `decision_asr_at_ms`, `decision_asr_preroll_ms`,
+    `barge_in_min_duration_ms`, `vad` (threshold/min_speech_ms/
+    min_silence_ms), `asr` (modeller, cihaz, compute_type ...),
+    `git_commit`, `sample_rate`, `chunk_samples` ve ses/log hizası:
+    `mic_wav_offset_samples`/`mic_wav_offset_s` (mikrofonun ilk örneğinin
+    WAV sol kanalındaki yeri) ve `wav_epoch_offset_s` (WAV'ın 0. örneğinin
+    log saati). Eski loglarda bu alanlar yoktur; araçlar varsayılana düşer.
+  - Canlı asistan zaman çizelgesi (faz/bağlam için): `tts_start.utt`/
+    `sound_start_s` (sesin fiilen başladığı an)/`duration_ms`,
+    `tts_end.played_ms`/`completed`, `turn_timeline` (turun başlangıç ve
+    bitişi), `interrupt.interrupt_at_s`. `interrupt.counted_as`: `"SPEAK"`
+    gerçek barge-in, `"THINKING"` asistan sesi başlamadan iptal (pre_audio
+    dahil; `interrupt.state` kilit altındaki durumdur, tek başına yetmez).
+  - `sound_start_timeout`: play()'den sonra 0.5 sn'de ses başlamadı;
+    cümle başlangıcı olarak o an kullanıldı (önceki cümlenin ses anı değil).
   - `interrupt.phase`, `session_end.decisions`/`decision_latency_median_ms`/
     `decision_latency_p95_ms`/`asr_in_time`. Gecikme medyanı/%95
     yalnızca SPEAK'te verilen strateji kararlarından hesaplanır;
@@ -256,11 +274,66 @@ tekil olaylardaki dağılma (≤250 ms, enerji eşiği tespitinin doğal payı)
 sadece uyarı olarak işaretlenir. Sadece `numpy` ve standart kütüphane
 kullanır.
 
+### Çevrimdışı tekrar, etiketleme, değerlendirme
+
+Kayıtlı bir oturum (`.wav` + `.jsonl`) üzerinde stratejileri karşılaştırma
+hattı: **tekrar oynat → kör etiketle → değerlendir**.
+
+```bash
+# 1) Tekrar: sol kanal canlıdaki chunk boyutuyla gerçek VAD'dan, aynı
+#    DecisionEngine ve strateji sınıflarından geçer. Varsayılan ayarlar
+#    session_start'tan (yoksa config.py'den); hepsi değiştirilebilir.
+python tools/replay_session.py 20261225_171548
+python tools/replay_session.py 20261225_120347 --lead 0 --asr-at 300 550
+python tools/replay_session.py 20261225_171548 20261225_120347 \
+    --strategy vad_only duration --window 500 750 --min-duration 600
+python tools/replay_session.py 20261225_171548 --asr model --asr-latency-ms 150
+
+# 2) Kör etiketleme (asistan konuşurken başlayan her kullanıcı sesi)
+python tools/label_session.py 20261225_171548 --labeler ege
+
+# 3) Değerlendirme
+python tools/evaluate.py
+python tools/evaluate.py --labeler ege
+```
+
+- **Tekrar** (`results/replay/<oturum>__<strateji>__w<W>_lead.._asr.._min.._<kaynak>.csv`):
+  her kullanıcı sesi için faz, uygulanan karar, karar gecikmesi (onset'ten,
+  sanal saat), `voiced_ms`, ASR metni/nedeni, her pencerenin kararı ve
+  canlı kararla karşılaştırma. Ekranda onset karşılaştırması (fark 32
+  ms'yi aşarsa uyarı), saat kontrolü ve canlıyla aynı/farklı kararlar.
+  - Hiza: `session_start.mic_wav_offset_samples`, yoksa sol kanalın
+    başındaki tam sıfır örnekler.
+  - Sanal saat: ana döngü gecikmesi 0 kabul edilir; sonuç makinenin
+    hızına bağlı değildir ve aynı komut birebir aynı çıktıyı verir.
+  - `--asr log` (varsayılan): kayıttaki `decision_asr` metni ve zamanları
+    (kayıtta olmayan ASR anı planlanmamış sayılır); `--asr model`: tiny,
+    beam 1, temperature=0, hazır olma anı başlangıç + `--asr-latency-ms`;
+    `--asr none`.
+  - Açık döngü: tekrar edilen stratejinin kararı asistanı değiştirmez.
+    Özgün oturumda asistan, denenen pencerenin kesim anından önce
+    susturulduysa örnek **truncated** işaretlenir (bağlam artık gerçek
+    değil); değerlendirmede ayrı gösterilir.
+- **Etiketleme** (`results/labels/<oturum>_<ad>.csv`): onset'in 3 sn
+  öncesinden 2 sn sonrasına iki kanal birlikte çalar; `b` geri bildirim,
+  `s` söz kesme, `d` diğer, `x` belirsiz, `r` tekrar çal, `g` geri al,
+  `q` çık. Sistemin kararı gösterilmez; asistanın onset'ten sonra susması
+  kararı duyuracağı için **sağ kanal onset'te kısılır** (`--full-right`
+  ile tamamı çalar). Her etiket hemen yazılır; aynı komut kaldığı yerden
+  devam eder.
+- **Değerlendirme** (`results/eval/evaluation.csv`): strateji/ayar başına
+  yanlış susma oranı (geri bildirimde INTERRUPT), söz kesme yakalama
+  oranı, diğer seslerde susma (x/n ve %95 Wilson aralığı), karar
+  gecikmesi medyan/%95. Belirsizler ve karar verilmeyenler oranlara
+  girmez; tümü ve truncated hariç ayrı satırlar. İki etiketleyici varsa
+  uyuşan etiketler kullanılır ve Cohen kappa (`evaluation_kappa.csv`)
+  hesaplanır.
+
 ## 6. Testler ve ölçüm araçları
 
 | Script | Ne ölçer | Çalıştırma | Çıktı |
 |---|---|---|---|
-| `tests/unit/` | Donanımsız unit testler (standart `unittest`; mikrofon/hoparlör/whisper/Ollama/piper sahte): kesinti yarışı, IGNORE/WAIT, bloklamayan final ASR, geçmiş sırası, `onset_ms`, `vad_only` | `python -m unittest discover -s tests/unit -v` | sadece konsol (loglar geçici klasöre) |
+| `tests/unit/` | Donanımsız ve modelsiz unit testler (standart `unittest`; mikrofon/hoparlör/whisper/Ollama/piper sahte): kesinti yarışı, IGNORE/WAIT, bloklamayan final ASR, geçmiş sırası, `onset_ms`, `vad_only`, karar pencereleri, çevrimdışı tekrar/etiketleme/değerlendirme (sentetik WAV+JSONL) | `python -m unittest discover -s tests/unit -v` | sadece konsol (loglar geçici klasöre) |
 | `tests/test_mic.py` | Mikrofon izni/çalışırlığı (3 sn kayıt, maks. genlik) | `python tests/test_mic.py` | `test_mic.wav` (repo kökü) |
 | `tests/test_vad_guided.py` | VAD'ı yönlendirmeli senaryolarla (sessizlik, normal cümle, arada duraklama, "hı hı", vuruş sesi) test eder | `python tests/test_vad_guided.py` | `results/vad_test.txt` |
 | `tests/test_asr_offline.py` | Eski (streaming olmayan) TTS→ASR tek seferlik transcribe, RTF | `python tests/test_asr_offline.py` | sadece konsol |
@@ -312,6 +385,14 @@ içindir). Öne çıkan değişkenler:
   Y2 kısa bir "dur"u kaçırır (beklenen zayıflık); kısa başlayıp uzayan
   konuşma ("hı hı ... dur bir şey soracağım") karar penceresinde kısa
   göründüğü için TAMAMEN yok sayılır.
+- **Çevrimdışı tekrar** açık döngüdür (asistanın tepkisi değişmez) ve ana
+  döngü gecikmesini 0 sayar: canlıda karar anı ile asistanın kendiliğinden
+  susması arasında birkaç on ms'lik yarışlar (ör. `assistant_finished`)
+  tekrarda farklı çıkabilir. Eski loglarda (bu alanlar eklenmeden önce)
+  asistan zaman çizelgesi olay zamanlarından tahmin edilir ve WAV epoğu 0
+  kabul edilir; kesilen cümlenin tam süresi oturumun karakter başına
+  süresinden tahmindir. WAV 16-bit olduğu için VAD girdisi canlıdakinden
+  nicemleme kadar farklıdır (denenen üç oturumda, 20261225_120347, _120635 ve _171548, tüm onset farkları 0 ms).
 - 300 ms penceresinin kesimi (onset+270) SPEECH_START'tan (~onset+288-320)
   önceye düştüğü için pencere SPEECH_START anında, o ana kadarki sesle
   değerlendirilir (`end_ms` = SPEECH_START). onset+300'deki tiny bu
@@ -372,6 +453,7 @@ içindir). Öne çıkan değişkenler:
 - `results/debug/utt_<n>.wav` — `modules/asr.py`'deki `StreamingASR._save_debug_audio` ve `debug_dir` varsayılanı doğrulandı.
 - `python tools/plot_session.py` ve tüm argümanları (`--row-seconds`, `--start`, `--end`, `--out`, `--title`, pozisyonel `session`) — `argparse` tanımları dosyadan birebir okundu.
 - `python tools/check_session_sync.py` ve pozisyonel `session` argümanı — `argparse` tanımı dosyadan okundu.
+- `tools/replay_session.py`, `tools/label_session.py`, `tools/evaluate.py` komutları ve argümanları — `argparse` tanımlarından; replay örnek komutları bu makinedeki 20261225_171548 ve 20261225_120347 kayıtlarında çalıştırıldı.
 - Her `tests/*.py` dosyasının çalıştırma komutu ve çıktı yolu (`results/vad_test.txt`, `results/asr_latency.txt`, `results/llm_comparison.txt`, `results/benchmark_<makine>.txt`, `test_mic.wav`, ya da çıktı yok) — her dosyanın docstring'i ve `RESULTS_PATH`/`OUTPUT_PATH` tanımı tek tek grep'lenip okundu.
 - Ayarlar tablosundaki tüm değişken adı ve varsayılan değer — `config.py`'deki `_load()` fonksiyonundan birebir kopyalandı (uydurulan değer yok).
 - `requirements.txt` içeriği (`python-dotenv` dahil olmadığı) ve `.gitignore`'daki `*.wav`/`models/`/`.env` kuralları — ilgili dosyalar doğrudan okundu.
