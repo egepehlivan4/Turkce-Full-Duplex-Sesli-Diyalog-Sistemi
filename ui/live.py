@@ -1,0 +1,250 @@
+"""Canlı mod: modeller açılışta BİR KEZ yüklenir; her "Başlat" aynı
+bileşenlerle yeni bir Controller oturumu açar (yöntem oturumlar arasında
+değişir, model yeniden yüklenmez). Karar mantığı Controller'dadır; bu dosya
+yalnızca kurar, başlatır, durdurur ve durumu anlatır.
+
+Anlaşılır hata durumları: Ollama kapalı, mikrofon açılamıyor / izin yok
+(yalnızca sıfır geliyor), Y3/Y5 modeli yok, kulaklık takılı görünmüyor.
+"""
+
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+
+from config import SETTINGS
+from ui.runtime import UiApp
+from ui.server import ApiError
+
+METHODS = ("vad_only", "duration", "acoustic", "context")
+HEADPHONE_WORDS = ("headphone", "kulaklık", "kulaklik", "airpods", "buds", "headset", "earphone", "kopfhörer")
+PREFLIGHT_S = 0.4
+
+
+def default_components() -> dict:
+    from modules.asr import StreamingASR
+    from modules.audio_io import MicStream, SpeakerOut
+    from modules.llm import LLM
+    from modules.tts import TTS
+    from modules.vad import VAD
+
+    return {"mic": MicStream(), "vad": VAD(), "asr": StreamingASR(), "llm": LLM(), "tts": TTS(), "speaker": SpeakerOut()}
+
+
+def default_output_name() -> str | None:
+    try:
+        import sounddevice as sd
+
+        return sd.query_devices(kind="output")["name"]
+    except Exception:
+        return None
+
+
+def message(kind: str, title: str, text: str) -> dict:
+    return {"tur": kind, "baslik": title, "metin": text}
+
+
+def ollama_message(exc: Exception) -> dict:
+    return message("hata", "Dil modeline (Ollama) ulaşılamadı.",
+                   f"Ollama uygulamasını açın ya da terminalde 'ollama serve' çalıştırın; model "
+                   f"'{SETTINGS.llm_model}' yüklü olmalı ('ollama pull {SETTINGS.llm_model}'). Sonra "
+                   f"'Yeniden dene'ye basın. Ayrıntı: {exc}")
+
+
+def headphone_message(device: str | None) -> dict:
+    name = device or "bilinmiyor"
+    if device and any(w in device.lower() for w in HEADPHONE_WORDS):
+        return message("bilgi", "Kulaklık kullanın.", f"Ses çıkışı: {name}.")
+    return message("uyari", "Kulaklık takın.",
+                   f"Ses çıkışı: {name}. Hoparlörden çıkan asistan sesi mikrofona girerse sistem onu "
+                   "kullanıcı konuşması sanıp asistanı kesebilir.")
+
+
+class LiveApp(UiApp):
+    mode = "canli"
+
+    def __init__(self, bus, components_factory=default_components, strategy_factory=None,
+                 output_name=default_output_name, controller_cls=None, sessions_dir=None, load_async=True):
+        kwargs = {"sessions_dir": sessions_dir} if sessions_dir is not None else {}
+        super().__init__(bus, **kwargs)
+        self._components_factory = components_factory
+        self._strategy_factory = strategy_factory
+        self._controller_cls = controller_cls
+        self._output_name = output_name
+        self._lock = threading.Lock()
+        self.components = None
+        self.strategies = {}  # yöntem -> strateji nesnesi (bir kez kurulur)
+        self.method_errors = {}  # yöntem -> anlaşılır mesaj
+        self.loading = "Başlatılıyor…"
+        self.ready = False
+        self.load_error = None
+        self.session_error = None
+        self.controller = None
+        self._thread = None
+        self.get_routes["/api/durum"] = self.status
+        self.post_routes.update({"/api/baslat": self.start, "/api/bitir": self.stop, "/api/yeniden-dene": self.retry})
+        if load_async:
+            threading.Thread(target=self.load, daemon=True).start()
+        else:
+            self.load()
+
+    # --- yükleme -------------------------------------------------------------
+
+    def load(self) -> None:
+        try:
+            if self.components is None:
+                self.loading = "Konuşma tanıma, ses ve VAD modelleri yükleniyor…"
+                self.components = self._components_factory()
+                self.components["asr"].load()
+                self.loading = "Konuşma tanıma ısınıyor…"
+                self.components["asr"].warmup()
+            self._load_strategies()
+            self.loading = "Dil modeli (Ollama) ısınıyor…"
+            self.load_error = None
+            try:
+                self.components["llm"].warmup()
+            except Exception as exc:
+                self.load_error = ollama_message(exc)
+                return
+            self.ready = True
+        except Exception as exc:
+            self.load_error = message("hata", "Modeller yüklenemedi.", str(exc))
+        finally:
+            self.loading = None
+
+    def _load_strategies(self) -> None:
+        from modules.strategies import create_strategy
+
+        factory = self._strategy_factory or create_strategy
+        for name in METHODS:
+            if name in self.strategies:
+                continue
+            try:
+                self.strategies[name] = factory(name)
+                self.method_errors.pop(name, None)
+            except Exception as exc:  # ör. Y3/Y5 modeli yok ya da uyuşmuyor
+                self.method_errors[name] = message("hata", "Model yok.", str(exc))
+
+    def retry(self, body: dict) -> dict:
+        if self.loading:
+            raise ApiError(409, "yükleme sürüyor")
+        if self.running:
+            raise ApiError(409, "oturum sürüyor")
+        threading.Thread(target=self.load, daemon=True).start()
+        return {"tamam": True}
+
+    # --- oturum --------------------------------------------------------------
+
+    @property
+    def running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def preflight_mic(self) -> dict | None:
+        """Mikrofon açılıyor mu, veri geliyor mu, yalnızca sıfır mı (macOS'ta
+        izin verilmemişse akış açılır ama sessizlik gelir)."""
+        mic = self.components["mic"]
+        try:
+            mic.start()
+        except Exception as exc:
+            return message("hata", "Mikrofon açılamadı.",
+                           f"Mikrofon bağlı mı, başka bir uygulama kullanıyor mu? Ayrıntı: {exc}")
+        try:
+            chunks, deadline = [], time.perf_counter() + PREFLIGHT_S + 1.0
+            while sum(len(c) for c in chunks) < PREFLIGHT_S * mic.sample_rate and time.perf_counter() < deadline:
+                chunk = mic.read_chunk(timeout=0.2)
+                if chunk is not None:
+                    chunks.append(np.asarray(chunk))
+        finally:
+            mic.stop()
+        if not chunks:
+            return message("hata", "Mikrofondan ses gelmiyor.", "Mikrofon akışı açıldı ama hiç veri gelmedi.")
+        if not np.any(np.concatenate(chunks)):
+            return message("hata", "Mikrofon izni yok gibi görünüyor.",
+                           "Mikrofondan yalnızca tam sessizlik geliyor. macOS: Sistem Ayarları > Gizlilik ve Güvenlik "
+                           "> Mikrofon'da Terminal/PyCharm'a izin verin; Windows: Ayarlar > Gizlilik > Mikrofon. "
+                           "Sonra programı yeniden başlatın.")
+        return None
+
+    def start(self, body: dict) -> dict:
+        method = body.get("yontem")
+        with self._lock:
+            if not self.ready:
+                raise ApiError(409, "sistem hazır değil")
+            if self.running:
+                raise ApiError(409, "oturum zaten sürüyor")
+            if method not in METHODS:
+                raise ApiError(400, f"bilinmeyen yöntem: {method}")
+            if method in self.method_errors:
+                raise ApiError(409, self.method_errors[method]["metin"])
+            problem = self.preflight_mic()
+            if problem:
+                self.session_error = problem
+                raise ApiError(409, f"{problem['baslik']} {problem['metin']}")
+            self.session_error = None
+            self.bus.reset()
+            controller_cls = self._controller_cls
+            if controller_cls is None:
+                from modules.controller import Controller as controller_cls
+            self.controller = controller_cls(ui=lambda line: None, components=self.components,
+                                             strategy=self.strategies[method], listener=self.bus.publish)
+            self._thread = threading.Thread(target=self._run, args=(self.controller,), daemon=True)
+            self._thread.start()
+            return {"oturum": self.controller.session_id, "yontem": method}
+
+    def _run(self, controller) -> None:
+        try:
+            controller.run()
+        except Exception as exc:  # oturum hatası sayfada görünsün
+            self.session_error = message("hata", "Oturum hata ile bitti.", str(exc))
+            self.bus.publish({"event": "ui_error", "metin": str(exc)})
+
+    def stop(self, body: dict | None = None) -> dict:
+        controller, thread = self.controller, self._thread
+        if controller is None or thread is None or not thread.is_alive():
+            return {"tamam": True, "calismiyordu": True}
+        controller.request_stop()
+        thread.join(timeout=8.0)
+        return {"tamam": not thread.is_alive(), "oturum": controller.session_id}
+
+    def clock(self):
+        c = self.controller
+        if c is None:
+            return None
+        return round(time.perf_counter() - c.logger.start, 3)
+
+    def audio_path(self, session: str):
+        path = self.sessions_dir / f"{Path(session).name}.wav"
+        return path if path.is_file() else None
+
+    def status(self, query: dict) -> dict:
+        model_note = None
+        for name in ("context", "acoustic"):
+            strat = self.strategies.get(name)
+            if strat is not None and hasattr(strat, "describe"):
+                d = strat.describe()
+                model_note = {"klasor": Path(d["model_dir"]).name, "not": d.get("model_note")}
+                break
+        messages = [m for m in (self.load_error, self.session_error) if m]
+        messages.append(headphone_message(self._output_name()))
+        return {
+            "mod": self.mode,
+            "hazir": self.ready,
+            "yukleniyor": self.loading,
+            "mesajlar": messages,
+            "yontemler": [{"id": m, "hata": self.method_errors.get(m)} for m in METHODS],
+            "model": model_note,
+            "varsayilan_yontem": SETTINGS.barge_in_strategy if SETTINGS.barge_in_strategy in METHODS else "context",
+            "y2_esik_ms": SETTINGS.barge_in_min_duration_ms,
+            "oturum": ({"id": self.controller.session_id, "calisiyor": self.running,
+                        "yontem": self.controller.strategy.name} if self.controller else None),
+        }
+
+    def close(self) -> None:
+        self.stop()
+        if self.components:
+            for name, closer in (("asr", "close"), ("speaker", "close")):
+                try:
+                    getattr(self.components[name], closer)()
+                except Exception:
+                    pass
