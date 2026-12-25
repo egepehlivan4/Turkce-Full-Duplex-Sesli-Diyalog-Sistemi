@@ -315,9 +315,15 @@ def _timeline_estimated(events: list, alignment: Alignment) -> Timeline:
             # Worker'ın turn_end'i ana thread'in interrupt kaydından ÖNCE
             # yazılabildiği için eşleşme reason="user" ile yapılır.
             end = e["elapsed_s"]
-            if e.get("reason") == "user":
+            cuts = [x for x in interrupt_times if worker_turn["start_s"] <= x <= e["elapsed_s"] + 0.6]
+            # reason alanından önceki loglarda yalnızca interrupted=true var;
+            # kapanış (Ctrl+C) da interrupted=true yazdığı için orada bir
+            # interrupt kaydı da aranır.
+            by_user = e.get("reason") == "user" or (e.get("reason") is None and e.get("interrupted") and cuts)
+            if e.get("reason") is None and e.get("interrupted") and not cuts:
+                notes.append(f"tur {worker_turn['id']}: interrupted=true ama kesinti kaydı yok (kapanış sayıldı)")
+            if by_user:
                 interrupted.add(worker_turn["id"])
-                cuts = [x for x in interrupt_times if worker_turn["start_s"] <= x <= e["elapsed_s"] + 0.6]
                 if cuts:
                     end = min(cuts)
                 else:
@@ -350,9 +356,25 @@ def _timeline_estimated(events: list, alignment: Alignment) -> Timeline:
 def live_utterances(events: list) -> dict:
     """utt -> {onset_ms, start_ms, decision, source, ...} (canlı log)."""
     utts = {}
+    # decision olayından önceki loglar: karar yalnızca barge_in_decision'da
+    # (utt'siz); son SPEECH_START'ın konuşmasına bağlanır.
+    legacy = not any(e.get("event") == "decision" for e in events)
+    legacy_sources = {"on_user_speech_start": "speech_start", "on_user_speech_end": "speech_end", "on_partial": "partial"}
+    last_utt = None
     for e in events:
         kind = e.get("event")
+        if (
+            legacy
+            and kind == "barge_in_decision"
+            and e.get("decision") in ("INTERRUPT", "IGNORE")
+            and (e.get("utt") if e.get("utt") is not None else last_utt) in utts
+        ):
+            u = utts[e.get("utt") if e.get("utt") is not None else last_utt]
+            if u["decision"] is None:
+                u.update(decision=e["decision"], source=legacy_sources.get(e.get("hook"), e.get("hook")))
+            continue
         if kind == "vad_event" and e.get("kind") == "SPEECH_START" and e.get("utt") is not None:
+            last_utt = e["utt"]
             utts[e["utt"]] = {
                 "utt": e["utt"],
                 "onset_ms": e.get("onset_ms"),

@@ -298,5 +298,44 @@ class TestEstimatedTimeline(_Case):
         self.assertTrue(done["completed"])
 
 
+class TestLegacyLogs(unittest.TestCase):
+    """reason/decision alanlarından önceki loglar (ör. 20261222_120400)."""
+
+    def test_turn_end_without_reason_uses_interrupted_flag_and_interrupt_event(self):
+        align = rs.Alignment(0, "log", 0.0, "log")
+        events = [
+            {"event": "vad_event", "kind": "SPEECH_END", "audio_ms": 1000.0, "utt": 1, "elapsed_s": 1.01},
+            {"event": "asr_final", "utt": 1, "text": "merhaba", "elapsed_s": 1.5},
+            {"event": "tts_start", "text": "Bir iki üç dört.", "elapsed_s": 2.0},
+            {"event": "turn_end", "interrupted": True, "played": 1, "elapsed_s": 2.51},
+            {"event": "tts_end", "text": "Bir iki üç dört.", "elapsed_s": 2.52},
+            {"event": "interrupt", "cutoff_ms": 20.0, "elapsed_s": 2.52},
+            {"event": "vad_event", "kind": "SPEECH_END", "audio_ms": 4000.0, "utt": 2, "elapsed_s": 4.01},
+            {"event": "asr_final", "utt": 2, "text": "tamam", "elapsed_s": 4.5},
+            {"event": "tts_start", "text": "Kısa.", "elapsed_s": 5.0},
+            {"event": "tts_end", "text": "Kısa.", "elapsed_s": 5.4},
+            {"event": "turn_end", "interrupted": True, "played": 1, "elapsed_s": 5.4},  # kapanış: interrupt yok
+        ]
+        tl = rs.build_timeline(events, align)
+        self.assertEqual(tl.interrupted, {1})
+        self.assertAlmostEqual(tl.turns[0]["end_s"], 2.5)
+        self.assertTrue(any("kapanış" in n for n in tl.notes))
+
+    def test_live_decision_from_barge_in_decision_without_utt(self):
+        events = [
+            {"event": "vad_event", "kind": "SPEECH_START", "audio_ms": 500.0, "onset_ms": 212.0, "utt": 1, "elapsed_s": 1},
+            {"event": "vad_event", "kind": "SPEECH_START", "audio_ms": 3000.0, "onset_ms": 2712.0, "utt": 2, "elapsed_s": 3},
+            {"event": "barge_in_decision", "hook": "on_user_speech_start", "decision": "INTERRUPT", "elapsed_s": 3},
+            {"event": "vad_event", "kind": "SPEECH_START", "audio_ms": 6000.0, "onset_ms": 5712.0, "utt": 3, "elapsed_s": 6},
+            {"event": "barge_in_decision", "hook": "on_partial", "decision": "WAIT", "elapsed_s": 6},
+        ]
+        live = rs.live_utterances(events)
+        self.assertEqual([(u["decision"], u["source"]) for u in live.values()],
+                         [(None, None), ("INTERRUPT", "speech_start"), (None, None)])
+        # decision olayı olan yeni loglarda barge_in_decision kullanılmaz
+        events.append(_decision(1, "IGNORE", "window"))
+        self.assertEqual(rs.live_utterances(events)[2]["decision"], None)
+
+
 if __name__ == "__main__":
     unittest.main()
