@@ -705,8 +705,9 @@ class Controller:
         snapshot = self.engine.snapshot(window_ms, self._context_at(t_wall), trigger=trigger)
         if trigger == TRIGGER_WINDOW:
             for (rec_utt, at_ms), record in self._decision_asr_records.items():
-                if rec_utt == self.engine.utt and at_ms <= window_ms:
-                    # Pencere ANINDA hazır mıydı (snapshot ile aynı kural).
+                if rec_utt == self.engine.utt and self.engine.asr_eligible(at_ms, window_ms):
+                    # Pencere ANINDA hazır mıydı (snapshot ile aynı kural:
+                    # deneme pencerenin gerçek kesimine ait ve kesimde bitmiş).
                     record["windows"][window_ms] = (
                         record["result"] is not None
                         and record["finished_s"] is not None

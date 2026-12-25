@@ -212,6 +212,13 @@ class DecisionEngine:
         limit = self.audio_ms if upto_ms is None else min(self.audio_ms, upto_ms)
         return [w for w in self.windows_ms if w not in self._evaluated and self.cut_ms(w) <= limit + 1e-6]
 
+    def asr_eligible(self, at_ms: float, window_ms: float) -> bool:
+        """at_ms'teki ASR denemesi W penceresine ait mi: kullandığı ses
+        pencerenin GERÇEK kesimine (cut_ms, en fazla gelen ses) kadar mı.
+        snapshot() ve controller'ın windows_in_time'ı aynı kuralı kullanır."""
+        effective_ms = min(self.cut_ms(window_ms), self.audio_ms) - self.onset_ms
+        return float(at_ms) <= effective_ms + 1e-6
+
     def cut_ms(self, window_ms: float) -> float:
         """W penceresinin gerçek kesim anı (ses akışı): onset+W-lead; bu
         SPEECH_START'tan önceye düşerse SPEECH_START anı."""
@@ -252,14 +259,14 @@ class DecisionEngine:
         usable = [
             a
             for a in self._asr
-            if a.at_ms <= effective_ms + 1e-6 and (window_wall is None or a.finished_s <= window_wall)
+            if self.asr_eligible(a.at_ms, window_ms) and (window_wall is None or a.finished_s <= window_wall)
         ]
         asr = max(usable, key=lambda a: a.at_ms) if usable else None
         if asr is not None:
             asr_reason = None
-        elif any(a <= effective_ms + 1e-6 for a in self._scheduled):
+        elif any(self.asr_eligible(a, window_ms) for a in self._scheduled):
             asr_reason = "late"
-        elif any(a <= effective_ms + 1e-6 for a in self.asr_at_ms):
+        elif any(self.asr_eligible(a, window_ms) for a in self.asr_at_ms):
             asr_reason = "not_scheduled"
         else:
             asr_reason = "not_due"
