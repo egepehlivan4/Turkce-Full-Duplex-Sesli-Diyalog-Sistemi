@@ -125,6 +125,8 @@ class TestFromSession(unittest.TestCase):
             short = next(r for r in rows if r["label"] == "backchannel" and r["window_ms"] == 750.0)
             self.assertGreater(long["voiced_ms"], short["voiced_ms"])
             self.assertEqual(long["asr_has_text"], 1.0)
+            self.assertIn(long["asr_text"], ("evet", "dur"))  # Y4 için karar anındaki metin
+            self.assertTrue(long["ctx_current_spoken"])  # asistanın o ana kadar söylediği
             self.assertFalse(math.isnan(long["ctx_ms_since_sentence_start"]))  # asistan konuşuyordu
             self.assertEqual({m["threshold_source"] for m in meta["models"].values()}, {"in_sample"})
 

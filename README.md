@@ -419,6 +419,19 @@ sınıf, her pencere (300/500/750) için ayrı model, sabit seed, küçük ağa�
 python tools/train_classifier.py --labeler yonerge --name yonerge1
 ```
 
+### Y4 dil modeli hakemi: `modules/llm_judge.py` (yalnızca çevrimdışı)
+
+Girdi: asistanın önceki cümlesi, o ana kadar söylediği ve kullanıcının 750 ms
+penceresindeki tiny metni (metin yoksa istemde açıkça "METİN ÇIKARILAMADI"
+yazar). Çıktı yalnızca `backchannel` / `interruption` / `other`. Mevcut
+Ollama ayarları (gemma3:4b), temperature 0, `num_predict` 8. Geçersiz çıktı
+(`invalid`, ham metin saklanır) ve hata (`error`, önbelleğe alınmaz) ayrı
+sayılır, bir sınıfa atanmaz. Yanıt süresi gerçek HTTP süresidir (önce bir
+ısınma isteği); karar gecikmesi = pencere kesimi + yanıt süresi. Önbellek:
+`results/llm_cache/llm_judge.jsonl` (önbellekten gelen sonuç ilk ölçülen
+süreyi taşır). `compare_methods.py --y4` W750 tablosuna Y4 satırını ekler
+ve örnek başına sonuçları `<ad>_y4.csv`'ye yazar.
+
 ### Saf Python ağaç modeli: `modules/tree_model.py`
 
 Canlı sistem ve replay lightgbm'i import ETMEZ (torch ile aynı süreçte
