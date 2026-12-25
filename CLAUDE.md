@@ -125,6 +125,10 @@ cancel + stop() aynı kilit altında yapılır.
 - `tools/label_session.py`: kör etiketleme (karar gösterilmez; sağ kanal
   onset'te kısılır). `tools/evaluate.py`: x/n + Wilson, truncated ayrı,
   Cohen kappa.
+- `tools/collect_session.py`: yönergeli kayıt (LLM yok, strateji `never`,
+  asistan hiç susmaz). Yönergeden sonraki 3 sn içindeki ilk onset bağlanır;
+  etiketler `results/labels/<oturum>_yonerge.csv` (labeler `yonerge`).
+  Tek konuşmacı + yönerge = doğal veri DEĞİL; yalnızca hat denemesi.
 - Yeni log alanı eklerken eski logların araçları çökertmemesi gerekir
   (alan yoksa varsayılan/tahmin).
 - Eski loglarda (`turn_timeline` yok) zaman çizelgesi tahmindir; tekrar

@@ -26,6 +26,7 @@ Stratejiler (config'teki BARGE_IN_STRATEGY ile seçilir):
   vad_only  (Y1) - SPEAK'te konuşma başlar başlamaz keser.
   duration  (Y2) - karar penceresinde voiced_ms >= BARGE_IN_MIN_DURATION_MS
                    ise keser, değilse yok sayar.
+  never          - hiç kesmez (yalnızca yönergeli veri toplama için).
 
 Tek başına çalıştırma:
     python modules/strategies.py
@@ -87,9 +88,20 @@ class DurationStrategy(BargeInStrategy):
         return INTERRUPT if snapshot.voiced_ms >= self.min_duration_ms else IGNORE
 
 
+class NeverStrategy(BargeInStrategy):
+    """Veri toplama (tools/collect_session.py): asistan HİÇ susmaz; her
+    karar penceresinde IGNORE. Araştırma yöntemi DEĞİLDİR."""
+
+    name = "never"
+
+    def on_window(self, snapshot) -> str:
+        return IGNORE
+
+
 _STRATEGIES = {
     "vad_only": VadOnlyStrategy,
     "duration": DurationStrategy,
+    "never": NeverStrategy,
 }
 
 

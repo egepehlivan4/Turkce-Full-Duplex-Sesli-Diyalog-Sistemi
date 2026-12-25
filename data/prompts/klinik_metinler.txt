@@ -1,0 +1,253 @@
+# Yönergeli kayıt (tools/collect_session.py) için asistan metinleri.
+# Her paragraf bir metin (3-5 cümle), her satır bir cümle; paragraflar boş
+# satırla ayrılır, # ile başlayan satırlar yok sayılır. Bilgi ve soru
+# cümleleri karışık; soruların çoğu paragrafın ortasında (ardından asistan
+# konuşmaya devam eder).
+
+Kan tahlili için randevunuz yarın sabah sekizde.
+Tahlilden önce en az on iki saat aç kalmanız gerekiyor.
+Su içmenizde bir sakınca yok.
+Sabah ilaçlarınızı her zamanki gibi alıyor musunuz?
+Alıyorsanız tahlilden sonra almanız daha doğru olur.
+
+Muayene için kimliğinizi ve sigorta kartınızı getirmeniz gerekiyor.
+Daha önce bu hastanede kaydınız var mı?
+Kaydınız varsa doğrudan poliklinik bankosuna gidebilirsiniz.
+Yoksa önce hasta kabul biriminde kayıt yaptırmanız gerekecek.
+
+Doktorunuz size günde iki kez antibiyotik yazdı.
+İlacı sabah ve akşam tok karnına almalısınız.
+Kendinizi iyi hissetseniz bile tedaviyi yarıda bırakmayın.
+Daha önce bir ilaca alerjiniz oldu mu?
+Olduysa bunu mutlaka eczacıya da söyleyin.
+
+Röntgen çekimi ikinci kattaki görüntüleme biriminde yapılıyor.
+Çekim yaklaşık on dakika sürüyor.
+Üzerinizde metal bir eşya var mı?
+Varsa çekimden önce çıkarmanız istenecek.
+
+Tansiyonunuzu evde ölçerken sakin bir ortamda oturmanız gerekiyor.
+Ölçümden önce beş dakika dinlenmeniz önerilir.
+Ölçümleri bir deftere not ediyor musunuz?
+Kontrole gelirken bu notları yanınızda getirin.
+Doktorunuz değerleri birlikte değerlendirecek.
+
+Grip aşısı bu hafta aile hekimliklerinde yapılmaya başlandı.
+Altmış beş yaş üstü kişiler için aşı ücretsiz.
+En son ne zaman grip aşısı oldunuz?
+Aşıdan sonra hafif bir kol ağrısı olması normaldir.
+
+Ameliyat öncesi değerlendirme için anestezi polikliniğine gitmeniz gerekiyor.
+Orada size bazı sorular sorulacak ve kalp grafiğiniz çekilecek.
+Kan sulandırıcı bir ilaç kullanıyor musunuz?
+Kullanıyorsanız ameliyattan birkaç gün önce bırakmanız gerekebilir.
+Bunu mutlaka doktorunuzla konuşarak yapın.
+
+Diyabet eğitimi her salı öğleden sonra veriliyor.
+Eğitimde beslenme ve şeker ölçümü anlatılıyor.
+Yanınızda bir yakınınızı da getirmek ister misiniz?
+Yakınların katılması tedaviye uyumu kolaylaştırıyor.
+
+Fizik tedavi seanslarınız toplam on gün sürecek.
+Her seans yaklaşık kırk beş dakika.
+Seanslara rahat kıyafetle gelmeniz yeterli.
+Hangi saatler size daha uygun olur?
+Sabah ve öğleden sonra boş saatlerimiz var.
+
+Göz muayenesinde gözünüze damla damlatılacak.
+Damladan sonra birkaç saat görüşünüz bulanık olabilir.
+Muayeneye kendiniz araç kullanarak mı geleceksiniz?
+Öyleyse dönüşte bir yakınınızın size eşlik etmesi daha güvenli olur.
+
+Çocuğunuzun ateşi otuz sekiz buçuğun üzerine çıkarsa ateş düşürücü verebilirsiniz.
+Dozu çocuğun kilosuna göre ayarlamak gerekiyor.
+Çocuğunuz şu an kaç kilo?
+Kilosunu bilirseniz size doğru dozu söyleyebilirim.
+
+Diş çekiminden sonra iki saat bir şey yememeniz gerekiyor.
+İlk gün sıcak içeceklerden kaçının.
+Ağrınız olursa ağrı kesici kullanabilirsiniz.
+Çekimden sonra kanama devam ederse ne yapmanız gerektiğini biliyor musunuz?
+Temiz bir gazlı bezi yarım saat ısırmanız yeterli olur.
+
+Laboratuvar sonuçlarınız sisteme yüklendi.
+Sonuçlara e-Nabız uygulamasından da ulaşabilirsiniz.
+Uygulamaya giriş şifreniz var mı?
+Yoksa şifreyi eczanelerden ya da PTT şubelerinden alabilirsiniz.
+
+Hastanemizin otoparkı ilk yarım saat ücretsiz.
+Sonraki her saat için ücret alınıyor.
+Engelli araç kartınız var mı?
+Varsa girişte görevliye göstermeniz yeterli.
+
+Alerji testi sırasında kolunuza küçük miktarda alerjen uygulanacak.
+Test yaklaşık yirmi dakika sürüyor.
+Son bir haftada alerji ilacı kullandınız mı?
+Kullandıysanız test sonucu yanlış çıkabilir.
+Bu durumda testi bir hafta ertelemek gerekebilir.
+
+Kontrol randevunuzu üç ay sonraya verebiliriz.
+Randevu günü size kısa mesajla hatırlatılacak.
+Telefon numaranız hâlâ aynı mı?
+Değiştiyse yeni numaranızı kaydedelim.
+
+Ultrason için idrarınızın dolu olması gerekiyor.
+Randevudan bir saat önce bir litre su için.
+Bu süre içinde tuvalete gitmemeye çalışın.
+Su içmekte zorlanıyor musunuz?
+Zorlanıyorsanız miktarı biraz azaltabilirsiniz.
+
+Hastaneye yatışınız için gerekli belgeler hazır.
+Servise gelirken kişisel bakım malzemelerinizi getirin.
+Yanınızda refakatçi kalacak mı?
+Refakatçiler için servis girişinde kart veriliyor.
+
+Kalp ritim cihazını yirmi dört saat boyunca takacaksınız.
+Cihazla duş almamanız gerekiyor.
+Gün içinde çarpıntı hissettiğiniz anları not alır mısınız?
+Bu notlar sonuçları yorumlamayı kolaylaştırıyor.
+
+Beslenme danışmanınız size haftalık bir liste hazırladı.
+Listede günde üç ana öğün ve iki ara öğün var.
+Günde ne kadar su içiyorsunuz?
+En az iki litre su içmeniz öneriliyor.
+Şekerli içecekleri mümkün olduğunca azaltın.
+
+Kemik yoğunluğu ölçümü ağrısız bir işlem.
+Ölçüm sırasında yaklaşık on dakika sırt üstü yatacaksınız.
+Son günlerde kalsiyum takviyesi aldınız mı?
+Aldıysanız ölçümden bir gün önce ara vermeniz gerekiyor.
+
+Acil servise başvurduğunuzda önce triyaj yapılıyor.
+Hastalar durumlarının ciddiyetine göre sıraya alınıyor.
+Bu yüzden bazen bekleme süresi uzayabiliyor.
+Şikayetiniz ne kadar zamandır devam ediyor?
+Bunu triyaj hemşiresine de söylemeniz önemli.
+
+Kolonoskopiden bir gün önce sıvı diyete geçmeniz gerekiyor.
+Bağırsak temizliği için size bir ilaç verilecek.
+İlacı akşam saat altıda içmeye başlayın.
+İşlem sırasında sakinleştirici ilaç istiyor musunuz?
+İsterseniz işlem sonrası bir saat gözlemde kalmanız gerekecek.
+
+Sigarayı bırakma polikliniği her perşembe hizmet veriyor.
+Görüşmede size uygun bir bırakma planı hazırlanıyor.
+Daha önce sigarayı bırakmayı denediniz mi?
+Denediyseniz o deneyim plan için çok faydalı olur.
+
+Hamilelik takibinde ilk ultrason on ikinci haftada yapılıyor.
+Bu muayenede bebeğin gelişimi kontrol ediliyor.
+Folik asit kullanmaya başladınız mı?
+Başlamadıysanız doktorunuz size reçete yazabilir.
+İlacı her gün aynı saatte almanız önerilir.
+
+Evde bakım hizmeti için başvurunuz alındı.
+Ekibimiz önümüzdeki hafta evinizi ziyaret edecek.
+Ziyaret için hangi gün evde olursunuz?
+Ziyaret yaklaşık bir saat sürecek.
+
+Reçeteniz elektronik olarak sisteme işlendi.
+Herhangi bir eczaneden ilacınızı alabilirsiniz.
+Eczacı size kimlik numaranızı soracak.
+İlacın kullanımı hakkında başka bir sorunuz var mı?
+Merak ettiğiniz bir şey olursa eczacınıza da danışabilirsiniz.
+
+Uyku testi için bir gece hastanede kalmanız gerekiyor.
+Akşam saat dokuzda uyku laboratuvarında olmalısınız.
+Teste gelmeden önce kahve ve çay içmeyin.
+Uyurken horladığınızı söyleyen oldu mu?
+Bu bilgi testin değerlendirilmesinde önemli.
+
+İşitme testi sessiz bir odada yapılıyor.
+Kulaklıktan farklı sesler duyacaksınız.
+Her sesi duyduğunuzda düğmeye basmanız yeterli.
+Son zamanlarda kulak çınlaması yaşadınız mı?
+Yaşadıysanız bunu teste başlamadan önce söyleyin.
+
+Mamografi çekimi kırk yaş üstü kadınlara iki yılda bir öneriliyor.
+Çekim birkaç dakika sürüyor ve hafif bir baskı hissedebilirsiniz.
+Çekim günü koltuk altına deodorant sürmeyin.
+En son ne zaman mamografi çektirdiniz?
+Önceki görüntüleriniz varsa karşılaştırma için getirin.
+
+Hastanemizde psikolojik danışmanlık hizmeti de veriliyor.
+Görüşmeler randevu ile ve gizlilik içinde yapılıyor.
+İlk görüşme yaklaşık elli dakika sürüyor.
+Görüşmeyi yüz yüze mi yoksa çevrim içi mi yapmak istersiniz?
+İki seçenek de mümkün.
+
+Ayak bileğiniz için size atel takıldı.
+Ateli iki hafta boyunca çıkarmamanız gerekiyor.
+Ayağınızı mümkün olduğunca yüksekte tutun.
+Ağrınız gece uyumanızı engelliyor mu?
+Engelliyorsa doktorunuz ağrı kesiciyi değiştirebilir.
+
+Tiroit ilacınızı sabah aç karnına almalısınız.
+İlacı aldıktan sonra yarım saat bir şey yemeyin.
+İlacı kahvaltıdan ne kadar önce alıyorsunuz?
+Kan değerleriniz altı hafta sonra yeniden kontrol edilecek.
+
+Böbrek taşı için bol su içmeniz çok önemli.
+Günde en az üç litre su öneriliyor.
+Tuzlu yiyecekleri de azaltmanız faydalı olur.
+Ağrınız sırta ve kasığa doğru yayılıyor mu?
+Yayılıyorsa ya da ateşiniz çıkarsa hemen başvurun.
+
+Çocuk aşı takviminde bir sonraki aşı on sekizinci ayda.
+Aşı aile sağlığı merkezinde yapılıyor.
+Çocuğunuzun aşı kartı yanınızda mı?
+Kart yoksa kayıtlar sistemden de kontrol edilebilir.
+
+Migren ataklarınızı bir günlükte takip etmeniz faydalı olur.
+Atakların ne zaman başladığını ve ne kadar sürdüğünü yazın.
+Atakları tetikleyen bir şey fark ettiniz mi?
+Uykusuzluk ve öğün atlamak sık görülen tetikleyicilerdir.
+Bir sonraki muayenede günlüğü birlikte inceleyeceğiz.
+
+Ameliyattan sonraki ilk gün yürümeye başlamanız isteniyor.
+Hemşireniz ilk yürüyüşte size yardım edecek.
+Yara yerinizde kızarıklık ya da akıntı var mı?
+Varsa hemen servis hemşiresine haber verin.
+
+Sağlık raporunuz için heyet muayenesi gerekiyor.
+Heyet her çarşamba sabahı toplanıyor.
+Önceki tetkik sonuçlarınızın hepsi elinizde mi?
+Eksik olanları muayeneden önce tamamlamanız gerekiyor.
+Raporunuz muayeneden birkaç gün sonra hazır olur.
+
+Astım ilacınızı kullanırken spreyi iyice çalkalamanız gerekiyor.
+Nefesinizi tamamen verdikten sonra spreyi derin bir nefesle çekin.
+Sprey kullandıktan sonra ağzınızı çalkalıyor musunuz?
+Çalkalamak ağızda mantar oluşmasını önlüyor.
+
+Kan bağışı için en az elli kilo olmanız gerekiyor.
+Bağıştan önce hafif bir kahvaltı yapmanız önerilir.
+Son üç ayda dövme ya da ameliyat oldunuz mu?
+Olduysanız bağış için biraz beklemeniz gerekebilir.
+
+Cilt muayenesinde benleriniz tek tek inceleniyor.
+Gerekirse fotoğrafları çekilip kayıt altına alınıyor.
+Son zamanlarda şekli ya da rengi değişen bir ben fark ettiniz mi?
+Böyle bir değişiklik varsa doktorunuz biyopsi isteyebilir.
+Güneşten korunmak için yüksek faktörlü krem kullanın.
+
+Yaşlı bakım poliklinikte ilaçlarınızın hepsi birlikte gözden geçiriliyor.
+Bazı ilaçlar birbiriyle etkileşebiliyor.
+Kaç farklı ilaç kullanıyorsunuz?
+Muayeneye ilaçlarınızın kutularını getirmeniz en kolayı.
+
+Hastanemizde tercüman desteği de sağlanıyor.
+İhtiyaç olursa randevu alırken belirtmeniz yeterli.
+Hangi dilde destek istersiniz?
+Tercüman muayene boyunca yanınızda olacak.
+
+Ağız ve diş sağlığı için yılda iki kez kontrol öneriliyor.
+Dişlerinizi günde iki kez en az iki dakika fırçalayın.
+Diş ipi kullanıyor musunuz?
+Diş ipi diş aralarındaki çürükleri önlemeye yardımcı olur.
+
+Taburcu olduktan sonra kontrol randevunuz bir hafta sonra.
+Evde ilaçlarınızı listeye göre kullanmaya devam edin.
+Göğüs ağrısı ya da nefes darlığı olursa hemen acile başvurun.
+Evde size yardım edecek biri var mı?
+Yoksa sosyal hizmet biriminden destek isteyebiliriz.
