@@ -160,6 +160,11 @@ def session_samples(session, labels: dict, cue_types: dict, asr, vad_factory, sk
                     "cut_ms": round(snap.end_ms - snap.onset_ms, 1),
                     "voiced_ms": round(snap.voiced_ms, 1),
                     "compute_ms": round(f.compute_ms, 3),
+                    # Y4 (llm_judge) için karar anındaki metinler
+                    "ctx_prev_sentence": snap.context.prev_sentence or "",
+                    "ctx_current_spoken": snap.context.current_spoken or "",
+                    "asr_text": snap.asr.text if snap.asr is not None else "",
+                    "asr_available": int(snap.asr is not None),
                     **f.values,
                 }
             )
@@ -189,7 +194,8 @@ def build_dataset(stems: list, labels: dict, cue_types: dict, asr_factory, vad_f
 
 
 DATASET_META = ["session", "utt", "window_ms", "label", "cue_type", "onset_ms", "start_ms", "cut_ms", "voiced_ms",
-                "compute_ms"]
+                "compute_ms", "ctx_prev_sentence", "ctx_current_spoken", "asr_text", "asr_available"]
+TEXT_COLUMNS = ("ctx_prev_sentence", "ctx_current_spoken", "asr_text")
 
 
 def write_rows(path: Path, rows: list, fields: list) -> None:

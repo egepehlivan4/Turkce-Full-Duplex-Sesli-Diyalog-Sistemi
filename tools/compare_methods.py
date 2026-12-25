@@ -8,6 +8,9 @@ Y1 (yalnızca VAD), Y2 (süre eşiği), Y3 (bağlamsız sınıflandırıcı) ve 
             yalnızca eğitim oturumlarında, yakalama >= hedef olan en yüksek eşik
   Y2 600    sabit eşik (BARGE_IN_MIN_DURATION_MS; canlı Y2); gecikme = kesim
   Y3 / Y5   LOSO tahmini; gecikme = kesim + özellik süresi + tahmin süresi
+  Y4        (--y4) dil modeli hakemi (modules/llm_judge.py), yalnızca W750;
+            gecikme = kesim + ölçülen yanıt süresi. Geçersiz çıktı ve hata ayrı
+            sayılır; oranlar yalnızca geçerli cevaplı örneklerden (x/n'de n).
 
 Her tablo iki alt kümede verilir: tümü ve SORUYU CEVAPLA hariç (bu yönergeler
 hem eğitimden hem testten çıkarılmış modellerle; yönerge yalnızca soru
@@ -41,6 +44,7 @@ from config import SETTINGS  # noqa: E402
 
 HEADER = "Tek konuşmacı, yönergeli veri: yalnızca hat denemesi"
 METHODS = ("Y1", "Y2 öğrenilen", "Y2 sabit", "Y3", "Y5")
+Y4_WINDOW_MS = 750.0
 COMPARE_DIR = SETTINGS.base_dir / "results" / "compare"
 TOP_FEATURES = 5
 SUBSET_TITLES = {"all": "Tümü", "no_answer": "SORUYU CEVAPLA hariç (eğitim ve test)"}
@@ -131,8 +135,33 @@ def baseline_rows(part: list, w: float, target: float, fixed_ms: float) -> list:
     return rows
 
 
+def y4_rows(part: list, w: float, judge) -> tuple:
+    """Y4 satırı ve örnek başına hakem sonuçları."""
+    from modules.llm_judge import decision
+
+    missing = [c for c in tc.TEXT_COLUMNS if c not in part[0]]
+    if missing:
+        raise SystemExit(f"dataset.csv'de Y4 için metin sütunları yok ({', '.join(missing)}): modeli yeniden eğitin")
+    results = [judge.judge(s["ctx_prev_sentence"] or None, s["ctx_current_spoken"] or None, s["asr_text"] or None)
+               for s in part]
+    valid = [i for i, j in enumerate(results) if j.status == "ok"]
+    row = method_row("Y4", w, [part[i] for i in valid], [decision(results[i]) for i in valid],
+                     [part[i]["cut_ms"] + results[i].response_ms for i in valid],
+                     [results[i].label for i in valid])
+    times = [j.response_ms for j in results if j.response_ms is not None]
+    row.update(y4_total=len(part), y4_invalid=sum(j.status == "invalid" for j in results),
+               y4_error=sum(j.status == "error" for j in results),
+               y4_response_median_ms=ev.percentile(times, 50), y4_response_p95_ms=ev.percentile(times, 95),
+               y4_response_max_ms=max(times) if times else None)
+    details = [{"session": s["session"], "utt": s["utt"], "label": s["label"], "cue_type": s.get("cue_type", ""),
+                "asr_text": s["asr_text"], "y4_status": j.status, "y4_label": j.label, "y4_raw": j.raw,
+                "y4_response_ms": j.response_ms, "y4_cached": j.cached, "y4_error": j.error}
+               for s, j in zip(part, results)]
+    return row, details
+
+
 def compare(samples: list, oof: list, target: float, variant: str = "full", subset: str = "all",
-            fixed_ms: float | None = None) -> tuple:
+            fixed_ms: float | None = None, judge=None, y4_details: list | None = None) -> tuple:
     """Bir bölüm (varyant x alt küme) için pencere başına yöntemler, aynı
     örnekler. Dönüş (satırlar, mcnemar)."""
     fixed_ms = float(SETTINGS.barge_in_min_duration_ms if fixed_ms is None else fixed_ms)
@@ -148,6 +177,11 @@ def compare(samples: list, oof: list, target: float, variant: str = "full", subs
         if not part:
             continue
         rows.extend(baseline_rows(part, w, target, fixed_ms))
+        if judge is not None and w == Y4_WINDOW_MS:
+            row, details = y4_rows(part, w, judge)
+            rows.append(row)
+            if y4_details is not None:
+                y4_details.extend(details)
         decisions = {}
         for method, name in (("Y3", "y3"), ("Y5", "y5")):
             o = [by_key[(name, w, s["session"], s["utt"])] for s in part]
@@ -191,6 +225,8 @@ def _f(v) -> str:
 
 
 def _method_label(r: dict) -> str:
+    if r["method"] == "Y4":
+        return f"Y4 (geçerli {r['n']}/{r['y4_total']}; geçersiz {r['y4_invalid']}, hata {r['y4_error']})"
     if r["method"].startswith("Y2"):
         return f"{r['method']} (eşik {', '.join(f'{t:g}' for t in r['y2_thresholds_ms'])} ms)"
     return r["method"]
@@ -205,7 +241,11 @@ def render_table(rows: list) -> list:
             f"{_xn(r, 'other_stop')} | {_f(r['macro_f1'])} / {_f(r['macro_f1_3class'])} | "
             f"{_ms(r['latency_median_ms'])} / {_ms(r['latency_p95_ms'])} ({r['latency_n']}) |"
         )
-    q = [r for r in rows if r["method"] in ("Y3", "Y5")]
+    for r in rows:
+        if r["method"] == "Y4":
+            lines += ["", f"Y4 LLM yanıt süresi (ölçülen, {r['y4_total']} istek): medyan {_ms(r['y4_response_median_ms'])}"
+                      f" ms, p95 {_ms(r['y4_response_p95_ms'])} ms, en çok {_ms(r['y4_response_max_ms'])} ms."]
+    q = [r for r in rows if r["method"] in ("Y3", "Y5", "Y4")]
     lines += ["", "Soru bağlamındaki geri bildirimlerde yanlış susma (karar anında ctx_prev_is_question ya da "
               "ctx_current_is_question = 1):", "", "| W | yöntem | yanlış susma |", "|---|---|---|"]
     lines += [f"| {r['window_ms']:g} | {r['method']} | {_xn(r, 'q_false_stop')} |" for r in q]
@@ -232,7 +272,8 @@ def render_header(meta: dict) -> list:
              f"%{100 * meta['target_catch']:.0f} (yalnızca eğitim oturumlarında)."]
     lines += [f"**UYARI:** {w}" for w in meta.get("warnings", [])]
     lines += ["", "Gecikme: onset'ten (ses akışı) karar anına; Y1 SPEECH_START, Y2 kesim, Y3/Y5 kesim + özellik + "
-              "tahmin süresi. Ana döngü gecikmesi dahil DEĞİL (canlı ölçüm değil).", ""]
+              "tahmin süresi, Y4 kesim + ölçülen LLM yanıt süresi. Ana döngü gecikmesi dahil DEĞİL (canlı ölçüm "
+              "değil).", ""]
     return lines
 
 
@@ -247,11 +288,17 @@ def render(meta: dict, sections: list) -> str:
 
 CSV_FIELDS = ["variant", "subset", "method", "window_ms", "n"] + [
     f"{m}_{k}" for m in ("false_stop", "catch", "other_stop", "q_false_stop") for k in ("x", "n", "lo", "hi")
-] + ["macro_f1", "macro_f1_3class", "latency_n", "latency_median_ms", "latency_p95_ms", "y2_thresholds_ms"]
+] + ["macro_f1", "macro_f1_3class", "latency_n", "latency_median_ms", "latency_p95_ms", "y2_thresholds_ms",
+       "y4_total", "y4_invalid", "y4_error", "y4_response_median_ms", "y4_response_p95_ms", "y4_response_max_ms"]
+Y4_FIELDS = ["session", "utt", "label", "cue_type", "asr_text", "y4_status", "y4_label", "y4_raw", "y4_response_ms",
+             "y4_cached", "y4_error"]
 
 
-def write_outputs(out_dir: Path, name: str, report: str, rows: list) -> Path:
+def write_outputs(out_dir: Path, name: str, report: str, rows: list, y4_details: list | None = None) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
+    if y4_details:
+        unique = list({(d["session"], d["utt"]): d for d in y4_details}.values())
+        tc.write_rows(out_dir / f"{name}_y4.csv", unique, Y4_FIELDS)
     (out_dir / f"{name}.md").write_text(report, encoding="utf-8")
     with open(out_dir / f"{name}.csv", "w", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=CSV_FIELDS, lineterminator="\n", extrasaction="ignore")
@@ -260,21 +307,30 @@ def write_outputs(out_dir: Path, name: str, report: str, rows: list) -> Path:
     return out_dir / f"{name}.md"
 
 
+def make_judge():
+    from modules.llm_judge import LLMJudge
+
+    return LLMJudge()
+
+
 def main(argv=None) -> dict:
     ap = argparse.ArgumentParser(description="Y1/Y2/Y3/Y5 karşılaştırması (aynı örnekler, LOSO).")
     ap.add_argument("model_dir", type=Path, help="results/models/<ad>")
     ap.add_argument("--out", type=Path, default=COMPARE_DIR)
     ap.add_argument("--y2-fixed-ms", type=float, default=None, help="sabit Y2 eşiği (varsayılan BARGE_IN_MIN_DURATION_MS)")
+    ap.add_argument("--y4", action="store_true", help="Y4 dil modeli hakemini de çalıştır (Ollama; önbellekli)")
     args = ap.parse_args(argv)
     meta, _ = tc.load_models(args.model_dir)  # kod/özellik uyuşmazlığında açık hata
     samples = tc.read_dataset(args.model_dir / "dataset.csv")
     oof = ev.read_csv(args.model_dir / "oof.csv")
     print(HEADER)
     tc.warn_banner(meta.get("warnings", []))
-    sections, all_rows = [], []
+    judge = make_judge() if args.y4 else None
+    sections, all_rows, y4_details = [], [], []
     for variant in meta.get("variants", ["full"]):
         for subset in meta.get("subsets", ["all"]):
-            rows, tests = compare(samples, oof, meta["target_catch"], variant, subset, args.y2_fixed_ms)
+            rows, tests = compare(samples, oof, meta["target_catch"], variant, subset, args.y2_fixed_ms, judge,
+                                  y4_details)
             if rows:
                 sections.append((variant, subset, rows, tests))
                 all_rows.extend(rows)
@@ -282,7 +338,7 @@ def main(argv=None) -> dict:
         raise SystemExit("Karşılaştırılacak LOSO tahmini yok (en az 2 oturum gerekir).")
     report = render(meta, sections)
     print(report)
-    path = write_outputs(args.out, Path(args.model_dir).name, report, all_rows)
+    path = write_outputs(args.out, Path(args.model_dir).name, report, all_rows, y4_details)
     print(f"rapor: {path}")
     return {"rows": all_rows, "sections": sections, "report": report}
 

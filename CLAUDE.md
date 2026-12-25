@@ -140,6 +140,10 @@ cancel + stop() aynı kilit altında yapılır.
   süreçte, eğitim `--from-dataset` ile alt süreçte; `lightgbm()` torch yüklü
   süreçte hata verir. LightGBM testleri `tests/unit/lgb_cases.py`, torch'suz
   alt süreçte (test_train_classifier başlatır).
+- `modules/llm_judge.py` (Y4): yalnızca çevrimdışı (`compare_methods --y4`,
+  W750). temperature 0; geçersiz çıktı/hata ayrı sayılır, oranların n'ine
+  girmez. Önbellek results/llm_cache/. dataset.csv'de karar anındaki metinler
+  (`ctx_prev_sentence`, `ctx_current_spoken`, `asr_text`).
 - `modules/tree_model.py`: LightGBM ağaçları JSON + numpy tahmin (canlı ve
   replay lightgbm import ETMEZ). Dışa aktarma `model_to_string()` metninden
   (dump_model eşik hanesi kaybeder). Sıfır sınırı float32 1e-35f. LightGBM
