@@ -372,6 +372,17 @@ anlarda ekranda büyük bir yönerge çıkar; yalnızca NE YAPILACAĞI yazılır
 python tools/collect_session.py --seed 1      # kulaklık takılı
 ```
 
+### Özellikler: `modules/features.py`
+
+`extract(snapshot)` karar snapshot'ından (kesim anına kadar) özellik çıkarır;
+`compute_ms` hesap süresidir. Gruplar: akustik (voiced_ms, VAD özetleri,
+onset öncesi 500 ms'lik gürültü tabanına göre enerji dB ortalama/en
+yüksek/eğim, 25 ms çerçevede otokorelasyon F0 ortalama/eğim/sesli oran), ASR
+(metin var mı, kelime sayısı, no_speech_prob, avg_logprob, ilk 3 kelimenin
+onay/durdurma/itiraz/soru sözlük grubu), bağlam (current/prev_is_question,
+söylenen kelime, cümle başından geçen ms; cümlenin toplam uzunluğu YOK).
+Eksik değer NaN. `python modules/features.py` örnek çıktı verir.
+
 ## 6. Testler ve ölçüm araçları
 
 | Script | Ne ölçer | Çalıştırma | Çıktı |

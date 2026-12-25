@@ -78,6 +78,11 @@ cancel + stop() aynı kilit altında yapılır.
   fazı durum değişkeninden değil, ONSET anında asistan sesi fiilen
   çalıyor muydu diye belirlenir (iki cümle arası boşluk da SPEAK).
   Asistan sesi başlamadan başlayan konuşma her stratejide hemen iptal.
+- Özellikler: `modules/features.py` `extract(snapshot)`; girdi YALNIZCA
+  DecisionSnapshot (canlı ve çevrimdışı aynı). Gürültü tabanı
+  `snapshot.pre_audio` (onset öncesi en fazla 500 ms). Eksik değer NaN.
+  Y3 = ACOUSTIC + ASR, Y5 = Y3 + CONTEXT. `features.py` değişirse
+  (kaynak özeti) eski modeller yüklenmez; anlam değişince FEATURE_VERSION artır.
 - Bağlam özelliklerinde "söylenen kelime / cümledeki TOPLAM kelime"
   oranı KULLANILMAZ: insan konuşmasında cümlenin toplam uzunluğu karar
   anında bilinmez; TTS metninden alınırsa geleceği sızdırır ve etiketi
