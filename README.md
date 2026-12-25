@@ -139,6 +139,63 @@ listeleri, log/ses kaydı yolları).
 `modules/controller.py` doğrudan da çalıştırılabilir (`python
 modules/controller.py`) — `main.py` ile aynı işi yapar.
 
+### Web arayüzü: `python app.py`
+
+Sunum için yerel web arayüzü (Türkçe, açık tema, projektörde okunaklı;
+1280x720 ve 1920x1080'de taşma yok). Yeni bağımlılık yok: standart
+kütüphane HTTP sunucusu + SSE, düz HTML/CSS/JS; CDN ve internet
+kullanılmaz. `main.py` aynen çalışmaya devam eder.
+
+```bash
+python app.py                                  # canlı: modelleri yükler, tarayıcıyı açar (kulaklık takın)
+python app.py --oynat 20261225_225220          # yedek sunum: kayıt canlıymış gibi akar
+python app.py --oynat 20261225_225220 --hiz 2  # iki kat hızlı
+python app.py --port 8800 --tarayici-acma      # başka port, tarayıcıyı kendin aç
+```
+
+Ekranlar:
+
+- **Canlı.** Gösterilenler:
+  - durum (○ Dinliyor / ◐ Düşünüyor / ■ Konuşuyor; yazı ve simge, renk tek başına anlam taşımaz)
+  - Başlat / Bitir ve yöntem seçimi (Y1, Y2, Y3, Y5). Modeller açılışta bir kez yüklenir; yöntem yeni oturumla değişir, model yeniden yüklenmez.
+  - kullanıcı ve asistan için iki şeritli akan zaman çizelgesi (son 30 sn), üzerinde "▼ kesildi", "▼ iptal" (asistan sesi başlamadan) ve "▷ devam" işaretleri
+  - altyazı gibi büyük konuşma metni
+  - son karar kartı: üç sınıfın olasılığı, eşik, karar anında duyulan metin, karar ve gecikme. Y1/Y2'de olasılık gösterilmez.
+
+  Model notu ("demo: tek konuşmacı") her zaman görünür. Ollama kapalıysa "Yeniden dene" düğmesi çıkar; mikrofon açılamıyor ya da yalnızca sıfır geliyorsa (izin yok) ayrı bir mesaj gösterilir. Y3/Y5 modeli yoksa o yöntemler seçilemez. Ses çıkışı kulaklık gibi görünmüyorsa uyarı verilir.
+- **Oturumlar.** `results/sessions/` altındaki kayıtlı bir oturumun aynı çizelgesi gösterilir. Ses kayıtla eşzamanlı oynar (oynatma çizgisi). Çizelgede bir ana tıklanınca ses o andan çalar. Karar tablosu da buradadır. Doğrudan bağlantı: `#oturumlar/<oturum>`.
+- **Karşılaştırma.** Kaynaklar `tools/compare_methods.py` çıktıları (`results/compare/<ad>_samples.csv`, `<ad>.csv`, `<ad>.md`) ve `tools/evaluate.py` çıktısı (`results/eval/evaluation.csv`). Gösterilenler:
+  - aynı kayıtta konuşma başına etiket, karar anındaki metin ve Y1/Y2/Y3/Y5/Y4 kararları alt alta (✓/✗; Y3/Y5 için P(söz kesme) / eşik)
+  - ölçümler x/n (oran) ve %95 Wilson güven aralığıyla
+
+  Değerler araçların yazdığı gibidir, yeniden hesaplanmaz. Veri uyarısı her tabloda görünür.
+
+Yedek sunum modu (`--oynat`) mikrofon, hoparlör, Ollama, whisper, torch
+ve sınıflandırıcı modelini yüklemez. Kaydın olayları özgün zamanlamasıyla
+aynı ekrana akar ve üstte "Kayıttan oynatılıyor" yazar. Ses tarayıcıda
+oturumun WAV'ından çalar; WAV yoksa yalnızca çizelge ve metinler akar.
+
+Güvenlik ve eşzamanlılık:
+
+- Sunucu yalnızca `127.0.0.1`'e bağlanır. `Host` başlığı denetlenir (DNS rebinding'e karşı).
+- `/api/*` her açılışta üretilen rastgele bir oturum anahtarı ister. Anahtar sayfaya gömülür, sayfa onu `X-Anahtar` başlığıyla gönderir.
+- Komut istekleri (POST) yalnızca bu sunucunun `Origin`'inden kabul edilir.
+- Olaylar `SessionLogger` dinleyicisinden sınırlı bir kuyruğa (`ui/events.py`) `put_nowait` ile gider. Tarayıcı yavaşsa olay atılır ve sayfada "… olay gösterilmedi" yazar. Ses ve karar thread'leri asla beklemez.
+- Karar mantığı kopyalanmaz: canlı ekran `Controller`'ın kendi log olaylarını gösterir.
+
+Ölçülen (sahte donanım, gerçek zamanlı tempo, 10 tekrar, M4;
+`cd tests/unit && python ui_latency_bench.py 10`):
+
+| mod | gecikme medyan (ms) | gecikme en çok (ms) | kuyruk medyan (ms) | atılan olay |
+|---|---|---|---|---|
+| arayüz kapalı | 863 | 990 | 0,13 | 0 |
+| arayüz açık, tarayıcı yok | 873 | 948 | 0,15 | 0 |
+| okumayan (takılı) tarayıcı | 862 | 927 | 0,16 | 310 |
+| gerçek SSE istemcisi | 867 | 912 | 0,14 | 0 |
+
+Fark gürültü içindedir. Mutlak değer canlıdan yüksektir, çünkü sahte
+mikrofon `sleep` ile tempo tutar.
+
 ## 5. Oturum çıktıları
 
 Her oturum için `results/sessions/<YYYYAAGG_SSDDss>` kökünde iki dosya
@@ -547,6 +604,7 @@ python tools/compare_methods.py results/models/yonerge1
 | Script | Ne ölçer | Çalıştırma | Çıktı |
 |---|---|---|---|
 | `tests/unit/` | Donanımsız ve modelsiz unit testler (standart `unittest`; mikrofon/hoparlör/whisper/Ollama/piper sahte): kesinti yarışı, IGNORE/WAIT, bloklamayan final ASR, geçmiş sırası, `onset_ms`, `vad_only`, karar pencereleri, çevrimdışı tekrar/etiketleme/değerlendirme (sentetik WAV+JSONL) | `python -m unittest discover -s tests/unit -v` | sadece konsol (loglar geçici klasöre) |
+| `tests/unit/ui_latency_bench.py` | Arayüz açık/kapalı karar gecikmesi ve kuyruk beklemesi (sahte donanım, gerçek zamanlı tempo; kapalı / açık / takılı tarayıcı / gerçek SSE) | `cd tests/unit && python ui_latency_bench.py 10` | Markdown tablo (konsol) |
 | `tests/test_mic.py` | Mikrofon izni/çalışırlığı (3 sn kayıt, maks. genlik) | `python tests/test_mic.py` | `test_mic.wav` (repo kökü) |
 | `tests/test_vad_guided.py` | VAD'ı yönlendirmeli senaryolarla (sessizlik, normal cümle, arada duraklama, "hı hı", vuruş sesi) test eder | `python tests/test_vad_guided.py` | `results/vad_test.txt` |
 | `tests/test_asr_offline.py` | Eski (streaming olmayan) TTS→ASR tek seferlik transcribe, RTF | `python tests/test_asr_offline.py` | sadece konsol |
@@ -661,6 +719,7 @@ içindir). Öne çıkan değişkenler:
 - `python tests/test_mic.py` — dosya var, çıktı yolu (`test_mic.wav`, repo kökü) kodundan doğrulandı.
 - `python modules/tts.py "Merhaba"` — dosyanın docstring'indeki örnekle birebir.
 - `python main.py` — dosya var, `modules/controller.py`'yi çağırdığı doğrulandı.
+- `python app.py` ve argümanları (`--port`, `--oynat`, `--hiz`, `--tarayici-acma`): `argparse` tanımından. `--oynat 20261225_225220` ve ekranlar bu makinede headless Chrome ile açılıp 1280x720 ve 1920x1080'de yatay taşma ölçüldü (0). Arayüz açık/kapalı gecikme tablosu `tests/unit/ui_latency_bench.py` çıktısından kopyalandı.
 - `python modules/controller.py` — dosyanın kendi `if __name__ == "__main__"` bloğu var.
 - Ekrandaki `[LISTEN]/[THINKING]/[SPEAK]`, `Sen: `, `Asistan: `, `⚡ KESİLDİ (... ms)`, ısınma satırları ve özet başlıkları — `modules/controller.py` içindeki `self._ui(...)`/`print(...)` çağrılarından birebir alındı.
 - `results/sessions/<zaman>.jsonl` olay adları — `modules/controller.py`'deki tüm `self.logger.log(...)` çağrıları tek tek grep'lendi.
