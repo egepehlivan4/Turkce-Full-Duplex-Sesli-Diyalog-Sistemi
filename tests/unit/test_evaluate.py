@@ -103,6 +103,23 @@ class TestEvaluate(unittest.TestCase):
         old_rows = [_row(1, "IGNORE", 720)]  # eski replay CSV'si: sütun yok
         self.assertEqual(ev.evaluate(old_rows, labels)[0]["flagged_sessions"], "")
 
+    def test_live_latency_only_for_live_strategy_and_header(self):
+        labels = {("s1", 1): "backchannel", ("s1", 2): "interruption"}
+        rows = [
+            _row(1, "IGNORE", 720, live_strategy="duration", live_decision_latency_ms="751.5"),
+            _row(2, "INTERRUPT", 720, live_strategy="duration", live_decision_latency_ms="790.0"),
+            _row(1, "INTERRUPT", 288, strategy="vad_only", live_strategy="duration", live_decision_latency_ms="751.5"),
+        ]
+        results = {(r["strategy"], r["subset"]): r for r in ev.evaluate(rows, labels)}
+        dur = results[("duration", "all")]
+        self.assertEqual((dur["live_latency_n"], dur["live_latency_median_ms"], dur["live_latency_p95_ms"]),
+                         (2, 751.5, 790.0))
+        self.assertEqual(results[("vad_only", "all")]["live_latency_n"], 0)  # canlı strateji başka
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            ev.print_table(list(results.values()))
+        self.assertIn("kesim anı, ana döngü gecikmesi hariç", out.getvalue())
+        self.assertIn("canlı decision_latency_ms", out.getvalue())
+
     def test_configs_are_separate(self):
         labels = {("s1", 1): "backchannel"}
         rows = [_row(1, "INTERRUPT", 288, strategy="vad_only"), _row(1, "IGNORE", 720)]

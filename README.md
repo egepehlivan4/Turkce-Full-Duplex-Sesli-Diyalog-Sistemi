@@ -326,7 +326,11 @@ python tools/evaluate.py --labeler ege
 - **Değerlendirme** (`results/eval/evaluation.csv`): strateji/ayar başına
   yanlış susma oranı (geri bildirimde INTERRUPT), söz kesme yakalama
   oranı, diğer seslerde susma (x/n ve %95 Wilson aralığı), karar
-  gecikmesi medyan/%95. Belirsizler ve karar verilmeyenler oranlara
+  gecikmesi medyan/%95 iki ayrı sütunda: **replay gecikmesi** (onset'ten
+  kesim anına; kesim anı, ana döngü gecikmesi hariç) ve **canlı gecikme**
+  (canlı `decision_latency_ms`, ana döngü gecikmesi dahil; yalnızca canlıda
+  aynı stratejiyle kaydedilmiş oturumlar). Raporda canlı gecikme
+  kullanılır. Belirsizler ve karar verilmeyenler oranlara
   girmez; tümü ve truncated hariç ayrı satırlar. Etiketli olup o ayarın
   tekrarında SPEAK satırı olmayan örnekler düşürülmez: sayısı ve
   kimlikleri (`n_labels_missing`, `labels_missing`) yazılır. Tekrar,
