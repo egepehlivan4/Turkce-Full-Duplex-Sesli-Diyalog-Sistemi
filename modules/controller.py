@@ -349,6 +349,11 @@ class SessionLogger:
         self._start = time.perf_counter()
         self._lock = threading.Lock()
         self._closed = False
+        # İsteğe bağlı dinleyici (ör. arayüz): her kayıt yazıldıktan SONRA,
+        # kilit dışında çağrılır. Beklememeli (arayüz sınırlı kuyruğa
+        # put_nowait yapar); hata verirse olay yine dosyadadır.
+        self.listener = None
+        self._listener_failed = False
 
     @property
     def start(self) -> float:
@@ -370,6 +375,14 @@ class SessionLogger:
                 return
             self._file.write(line + "\n")
             self._file.flush()
+        listener = self.listener
+        if listener is not None:
+            try:
+                listener(record)
+            except Exception as exc:  # dinleyici hatası kaydı ve sesi etkilemez
+                if not self._listener_failed:
+                    self._listener_failed = True
+                    print(f"[SessionLogger] dinleyici hatası (sonrakiler yazılmaz): {exc!r}", file=sys.stderr)
 
     def close(self) -> None:
         with self._lock:
@@ -381,19 +394,34 @@ class Controller:
     # Ctrl+C'de bitmemiş TÜM worker'lar için toplam bekleme üst sınırı (sn).
     SHUTDOWN_TIMEOUT_S = 5.0
 
-    def __init__(self, ui: callable = None):
+    def __init__(self, ui: callable = None, *, components: dict | None = None, strategy=None, listener=None):
+        """components: arayüz gibi birden çok oturum açan bir çağıran için
+        önceden kurulmuş (modelleri yüklü) bileşenler {mic, vad, asr, llm,
+        tts, speaker}; verilirse kapanışta kapatılmaz (yalnızca mikrofon
+        durdurulur, hoparlör susturulur). strategy: hazır strateji nesnesi.
+        listener: SessionLogger.listener (her olay). Hiçbiri verilmezse
+        davranış main.py ile aynıdır."""
         self._ui = ui or print
 
-        self.mic = MicStream()
-        self.vad = VAD()
-        self.asr = StreamingASR()
-        self.llm = LLM()
-        self.tts = TTS()
-        self.speaker = SpeakerOut()
-        self.strategy = create_strategy()
+        self._owns_components = components is None
+        if components is None:
+            self.mic = MicStream()
+            self.vad = VAD()
+            self.asr = StreamingASR()
+            self.llm = LLM()
+            self.tts = TTS()
+            self.speaker = SpeakerOut()
+        else:
+            for name in ("mic", "vad", "asr", "llm", "tts", "speaker"):
+                setattr(self, name, components[name])
+        self.strategy = strategy if strategy is not None else create_strategy()
 
         self.session_id = time.strftime("%Y%m%d_%H%M%S")
         self.logger = SessionLogger(self.session_id)
+        self.logger.listener = listener
+        # Dışarıdan durdurma (arayüz "Bitir"): ana döngü en geç bir okuma
+        # zaman aşımında (0,1 sn) görür ve normal kapanışı yapar.
+        self._stop_requested = threading.Event()
         self.recorder = SessionRecorder()
 
         self._state_lock = threading.Lock()
@@ -496,12 +524,18 @@ class Controller:
 
     # --- ana döngü ------------------------------------------------------
 
+    def request_stop(self) -> None:
+        """Başka bir thread'den: oturumu bitir (Ctrl+C ile aynı kapanış)."""
+        self._stop_requested.set()
+
     def run(self) -> None:
+        if not self._owns_components and hasattr(self.vad, "reset"):
+            self.vad.reset()  # paylaşılan VAD: önceki oturumun durumu taşınmasın
         self.mic.start()
         self._ui(f"[{self.state}]")
 
         try:
-            while True:
+            while not self._stop_requested.is_set():
                 chunk = self.mic.read_chunk(timeout=0.1)
                 if chunk is None:
                     continue
@@ -1306,11 +1340,12 @@ class Controller:
         except Exception as exc:
             print(f"Karar ASR kayıtları yazılırken hata: {exc}", file=sys.stderr)
 
-        for label, closer in (
-            ("StreamingASR", self.asr.close),
-            ("SpeakerOut", self.speaker.close),
-            ("MicStream", self.mic.stop),
-        ):
+        closers = (
+            (("StreamingASR", self.asr.close), ("SpeakerOut", self.speaker.close))
+            if self._owns_components
+            else (("SpeakerOut", self.speaker.stop),)  # paylaşılan: kapatma, sustur
+        ) + (("MicStream", self.mic.stop),)
+        for label, closer in closers:
             try:
                 closer()
             except Exception as exc:

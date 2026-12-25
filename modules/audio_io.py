@@ -79,6 +79,13 @@ class MicStream:
         return _stream_latency_s(self._stream)
 
     def start(self) -> None:
+        # Yeniden başlatmada (arayüz: yeni oturum) önceki akıştan kalan
+        # parçalar yeni oturuma karışmasın.
+        while True:
+            try:
+                self._queue.get_nowait()
+            except queue.Empty:
+                break
         self._stream = sd.InputStream(
             samplerate=self.sample_rate,
             channels=self.channels,
