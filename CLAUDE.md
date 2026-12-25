@@ -114,6 +114,10 @@ cancel + stop() aynı kilit altında yapılır.
   loglarda `window_ms` nominal kalır. 300 penceresinin kesimi
   SPEECH_START'tan önceye düştüğü için SPEECH_START anında değerlendirilir;
   onset+300'deki karar tiny'si ona ait değildir (`asr_reason: not_due`).
+- Karar gecikmesi (kesimden sonra): `decision_window.timing` (`chunk_wait_ms`:
+  kesimden sonra aynı chunk'ta gelen ses, `queue_ms`: chunk gelişinden işlenmesine)
+  + `compute_ms`. Y3/Y5 açılışta ısınır (`ClassifierStrategy.warm_up`);
+  `tree_model` ağaçları düz dizide, tek satır ~0,05 ms.
 - Karar tiny'si 300 ve 520 ms'de (DECISION_ASR_AT_MS), partial ile birlikte
   `temperature=0.0` çalışır; final (small) whisper varsayılanını korur.
 - Bağlamda `prev_sentence` yalnızca asistanın AYNI turunda tamamlanan

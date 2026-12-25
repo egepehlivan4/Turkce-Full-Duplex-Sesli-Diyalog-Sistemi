@@ -419,6 +419,7 @@ class Controller:
         self._utt_phase = PHASE_LISTEN  # aktif konuşmanın onset fazı
         self._session_start_logged = False
         self._utt_onset_wall = None  # aktif konuşmanın onset'inin perf_counter karşılığı
+        self._last_arrival_s = None  # son mikrofon chunk'ının geliş anı (perf_counter)
 
         # Karar motoru (ses-akışı zamanı; bkz. modules/decision.py).
         self.decision_window_ms = float(SETTINGS.barge_in_decision_window_ms)
@@ -513,6 +514,7 @@ class Controller:
                     self._last_overflow_count = overflow_count
 
                 arrival_s = self._chunk_arrival_time()
+                self._last_arrival_s = arrival_s
                 self.recorder.add_mic_chunk(chunk, self.mic.sample_rate)
                 if not self._session_start_logged:
                     # session_start ilk chunk'tan SONRA: mikrofonun WAV içindeki
@@ -820,6 +822,11 @@ class Controller:
             t_wall = time.perf_counter()
 
         compute_start = time.perf_counter()
+        # Gecikme ayrımı (kesimden karara): chunk_wait = kesimden sonra aynı chunk'ta
+        # gelen ses (chunk tanesi), queue = chunk'ın gelişinden işlenmesine (ana döngü).
+        timing = {"chunk_wait_ms": round(self.engine.audio_ms - end_ms, 3),
+                  "queue_ms": (round((compute_start - self._last_arrival_s) * 1000, 3)
+                               if self._last_arrival_s is not None else None)}
         snapshot = self.engine.snapshot(window_ms, self._context_at(t_wall), trigger=trigger)
         if trigger == TRIGGER_WINDOW:
             for (rec_utt, at_ms), record in self._decision_asr_records.items():
@@ -851,6 +858,7 @@ class Controller:
             applied=apply,
             compute_ms=compute_ms,
             latency_ms=latency_ms,
+            timing=timing,
             strategy_details=details,
             **snapshot.summary(),
         )

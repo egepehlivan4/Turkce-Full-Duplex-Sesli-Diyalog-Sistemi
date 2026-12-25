@@ -113,26 +113,41 @@ def export_booster(booster) -> dict:
 
 
 class TreeModel:
+    """Tüm ağaçlar tek düz dizide: tahmin, ağaç başına Python döngüsü yerine
+    (satır x ağaç) dizisi üzerinde derinlik kadar adım (canlıda tek satır
+    ~300 ağaç: ağaç döngüsü 5-14 ms sürüyordu)."""
+
     def __init__(self, data: dict):
         if data.get("format") != FORMAT:
             raise ModelMismatchError(f"ağaç modeli biçimi {data.get('format')!r} != {FORMAT}")
         self.num_class = int(data["num_class"])
         self.feature_names = list(data["feature_names"])
-        self.trees = []
+        parts = {k: [] for k in ("feature", "threshold", "default_left", "missing", "left", "right", "leaf_value")}
+        roots, classes = [], []
+        n_nodes = n_leaves = 0
+
+        def shift(child: int) -> int:  # iç düğüm: düz indeks; yaprak ~k: ~(düz yaprak indeksi)
+            return child + n_nodes if child >= 0 else ~(~child + n_leaves)
+
         for t in data["trees"]:
-            self.trees.append(
-                (
-                    int(t["class"]),
-                    int(t["root"]),
-                    np.array(t["feature"], dtype=np.int64),
-                    np.array(t["threshold"], dtype=np.float64),
-                    np.array(t["default_left"], dtype=bool),
-                    np.array(t["missing"], dtype=np.int64),
-                    np.array(t["left"], dtype=np.int64),
-                    np.array(t["right"], dtype=np.int64),
-                    np.array(t["leaf_value"], dtype=np.float64),
-                )
-            )
+            classes.append(int(t["class"]))
+            roots.append(shift(int(t["root"])))
+            for k in ("feature", "threshold", "default_left", "missing"):
+                parts[k].extend(t[k])
+            parts["left"].extend(shift(int(c)) for c in t["left"])
+            parts["right"].extend(shift(int(c)) for c in t["right"])
+            parts["leaf_value"].extend(t["leaf_value"])
+            n_nodes += len(t["feature"])
+            n_leaves += len(t["leaf_value"])
+        self.feature = np.array(parts["feature"], dtype=np.int64)
+        self.threshold = np.array(parts["threshold"], dtype=np.float64)
+        self.default_left = np.array(parts["default_left"], dtype=bool)
+        self.missing = np.array(parts["missing"], dtype=np.int64)
+        self.left = np.array(parts["left"], dtype=np.int64)
+        self.right = np.array(parts["right"], dtype=np.int64)
+        self.leaf_value = np.array(parts["leaf_value"], dtype=np.float64)
+        self.roots = np.array(roots, dtype=np.int64)
+        self.tree_class = np.array(classes, dtype=np.int64)
 
     @classmethod
     def load(cls, path: Path) -> "TreeModel":
@@ -143,26 +158,24 @@ class TreeModel:
         if X.shape[1] != len(self.feature_names):
             raise ValueError(f"{X.shape[1]} özellik verildi, model {len(self.feature_names)} bekliyor")
         X = np.where(np.abs(X) <= K_ZERO, 0.0, X)  # NaN korunur (karşılaştırma False)
+        node = np.broadcast_to(self.roots, (len(X), len(self.roots))).copy()  # (satır, ağaç)
+        r, t = np.nonzero(node >= 0)
+        while len(r):
+            n = node[r, t]
+            x = X[r, self.feature[n]]
+            m = self.missing[n]
+            nan = np.isnan(x)
+            x = np.where(nan & (m != MISSING["NaN"]), 0.0, x)
+            to_default = ((m == MISSING["Zero"]) & (np.abs(x) <= K_ZERO)) | ((m == MISSING["NaN"]) & nan)
+            go_left = np.where(to_default, self.default_left[n], x <= self.threshold[n])
+            child = np.where(go_left, self.left[n], self.right[n])
+            node[r, t] = child
+            keep = child >= 0
+            r, t = r[keep], t[keep]
+        leaves = self.leaf_value[~node]  # (satır, ağaç)
         out = np.zeros((len(X), self.num_class))
-        rows = np.arange(len(X))
-        for cls, root, feat, thr, dleft, miss, left, right, leaf in self.trees:
-            if root < 0:  # tek yapraklı ağaç
-                out[:, cls] += leaf[~root]
-                continue
-            node = np.full(len(X), root, dtype=np.int64)
-            active = np.ones(len(X), dtype=bool)
-            while active.any():
-                idx = np.flatnonzero(active)
-                n = node[idx]
-                x = X[rows[idx], feat[n]]
-                m = miss[n]
-                nan = np.isnan(x)
-                x = np.where(nan & (m != MISSING["NaN"]), 0.0, x)
-                to_default = ((m == MISSING["Zero"]) & (np.abs(x) <= K_ZERO)) | ((m == MISSING["NaN"]) & nan)
-                go_left = np.where(to_default, dleft[n], x <= thr[n])
-                node[idx] = np.where(go_left, left[n], right[n])
-                active[idx] = node[idx] >= 0
-            out[:, cls] += leaf[~node]
+        for c in range(self.num_class):  # sınıf başına, ağaç sırasıyla toplam
+            out[:, c] = leaves[:, self.tree_class == c].sum(axis=1)
         return out
 
     def predict_proba(self, X) -> np.ndarray:
@@ -234,7 +247,7 @@ def main() -> None:
     args = ap.parse_args()
     meta, models = load_model_dir(args.model_dir, args.set)
     for w, (model, thr, names) in sorted(models.items()):
-        print(f"W{w:g}: {len(model.trees)} ağaç, {len(names)} özellik, eşik {thr:.3f}")
+        print(f"W{w:g}: {len(model.roots)} ağaç, {len(names)} özellik, eşik {thr:.3f}")
     print(meta.get("note", ""))
 
 

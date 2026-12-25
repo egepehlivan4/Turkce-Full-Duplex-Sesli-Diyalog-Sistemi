@@ -201,7 +201,7 @@ class TestTreeModelParity(unittest.TestCase):
                 model = TreeModel(json.loads(json.dumps(export_booster(booster))))  # JSON gidiş-dönüş
                 test = self._data(rng, 1200)
                 # bölme eşiklerinin tam kendisi ve hemen yanı (dışa aktarılan, tam hassas eşikler)
-                thresholds = [(f, thr) for t in model.trees for f, thr in zip(t[2], t[3])]
+                thresholds = list(zip(model.feature, model.threshold))
                 edge = np.repeat(test[:1], 3 * len(thresholds), axis=0)
                 for i, (f, thr) in enumerate(thresholds):
                     edge[3 * i : 3 * i + 3, f] = [thr, np.nextafter(thr, -np.inf), np.nextafter(thr, np.inf)]
@@ -212,9 +212,9 @@ class TestTreeModelParity(unittest.TestCase):
                 print(f"\n  tree_model parity {extra or 'varsayılan'}: {len(test)} satır, en büyük fark {diff:.2e}",
                       file=sys.stderr)
                 if extra.get("zero_as_missing"):
-                    self.assertTrue(any((t[5] == 1).any() for t in model.trees))  # missing_type Zero
+                    self.assertTrue((model.missing == 1).any())  # missing_type Zero
                 if extra.get("use_missing") is False:
-                    self.assertTrue(all((t[5] == 0).all() for t in model.trees))  # missing_type None
+                    self.assertTrue((model.missing == 0).all())  # missing_type None
 
     def test_exported_training_models_match(self):
         from modules.tree_model import load_model_dir
