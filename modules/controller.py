@@ -773,12 +773,18 @@ class Controller:
         return PHASE_LISTEN
 
     def _context_at(self, t: float):
-        """t anına (perf_counter) kadar bilinen asistan bağlamı."""
+        """t anına (perf_counter) kadar bilinen asistan bağlamı. Yalnızca t
+        anında süren asistan turunun cümleleri kullanılır: prev_sentence,
+        AYNI turda tamamlanan önceki cümledir; turun ilk cümlesinde None
+        (önceki turun sorusu, araya kullanıcı turu girdiği için taşınmaz)."""
         turn_end = {}
+        active_turn = None
         with self._timeline_lock:
             for turn in self._turns:
                 turn_end[turn["id"]] = turn["end_s"]
-            segments = [dict(s) for s in self._segments]
+                if turn["start_s"] <= t and (turn["end_s"] is None or t < turn["end_s"]):
+                    active_turn = turn["id"]
+            segments = [dict(s) for s in self._segments if active_turn is not None and s["turn"] == active_turn]
         playback = []
         for s in segments:
             end_s = s["end_s"]
