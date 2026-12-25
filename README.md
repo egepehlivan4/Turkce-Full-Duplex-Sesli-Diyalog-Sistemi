@@ -180,7 +180,9 @@ oluşur:
     başlangıcından (onset) karara kadar, `compute_ms` yalnızca hesap.
   - `decision_asr`: karar tiny'sinin her denemesi (başlama/bitiş,
     `transcribe_ms`, metin, `no_speech_prob`, `avg_logprob`,
-    `windows_in_time`); `asr_busy`: tiny o an çalıştırılamadı.
+    `windows_in_time`); `asr_busy`: tiny o an çalıştırılamadı. Ctrl+C
+    anında süren konuşmanın denemeleri de kapanışta yazılır (sonucu
+    gelmemişse `unfinished: true`, `end_s: null`).
   - `assistant_finished`: asistan karardan önce sustu; konuşma normal
     tur oldu, karar sayılmaz. `invalid_decision`: strateji karar
     penceresinde INTERRUPT/IGNORE dışında bir şey döndü (INTERRUPT
