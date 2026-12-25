@@ -137,6 +137,32 @@ class ClassifierStrategy(BargeInStrategy):
             )
         self.classes = list(self.meta.get("classes", ["backchannel", "interruption", "other"]))
         self.last_details = None
+        self.warm_up()
+
+    def warm_up(self) -> None:
+        """Açılışta her pencere modelinden bir sahte tahmin: özellik ve
+        tahmin yollarının ilk çağrı maliyeti (canlıda ilk kararda ~40 ms)
+        konuşma sırasında değil burada ödenir. Durum tutmaz; kararları
+        değiştirmez."""
+        import numpy as np
+
+        from modules.context import AssistantContext
+        from modules.decision import DecisionEngine
+
+        sr = SETTINGS.sample_rate
+        engine = DecisionEngine(sr)
+        rng = np.random.default_rng(0)
+        step = sr // 50  # 20 ms
+        for i in range(0, sr, step):
+            t_ms = (i + step) * 1000.0 / sr
+            level = 0.1 if t_ms > 200 else 0.001
+            engine.push_audio((rng.standard_normal(step) * level).astype(np.float32), i / sr)
+            engine.push_vad(t_ms, 0.9 if t_ms > 200 else 0.05)
+        engine.begin(0, 200.0, 450.0)
+        context = AssistantContext("Isınma cümlesi.", "Isınma", 1, 400.0, False, False)
+        for w in sorted(self.models):
+            self.on_window(engine.snapshot(min(w, 750.0), context))
+        self.last_details = None
 
     def model_window(self, window_ms: float) -> float:
         if float(window_ms) in self.models:

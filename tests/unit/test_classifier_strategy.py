@@ -45,7 +45,20 @@ class TestStrategy(unittest.TestCase):
     def test_decision_follows_threshold_and_logs_details(self):
         with tempfile.TemporaryDirectory() as tmp:
             model_dir = write_handmade_model(Path(tmp) / "m")
-            s = create_strategy("context", model_dir=model_dir)
+            calls = []
+            original = ContextStrategy.on_window
+
+            def spy(self_, snapshot):
+                calls.append(snapshot.window_ms)
+                return original(self_, snapshot)
+
+            ContextStrategy.on_window = spy
+            try:
+                s = create_strategy("context", model_dir=model_dir)
+            finally:
+                ContextStrategy.on_window = original
+            self.assertEqual(calls, [300.0, 500.0, 750.0])  # açılışta her pencere modeli ısınır
+            self.assertIsNone(s.last_details)  # ısınma loga/karara iz bırakmaz
             self.assertIsInstance(s, ContextStrategy)
             self.assertEqual(s.on_window(_snapshot(600)), INTERRUPT)  # voiced 600 > 400
             d = s.last_details
@@ -91,6 +104,9 @@ class TestControllerLogs(_Case):
             self.assertIn("p_interruption", w["strategy_details"])
             self.assertEqual(w["strategy_details"]["threshold"], 0.5)
             self.assertGreaterEqual(w["strategy_details"]["feature_ms"], 0.0)
+            self.assertGreaterEqual(w["timing"]["chunk_wait_ms"], 0.0)  # gecikme ayrımı
+            self.assertLess(w["timing"]["chunk_wait_ms"], 20.0 + 1e-6)  # en fazla bir chunk
+            self.assertIn("queue_ms", w["timing"])
         decision = [r for r in self.events(records, "decision") if r.get("source") == "window"][-1]
         self.assertEqual(decision["decision"], INTERRUPT)
         self.assertIn("p_interruption", decision["strategy_details"])
