@@ -529,6 +529,7 @@ class Controller:
                 "utt": self._utt_id,
                 "decision": decision,
                 "source": source,
+                "phase": self._utt_phase,
                 "latency_ms": latency_ms,
                 "compute_ms": compute_ms,
             }
@@ -1181,15 +1182,20 @@ class Controller:
         for d in self._decision_stats:
             key = f"{d['decision']}/{d['source']}"
             counts[key] = counts.get(key, 0) + 1
-        latencies = [d["latency_ms"] for d in self._decision_stats]
+        # Karar gecikmesi yalnızca SPEAK'te verilen strateji kararlarından;
+        # asistan sesi başlamadan yapılan pre_audio iptalleri ayrı.
+        speak = [d for d in self._decision_stats if d.get("phase") == PHASE_SPEAK and d["source"] != "pre_audio"]
+        pre_audio = [d for d in self._decision_stats if d["source"] == "pre_audio"]
+        latencies = [d["latency_ms"] for d in speak if d["latency_ms"] is not None]
+        pre_latencies = [d["latency_ms"] for d in pre_audio if d["latency_ms"] is not None]
         computes = [d["compute_ms"] for d in self._decision_stats]
         return {
             "decisions": counts,
             "assistant_finished": self._assistant_finished_count,
-            "decision_latency_median_ms": statistics.median([v for v in latencies if v is not None])
-            if any(v is not None for v in latencies)
-            else None,
+            "decision_latency_median_ms": statistics.median(latencies) if latencies else None,
             "decision_latency_p95_ms": _percentile(latencies, 95),
+            "pre_audio_interrupts": len(pre_audio),
+            "pre_audio_latency_median_ms": statistics.median(pre_latencies) if pre_latencies else None,
             "compute_median_ms": statistics.median([v for v in computes if v is not None])
             if any(v is not None for v in computes)
             else None,
@@ -1226,8 +1232,14 @@ class Controller:
             print(f"  assistant_finished (karar sayılmaz): {summary['assistant_finished']}")
             if summary["decision_latency_median_ms"] is not None:
                 print(
-                    f"  Karar gecikmesi (gerçek ses başlangıcı -> karar): medyan "
+                    f"  Karar gecikmesi (SPEAK strateji kararları; gerçek ses başlangıcı -> karar): medyan "
                     f"{summary['decision_latency_median_ms']:.0f} ms, %95 {summary['decision_latency_p95_ms']:.0f} ms"
+                )
+            if summary["pre_audio_interrupts"]:
+                median = summary["pre_audio_latency_median_ms"]
+                print(
+                    f"  pre_audio iptalleri (asistan sesi başlamadan): {summary['pre_audio_interrupts']}"
+                    + (f", gecikme medyanı {median:.0f} ms" if median is not None else "")
                 )
             for window, (ok, total) in summary["asr_in_time"].items():
                 print(f"  {window} ms penceresi: ASR yetişti {ok}/{total}")

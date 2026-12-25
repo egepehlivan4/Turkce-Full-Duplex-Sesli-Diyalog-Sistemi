@@ -186,7 +186,10 @@ oluşur:
     penceresinde INTERRUPT/IGNORE dışında bir şey döndü (INTERRUPT
     uygulanır).
   - `interrupt.phase`, `session_end.decisions`/`decision_latency_median_ms`/
-    `decision_latency_p95_ms`/`asr_in_time`.
+    `decision_latency_p95_ms`/`asr_in_time`. Gecikme medyanı/%95
+    yalnızca SPEAK'te verilen strateji kararlarından hesaplanır;
+    `pre_audio_interrupts`/`pre_audio_latency_median_ms` asistan sesi
+    başlamadan yapılan iptalleri ayrıca verir.
 - **`<zaman>.wav`**: stereo, 16 kHz. **Sol kanal mikrofon** (kullanıcı,
   sürekli), **sağ kanal hoparlöre giden ses** (asistan, 16 kHz'e
   resample edilmiş); bir kesinti olduysa o cümlenin sesi kayıtta da tam

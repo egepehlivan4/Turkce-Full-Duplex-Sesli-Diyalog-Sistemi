@@ -206,6 +206,23 @@ class TestWindowAndVadEventInSameChunk(_Case):
         self.assertEqual(self.events(records, "interrupt"), [])
 
 
+class TestDecisionSummary(_Case):
+    def test_latency_stats_only_from_speak_strategy_decisions(self):
+        """Medyan/%95 yalnızca SPEAK'teki strateji kararlarından; pre_audio
+        iptalleri ayrı sayılır."""
+        h = self.make(strategy=DurationStrategy())
+        h.c._decision_stats = [
+            {"utt": 1, "decision": "INTERRUPT", "source": "window", "phase": "speak", "latency_ms": 800.0, "compute_ms": 0.2},
+            {"utt": 2, "decision": "IGNORE", "source": "window", "phase": "speak", "latency_ms": 900.0, "compute_ms": 0.2},
+            {"utt": 3, "decision": "INTERRUPT", "source": "pre_audio", "phase": "thinking", "latency_ms": 300.0, "compute_ms": None},
+        ]
+        summary = h.c._decision_summary()
+        self.assertEqual(summary["decision_latency_median_ms"], 850.0, "pre_audio gecikmesi medyana karıştı")
+        self.assertEqual(summary["decision_latency_p95_ms"], 900.0)
+        self.assertEqual(summary["pre_audio_interrupts"], 1)
+        self.assertEqual(summary["pre_audio_latency_median_ms"], 300.0)
+
+
 class TestAssistantFinishedBeforeDecision(_Case):
     def test_assistant_stops_before_window_becomes_normal_turn(self):
         probs = _probs(3, 29, 70)
