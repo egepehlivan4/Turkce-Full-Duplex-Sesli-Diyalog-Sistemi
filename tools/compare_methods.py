@@ -57,6 +57,7 @@ HEADER = "Tek konuşmacı, yönergeli veri: yalnızca hat denemesi"
 METHODS = ("Y1", "Y2 öğrenilen", "Y2 sabit", "Y3", "Y5")
 Y4_WINDOW_MS = 750.0
 COMPARE_DIR = SETTINGS.base_dir / "results" / "compare"
+VARIANT_SHORT = {"no_energy": "enerjisiz"}
 TOP_FEATURES = 5
 SUBSET_TITLES = {"all": "Tümü", "no_answer": "SORUYU CEVAPLA hariç (eğitim ve test)"}
 
@@ -115,9 +116,26 @@ def macro_f1(truth: list, pred: list, classes) -> float | None:
     return sum(scores) / len(scores)
 
 
-def method_row(method: str, window: float, samples: list, decisions: list, latency: list, pred3=None) -> dict:
+def roc_auc(scores: list, positive: list) -> tuple:
+    """Eşikten bağımsız ayırma gücü: P(skor_pozitif > skor_negatif), eşitlik
+    1/2 (Mann-Whitney). Dönüş (auc ya da None, n_pozitif, n_negatif)."""
+    pairs = [(float(v), bool(p)) for v, p in zip(scores, positive) if not math.isnan(float(v))]
+    pos = np.array([v for v, p in pairs if p])
+    neg = np.array([v for v, p in pairs if not p])
+    if not len(pos) or not len(neg):
+        return None, len(pos), len(neg)
+    wins = (pos[:, None] > neg[None, :]).sum() + 0.5 * (pos[:, None] == neg[None, :]).sum()
+    return float(wins / (len(pos) * len(neg))), len(pos), len(neg)
+
+
+def method_row(method: str, window: float, samples: list, decisions: list, latency: list, pred3=None,
+               scores=None) -> dict:
+    """scores: eşikten bağımsız skor (Y2 voiced_ms, Y3/Y5 P(interruption));
+    varsa ROC-AUC (interruption'a karşı diğer sınıflar)."""
     labels = [s["label"] for s in samples]
     row = {"method": method, "window_ms": window, "n": len(labels)}
+    if scores is not None:
+        row["auc"], row["auc_pos"], row["auc_neg"] = roc_auc(scores, [l == "interruption" for l in labels])
     for name, label in (("false_stop", "backchannel"), ("catch", "interruption"), ("other_stop", "other")):
         for k, v in rate(decisions, [l == label for l in labels]).items():
             row[f"{name}_{k}"] = v
@@ -138,7 +156,7 @@ def baseline_rows(part: list, w: float, target: float, fixed_ms: float) -> list:
     rows = [method_row("Y1", w, part, ["INTERRUPT"] * len(part), [s["start_ms"] - s["onset_ms"] for s in part])]
     y2 = y2_decisions(part, target)
     rows.append(method_row("Y2 öğrenilen", w, part, [y2[(s["session"], s["utt"])][0] for s in part],
-                           [s["cut_ms"] for s in part]))
+                           [s["cut_ms"] for s in part], scores=[s["voiced_ms"] for s in part]))
     rows[-1]["y2_thresholds_ms"] = sorted({round(v[1], 1) for v in y2.values()})
     fixed = ["INTERRUPT" if s["voiced_ms"] >= fixed_ms else "IGNORE" for s in part]
     rows.append(method_row("Y2 sabit", w, part, fixed, [s["cut_ms"] for s in part]))
@@ -198,7 +216,8 @@ def compare(samples: list, oof: list, target: float, variant: str = "full", subs
             o = [by_key[(name, w, s["session"], s["utt"])] for s in part]
             decisions[method] = [r["decision"] for r in o]
             latency = [s["cut_ms"] + s["compute_ms"] + float(r["predict_ms"]) for s, r in zip(part, o)]
-            rows.append(method_row(method, w, part, decisions[method], latency, [r["pred_class"] for r in o]))
+            rows.append(method_row(method, w, part, decisions[method], latency, [r["pred_class"] for r in o],
+                                   scores=[float(r["p_interruption"]) for r in o]))
         tests.append(mcnemar_row(w, part, decisions["Y3"], decisions["Y5"]))
     for r in rows:
         r.update(variant=variant, subset=subset)
@@ -256,10 +275,26 @@ def render_table(rows: list) -> list:
         if r["method"] == "Y4":
             lines += ["", f"Y4 LLM yanıt süresi (ölçülen, {r['y4_total']} istek): medyan {_ms(r['y4_response_median_ms'])}"
                       f" ms, p95 {_ms(r['y4_response_p95_ms'])} ms, en çok {_ms(r['y4_response_max_ms'])} ms."]
-    q = [r for r in rows if r["method"] in ("Y3", "Y5", "Y4")]
+    lines += render_auc(rows)
+    q = [r for r in rows if r["method"].startswith(("Y3", "Y5", "Y4"))]
     lines += ["", "Soru bağlamındaki geri bildirimlerde yanlış susma (karar anında ctx_prev_is_question ya da "
               "ctx_current_is_question = 1):", "", "| W | yöntem | yanlış susma |", "|---|---|---|"]
     lines += [f"| {r['window_ms']:g} | {r['method']} | {_xn(r, 'q_false_stop')} |" for r in q]
+    return lines
+
+
+def _auc_label(r: dict) -> str:
+    return "Y2 (voiced_ms)" if r["method"].startswith("Y2") else f"{r['method']} (P(interruption))"
+
+
+def render_auc(rows: list) -> list:
+    scored = [r for r in rows if "auc" in r]
+    if not scored:
+        return []
+    lines = ["", "Eşikten bağımsız ayırma gücü (ROC-AUC; söz kesme / diğer sınıflar; 0.5 = şans):", "",
+             "| W | skor | ROC-AUC | örnek (söz kesme / diğer) |", "|---|---|---|---|"]
+    for r in scored:
+        lines.append(f"| {r['window_ms']:g} | {_auc_label(r)} | {_f(r['auc'])} | {r['auc_pos']} / {r['auc_neg']} |")
     return lines
 
 
@@ -269,7 +304,8 @@ def render_section(title: str, rows: list, tests: list, top: dict) -> list:
               "| W | geri bildirim | yalnızca Y3 susturdu | yalnızca Y5 susturdu | p |", "|---|---|---|---|---|"]
     for t in tests:
         lines.append(f"| {t['window_ms']:g} | {t['n_backchannel']} | {t['y3_only_stop']} | {t['y5_only_stop']} | {t['p']:.3f} |")
-    lines += ["", "En önemli özellikler (gain, bu bölümün tüm verisiyle eğitilen model):", ""]
+    lines += ["", "Örnek başına P(interruption) (LOSO): modelin oof.csv dosyası (p_interruption, threshold).", "",
+              "En önemli özellikler (gain, bu bölümün tüm verisiyle eğitilen model):", ""]
     for (name, w), items in sorted(top.items()):
         lines.append(f"- {name.upper()} W{w:g}: " + ", ".join(f"{n} ({g:.1f})" for n, g in items))
     return lines + [""]
@@ -300,7 +336,7 @@ def render(meta: dict, sections: list) -> str:
 
 CSV_FIELDS = ["variant", "subset", "method", "window_ms", "n"] + [
     f"{m}_{k}" for m in ("false_stop", "catch", "other_stop", "q_false_stop") for k in ("x", "n", "lo", "hi")
-] + ["macro_f1", "macro_f1_3class", "latency_n", "latency_median_ms", "latency_p95_ms", "y2_thresholds_ms",
+] + ["auc", "auc_pos", "auc_neg", "macro_f1", "macro_f1_3class", "latency_n", "latency_median_ms", "latency_p95_ms", "y2_thresholds_ms",
        "y4_total", "y4_invalid", "y4_error", "y4_response_median_ms", "y4_response_p95_ms", "y4_response_max_ms"]
 Y4_FIELDS = ["session", "utt", "label", "cue_type", "asr_text", "y4_status", "y4_label", "y4_raw", "y4_response_ms",
              "y4_cached", "y4_error"]
@@ -341,11 +377,16 @@ def apply_model(samples: list, model_dir: Path, feature_set: str, variant: str =
     return out
 
 
+def method_name(method: str, variant: str) -> str:
+    return method if variant == "full" else f"{method} {VARIANT_SHORT.get(variant, variant)}"
+
+
 def apply_rows(train: list, test: list, model_dir: Path, target: float, fixed_ms: float, judge=None,
-               variant: str = "full") -> tuple:
-    """Y1, Y2 (eğitim verisinden öğrenilen ve sabit), Y3, Y4, Y5 test örneklerinde.
-    Dönüş (satırlar, örnek başına kararlar)."""
-    decided = {name: apply_model(test, model_dir, name, variant) for name in tc.SETS}
+               variants=("full",)) -> tuple:
+    """Y1, Y2 (eğitim verisinden öğrenilen ve sabit), Y3, Y4, Y5 (her
+    varyant: enerjili / enerjisiz) test örneklerinde. Dönüş (satırlar,
+    örnek başına kararlar ve olasılıklar)."""
+    decided = {(name, v): apply_model(test, model_dir, name, v) for name in tc.SETS for v in variants}
     rows, per_sample = [], {}
     for w in sorted({s["window_ms"] for s in test}):
         part = [s for s in test if s["window_ms"] == w]
@@ -355,8 +396,8 @@ def apply_rows(train: list, test: list, model_dir: Path, target: float, fixed_ms
         learned = ["INTERRUPT" if s["voiced_ms"] >= thr else "IGNORE" for s in part]
         fixed = ["INTERRUPT" if s["voiced_ms"] >= fixed_ms else "IGNORE" for s in part]
         rows.append(method_row("Y1", w, part, ["INTERRUPT"] * len(part), [s["start_ms"] - s["onset_ms"] for s in part]))
-        rows.append(dict(method_row("Y2 öğrenilen", w, part, learned, [s["cut_ms"] for s in part]),
-                         y2_thresholds_ms=[round(thr, 1)]))
+        rows.append(dict(method_row("Y2 öğrenilen", w, part, learned, [s["cut_ms"] for s in part],
+                                    scores=[s["voiced_ms"] for s in part]), y2_thresholds_ms=[round(thr, 1)]))
         rows.append(dict(method_row("Y2 sabit", w, part, fixed, [s["cut_ms"] for s in part]), y2_thresholds_ms=[fixed_ms]))
         for i, s in enumerate(part):
             entry = per_sample.setdefault((s["session"], s["utt"]), {})
@@ -369,36 +410,48 @@ def apply_rows(train: list, test: list, model_dir: Path, target: float, fixed_ms
                 per_sample[(s["session"], s["utt"])][w].update(
                     Y4=({"interruption": "INTERRUPT"}.get(d["y4_label"], "IGNORE") if d["y4_status"] == "ok"
                         else d["y4_status"]), y4_raw=d["y4_raw"], y4_response_ms=d["y4_response_ms"])
-        for method, name in (("Y3", "y3"), ("Y5", "y5")):
-            res = [decided[name][(s["session"], s["utt"], w)] for s in part]
-            rows.append(method_row(method, w, part, [r[0] for r in res],
-                                   [s["cut_ms"] + s["compute_ms"] for s in part], [r[3] for r in res]))
-            for s, r in zip(part, res):
-                per_sample[(s["session"], s["utt"])][w].update({method: r[0], f"{method}_p": r[1], f"{method}_thr": r[2]})
+        for v in variants:
+            for method, name in (("Y3", "y3"), ("Y5", "y5")):
+                m = method_name(method, v)
+                res = [decided[(name, v)][(s["session"], s["utt"], w)] for s in part]
+                rows.append(method_row(m, w, part, [r[0] for r in res], [s["cut_ms"] + s["compute_ms"] for s in part],
+                                       [r[3] for r in res], scores=[r[1] for r in res]))
+                for s, r in zip(part, res):
+                    per_sample[(s["session"], s["utt"])][w].update({m: r[0], f"{m}_p": r[1], f"{m}_thr": r[2]})
     return rows, per_sample
+
+
+def model_methods(variants) -> list:
+    return [method_name(m, v) for v in variants for m in ("Y3", "Y5")]
 
 
 def render_apply(meta: dict, train: list, test: list, rows: list, per_sample: dict) -> str:
     sessions = sorted({s["session"] for s in test})
+    variants = meta.get("variants", ["full"])
+    sources = sorted({info.get("threshold_source", "?") for info in meta["models"].values()})
     lines = [f"# {HEADER}", ""]
     if meta.get("note"):
         lines += [f"**{meta['note']}**", ""]
     lines += [f"Model: eğitim oturumları {sorted({s['session'] for s in train})}. Test: {sessions} "
               f"(eğitimde KULLANILMADI), {len({(s['session'], s['utt']) for s in test})} konuşma; etiketler "
               f"{dict(sorted(Counter(s['label'] for s in test if s['window_ms'] == max(x['window_ms'] for x in test)).items()))}.",
-              "Eşikler modelden (Y3/Y5) ve eğitim verisinden (Y2 öğrenilen); test verisine göre AYARLANMADI.", ""]
-    lines += render_table(rows) + ["", "## Örnek başına kararlar (W750)", "",
-                                   "| oturum | utt | etiket | tiny metni | Y1 | Y2 öğr. | Y2 600 | Y3 (p) | Y4 | Y5 (p) |",
-                                   "|---|---|---|---|---|---|---|---|---|---|"]
+              f"Eşikler modelden (Y3/Y5; kaynak {', '.join(sources)}) ve eğitim verisinden (Y2 öğrenilen); "
+              "test verisine göre AYARLANMADI.", ""]
+    methods = model_methods(variants)
+    lines += render_table(rows) + ["", f"## Örnek başına kararlar ve P(interruption) (W{Y4_WINDOW_MS:g})", "",
+                                   "| oturum | utt | etiket | tiny metni | Y1 | Y2 öğr. | Y2 600 | Y4 | "
+                                   + " | ".join(f"{m} (p)" for m in methods) + " |",
+                                   "|---" * (8 + len(methods)) + "|"]
     short = {"INTERRUPT": "KES", "IGNORE": "devam"}
     for (session, utt), d in sorted(per_sample.items()):
         w = d.get(Y4_WINDOW_MS) or d[max(k for k in d if k != "sample")]
         s = d["sample"]
         lines.append(
             f"| {session} | {utt} | {s['label']} | {s.get('asr_text') or '-'} | {short[w['Y1']]} | "
-            f"{short[w['Y2 öğrenilen']]} | {short[w['Y2 sabit']]} | {short[w['Y3']]} ({w['Y3_p']:.2f}) | "
-            f"{short.get(w.get('Y4'), w.get('Y4', '-'))} | {short[w['Y5']]} ({w['Y5_p']:.2f}) |"
+            f"{short[w['Y2 öğrenilen']]} | {short[w['Y2 sabit']]} | {short.get(w.get('Y4'), w.get('Y4', '-'))} | "
+            + " | ".join(f"{short[w[m]]} ({w[f'{m}_p']:.2f})" for m in methods) + " |"
         )
+    lines += ["", "Tüm pencereler: `<rapor adı>_samples.csv`."]
     return "\n".join(lines) + "\n"
 
 
@@ -411,17 +464,18 @@ def main_apply(args) -> dict:
         raise SystemExit(f"test oturumları eğitimde de var: {overlap} (bu kayıtlar eğitimde kullanılmamalı)")
     fixed = float(SETTINGS.barge_in_min_duration_ms if args.y2_fixed_ms is None else args.y2_fixed_ms)
     judge = make_judge() if args.y4 else None
-    rows, per_sample = apply_rows(train, test, args.model_dir, meta["target_catch"], fixed, judge)
+    variants = meta.get("variants", ["full"])
+    rows, per_sample = apply_rows(train, test, args.model_dir, meta["target_catch"], fixed, judge, variants)
     report = render_apply(meta, train, test, rows, per_sample)
     print(report)
     name = f"{Path(args.model_dir).name}__{Path(args.apply).name}"
     path = write_outputs(args.out, name, report, rows)
-    write_rows_per_sample(args.out / f"{name}_samples.csv", per_sample)
+    write_rows_per_sample(args.out / f"{name}_samples.csv", per_sample, model_methods(variants))
     print(f"rapor: {path}")
     return {"rows": rows, "per_sample": per_sample, "report": report}
 
 
-def write_rows_per_sample(path: Path, per_sample: dict) -> None:
+def write_rows_per_sample(path: Path, per_sample: dict, methods=("Y3", "Y5")) -> None:
     """Örnek x pencere başına tüm kararlar (hata çözümlemesi için)."""
     out = []
     for (session, utt), entry in sorted(per_sample.items()):
@@ -431,7 +485,7 @@ def write_rows_per_sample(path: Path, per_sample: dict) -> None:
                         "asr_text": s.get("asr_text", ""), "voiced_ms": s["voiced_ms"],
                         "energy_max_db": s.get("energy_max_db"), **entry[w]})
     fields = ["session", "utt", "window_ms", "label", "asr_text", "voiced_ms", "energy_max_db", "Y1", "Y2 öğrenilen",
-              "Y2 sabit", "Y3", "Y3_p", "Y3_thr", "Y4", "y4_raw", "y4_response_ms", "Y5", "Y5_p", "Y5_thr"]
+              "Y2 sabit", "Y4", "y4_raw", "y4_response_ms"] + [f"{m}{k}" for m in methods for k in ("", "_p", "_thr")]
     tc.write_rows(path, out, fields)
 
 

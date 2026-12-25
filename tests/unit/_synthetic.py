@@ -43,7 +43,8 @@ def synthetic_samples(n_sessions=4, per_class=8, seed=0, windows=(300.0, 500.0, 
     return out
 
 
-def write_handmade_model(model_dir, threshold=0.5, voiced_split=400.0, windows=(300.0, 500.0, 750.0), note=None):
+def write_handmade_model(model_dir, threshold=0.5, voiced_split=400.0, windows=(300.0, 500.0, 750.0), note=None,
+                         variants=("full",)):
     """lightgbm'siz model klasörü: interruption skoru voiced_ms > voiced_split ise
     yüksek; Y5'te ayrıca ctx_prev_is_question = 1 skoru artırır (NaN: sol/düşük)."""
     import json
@@ -60,19 +61,23 @@ def write_handmade_model(model_dir, threshold=0.5, voiced_split=400.0, windows=(
 
     models = {}
     for name in ("y3", "y5"):
-        names = list(ft.variant_features(name, "full"))
-        trees = [stump(names, 1, "voiced_ms", voiced_split, -2.0, 2.0), stump(names, 0, "lex_onay", 0.5, 0.0, 1.5)]
-        if name == "y5":
-            trees.append(stump(names, 1, "ctx_prev_is_question", 0.5, 0.0, 1.0))
-        for w in windows:
-            key = f"{name}_full_all_w{w:g}"
-            (model_dir / f"{key}.json").write_text(json.dumps(
-                {"format": tm.FORMAT, "num_class": 3, "feature_names": names, "trees": trees}), encoding="utf-8")
-            models[key] = {"set": name, "variant": "full", "subset": "all", "window_ms": w, "json": f"{key}.json",
-                           "file": f"{key}.txt", "features": names, "threshold": threshold, "importance_gain": {}}
+        for variant in variants:
+            names = list(ft.variant_features(name, variant))
+            trees = [stump(names, 1, "voiced_ms", voiced_split, -2.0, 2.0), stump(names, 0, "lex_onay", 0.5, 0.0, 1.5)]
+            if name == "y5":
+                trees.append(stump(names, 1, "ctx_prev_is_question", 0.5, 0.0, 1.0))
+            if variant == "full":  # enerjili model enerjiye de bakar (varyantlar farklı skor versin)
+                trees.append(stump(names, 1, "energy_max_db", 45.0, -0.05, 0.05))
+            for w in windows:
+                key = f"{name}_{variant}_all_w{w:g}"
+                (model_dir / f"{key}.json").write_text(json.dumps(
+                    {"format": tm.FORMAT, "num_class": 3, "feature_names": names, "trees": trees}), encoding="utf-8")
+                models[key] = {"set": name, "variant": variant, "subset": "all", "window_ms": w, "json": f"{key}.json",
+                               "file": f"{key}.txt", "features": names, "threshold": threshold,
+                               "threshold_source": "stratified_5fold", "importance_gain": {}}
     meta = {"feature_version": ft.FEATURE_VERSION, "feature_signature": ft.feature_signature(),
             "feature_sets": {k: list(v) for k, v in ft.FEATURE_SETS.items()}, "classes": list(CLASSES),
-            "target_catch": 0.85, "models": models, "note": note, "variants": ["full"], "subsets": ["all"],
+            "target_catch": 0.85, "models": models, "note": note, "variants": list(variants), "subsets": ["all"],
             "data": {"n_utterances": 0, "sessions": {}, "labels": {}, "cue_types": {}}}
     (model_dir / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
     return model_dir
