@@ -149,5 +149,17 @@ class TestLiveMessages(_LiveCase):
         self.assertEqual(app.status({})["model"], {"klasor": "demo2", "not": "yalnızca demo, başarı ölçüsü değildir"})
 
 
+class TestAppEntry(unittest.TestCase):
+    def test_app_builds_live_app_without_oynat(self):
+        import argparse
+
+        import app
+
+        with mock.patch.object(live, "LiveApp") as cls:
+            made = app.build_app(argparse.Namespace(oynat=None, hiz=1.0), "bus")
+        cls.assert_called_once_with("bus")
+        self.assertIs(made, cls.return_value)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -92,7 +92,8 @@
     try {
       const r = await SDS.api("/api/baslat", { yontem: yontemSec.value });
       if (oynatSes) {
-        oynatSes.currentTime = Math.max(0, -(r.wav_epoch_offset_s || 0));
+        oynatSes.playbackRate = r.hiz || 1;
+        oynatSes.currentTime = Math.max(0, (r.baslangic_s || 0) - (r.wav_epoch_offset_s || 0));  // WAV = oturum saati - ofset
         oynatSes.play().catch(() => {});
       }
     } catch (hata) {
@@ -136,10 +137,10 @@
     }
     const satirlar = [];
     const karar = SDS.KARARLAR[k.decision] || k.decision;
-    satirlar.push(SDS.el("p", { sinif: "karar-sonuc", metin: karar }));
+    satirlar.push(SDS.el("p", { sinif: "karar-sonuc", metin: karar }),
+      SDS.el("p", { sinif: "kucuk soluk", metin: `${bilgi.kod} · ${bilgi.ad} · ${SDS.sure(k.elapsed_s)}` }));
     const dl = SDS.el("dl");
     const ekle = (ad, deger) => dl.append(SDS.el("dt", { metin: ad }), SDS.el("dd", { metin: deger }));
-    ekle("Yöntem", `${bilgi.kod} · ${bilgi.ad}`);
     if (k.source === "pre_audio") ekle("Durum", "asistan sesi başlamadan: yanıt iptal edildi");
     const ayrinti = k.strategy_details;
     if (bilgi.olasilik && ayrinti) {
@@ -159,7 +160,7 @@
           SDS.el("span", { sinif: "sayi", metin: p != null ? p.toFixed(2) : "–" })));
       }
       satirlar.push(bloklar);
-      ekle("Eşik", `${ayrinti.threshold.toFixed(2)}: söz kesme olasılığı eşiğe ulaşırsa KES`);
+      ekle("Eşik", `${ayrinti.threshold.toFixed(2)} (söz kesme ≥ eşik ise KES)`);
     } else if (k.source !== "pre_audio") {
       ekle("Olasılık", bilgi.id === "duration"
         ? `bu yöntem olasılık üretmez; sesli süre ${SDS.ms(k.voiced_ms)}, eşik ${SDS.ms(durum && durum.y2_esik_ms)}`
