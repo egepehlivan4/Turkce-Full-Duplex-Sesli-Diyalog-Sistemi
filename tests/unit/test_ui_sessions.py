@@ -43,6 +43,8 @@ class TestSessions(unittest.TestCase):
             self.assertIsNone(app.audio_path("../20990101_100000"))
             self.assertEqual(len(app.get_routes["/api/oturumlar"]({})["oturumlar"]), 2)
             self.assertEqual(app.get_routes["/api/oturum"]({"id": "20990101_100000"})["ses"], True)
+            with self.assertRaises(ApiError):
+                app.get_routes["/api/seviye"]({"oturum": "20990101_090000"})  # WAV yok
 
 
 if __name__ == "__main__":

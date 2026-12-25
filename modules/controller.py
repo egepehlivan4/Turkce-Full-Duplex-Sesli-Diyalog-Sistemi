@@ -268,8 +268,10 @@ class SessionRecorder:
         chunk = np.asarray(chunk, dtype=np.float32).reshape(-1)
         with self._lock:
             if self._first_mic_arrival is None:
-                self._first_mic_arrival = time.perf_counter()
+                # Önce uzunluk, sonra varış: ui_view kilitsiz okur (varış -> uzunluk).
+                arrival = time.perf_counter()
                 self._first_mic_samples = int(round(len(chunk) * self.sample_rate / sample_rate))
+                self._first_mic_arrival = arrival
             self._mic_chunks.append((chunk, sample_rate))
 
     @property
@@ -283,10 +285,25 @@ class SessionRecorder:
         değeri kullanır."""
         with self._lock:
             first_arrival, first_samples = self._first_mic_arrival, self._first_mic_samples
+        return self._offset_samples(first_arrival, first_samples)
+
+    def _offset_samples(self, first_arrival, first_samples) -> int | None:
         if first_arrival is None:
             return None
         silence_s = (first_arrival - self._session_start) - first_samples / self.sample_rate
         return max(0, int(round(silence_s * self.sample_rate)))
+
+    def ui_view(self, mic_from: int) -> tuple:
+        """Arayüzün ses seviyesi göstergesi için KİLİTSİZ okuma: (mikrofon
+        başlangıç ofseti (örnek; henüz yoksa None), mic_from'dan sonraki mikrofon
+        parçaları, hoparlör olayları, kesinti anları). Listelere yalnızca eklenir,
+        ilk varış alanları bir kez yazılır; CPython'da dilim/kopya alma atomiktir.
+        Kilit alınmaz ki ana (karar) thread'i add_mic_chunk'ta hiç beklemesin."""
+        first_arrival = self._first_mic_arrival  # önce varış: uzunluk ondan ÖNCE yazılır
+        offset = self._offset_samples(first_arrival, self._first_mic_samples)
+        if offset is None:
+            return None, [], [], []
+        return offset, self._mic_chunks[mic_from:], self._speaker_events[:], self._interrupts[:]
 
     def add_speaker_audio(self, played_at: float, audio: np.ndarray, sample_rate: int) -> None:
         offset_s = played_at - self._session_start
