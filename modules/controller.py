@@ -404,6 +404,10 @@ class Controller:
 
                 just_started = False
                 for event in self.vad.events:
+                    # Ses zamanına göre sıra: bu chunk'ta sonu olaydan ÖNCE
+                    # gelen pencereler olaydan önce değerlendirilir (ör.
+                    # 750 ms penceresi SPEECH_END'den önceyse kaybolmasın).
+                    self._advance_decision(upto_ms=event.timestamp_ms)
                     if event.kind == "SPEECH_START":
                         self._utt_id += 1
                     # audio_ms/onset_ms: ses akışına göre (mikrofonun ilk
@@ -533,8 +537,9 @@ class Controller:
 
     # --- karar pencereleri ------------------------------------------------
 
-    def _advance_decision(self) -> None:
-        """Sesi gelmiş pencereleri değerlendirir (ana thread, her chunk)."""
+    def _advance_decision(self, upto_ms: float | None = None) -> None:
+        """Sesi gelmiş pencereleri değerlendirir (ana thread, her chunk);
+        upto_ms: yalnızca sonu bu ses-akışı anına kadar olan pencereler."""
         self._drain_decision_asr()
         if not self.engine.active:
             return
@@ -545,7 +550,7 @@ class Controller:
             # assistant_finished) yeni karar tiny'si başlatılmaz; çalışmakta
             # olan deneme kesilmez, sonucu yine loglanır.
             self._schedule_decision_asr()
-        for window_ms in self.engine.due_windows():
+        for window_ms in self.engine.due_windows(upto_ms):
             self._evaluate_window(window_ms, TRIGGER_WINDOW)
 
     # --- karar için ASR ---------------------------------------------------
