@@ -452,6 +452,23 @@ default yöne; yoğun satırda |x| <= 1e-35f değerleri 0 (1e-35f float32
 sabiti). Testte LightGBM ile fark 0 (4 ayar, her biri 4400+ satır; eşiklerin
 tam kendisi ve bir ulp yanı dahil). `load_model_dir()` meta kontrolünü yapar.
 
+### Tek komut: `tools/train_and_compare.py`
+
+```bash
+python tools/train_and_compare.py              # results/compare/yonerge_tumu_ozet.md
+python tools/train_and_compare.py --name yonerge_aralik --y4
+```
+
+- `results/labels/*_yonerge.csv` olan ve `.jsonl` + `.wav`'ı bulunan tüm
+  oturumları bulur; eksik dosyalı/etiketsiz olanları adıyla yazar.
+- `train_classifier` (enerjili + enerjisiz); 10'dan az geçerli örnekli
+  oturumlar dışarıda (adı ve sayısı özette).
+- En az 2 oturum kaldıysa `compare_methods` (LOSO); tek oturumda
+  karşılaştırma yapılmaz, başarı oranı yazılmaz.
+- Tek sayfalık özet: az veri UYARILARI, W750 tablosu (yanlış susma, yakalama,
+  ROC-AUC; tümü ve SORUYU CEVAPLA hariç; enerjili ve enerjisiz), eşik kaynağı,
+  tam raporun yolu. Her adım ayrı süreçte (torch ve LightGBM ayrı).
+
 ### Demo modeli (`demo2`): yalnızca demo, başarı ölçüsü değildir
 
 Tek yönergeli oturumdan (20261225_215525) eğitilir; enerjili ve enerjisiz

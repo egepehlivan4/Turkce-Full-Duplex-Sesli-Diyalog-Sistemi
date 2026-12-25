@@ -153,6 +153,9 @@ cancel + stop() aynı kilit altında yapılır.
   hata). Sonuç kötüyse eşik/ayar test verisine göre OYNATILMAZ.
   20261225_120347 + 20261225_171548 (ege, 14 örnek) artık GÖRÜLDÜ: nihai
   test kümesi olarak kullanılmaz. Varsayılan canlı model `demo2`.
+- `tools/train_and_compare.py`: tüm geçerli yönergeli oturumlar -> eğit ->
+  karşılaştır (>= 2 oturum) -> `results/compare/<ad>_ozet.md`; adımlar ayrı
+  süreçte, az veri uyarıları özette korunur.
 - `modules/llm_judge.py` (Y4): yalnızca çevrimdışı (`compare_methods --y4`,
   W750). temperature 0; geçersiz çıktı/hata ayrı sayılır, oranların n'ine
   girmez. Önbellek results/llm_cache/. dataset.csv'de karar anındaki metinler
