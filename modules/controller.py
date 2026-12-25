@@ -639,8 +639,20 @@ class Controller:
             avg_logprob=result.avg_logprob if result else None,
             busy=record["busy"],
             error=record.get("error"),
+            unfinished=record.get("unfinished", False),
             windows_in_time={str(int(w)): ok for w, ok in sorted(record["windows"].items())},
         )
+
+    def _flush_decision_asr(self) -> None:
+        """Kapanışta: aktif konuşmanın ve sonucu henüz gelmemiş tüm karar ASR
+        denemelerini loglar (bitmemiş olanlar end_s=None, unfinished=true)."""
+        self._drain_decision_asr()
+        self._close_decision()
+        for (utt, at_ms), record in list(self._decision_asr_records.items()):
+            if not record["logged"]:
+                record["unfinished"] = record["finished_s"] is None
+                self._log_decision_asr(utt, at_ms, record)
+        self._decision_asr_records = {}
 
     def _close_decision(self) -> None:
         """Konuşmanın pencere izlemesini kapatır; bitmiş ASR denemelerini
@@ -1147,6 +1159,11 @@ class Controller:
             self._stop_workers()
         except Exception as exc:
             print(f"Worker kapatılırken hata: {exc}", file=sys.stderr)
+
+        try:
+            self._flush_decision_asr()
+        except Exception as exc:
+            print(f"Karar ASR kayıtları yazılırken hata: {exc}", file=sys.stderr)
 
         for label, closer in (
             ("StreamingASR", self.asr.close),

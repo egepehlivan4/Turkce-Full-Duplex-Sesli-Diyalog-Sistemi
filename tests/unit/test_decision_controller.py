@@ -223,6 +223,27 @@ class TestDecisionSummary(_Case):
         self.assertEqual(summary["pre_audio_latency_median_ms"], 300.0)
 
 
+class TestDecisionAsrLoggedOnShutdown(_Case):
+    def test_active_utterance_attempts_are_logged_at_shutdown(self):
+        """Ctrl+C anında süren (SPEECH_END'i gelmemiş) konuşmanın karar ASR
+        denemeleri de session_end'den önce loglanır."""
+        probs = [0.02] * 10 + [0.95] * 40  # konuşma oturum bitene kadar sürüyor
+        h = self.make(
+            strategy=DurationStrategy(min_duration_ms=600),
+            mic=ScriptedMic(0),
+            vad=ProbVAD(probs),
+            asr=FakeASR(texts=("birinci",), decision_delay_s=0.02),
+            llm_kwargs={"sentences": ("Uzun bir cevap cümlesi.",)},
+            tts_kwargs={"audio_s": 5.0},
+        )
+        records = self.speak_then_run(h, probs)
+        self.assertEqual([r for r in self.events(records, "vad_event") if r["kind"] == "SPEECH_END"], [])
+        attempts = self.events(records, "decision_asr")
+        self.assertEqual(sorted(r["at_ms"] for r in attempts), [300.0, 550.0], "kapanışta decision_asr yazılmadı")
+        names = [r["event"] for r in records]
+        self.assertLess(max(i for i, n in enumerate(names) if n == "decision_asr"), names.index("session_end"))
+
+
 class TestAssistantFinishedBeforeDecision(_Case):
     def test_assistant_stops_before_window_becomes_normal_turn(self):
         probs = _probs(3, 29, 70)
