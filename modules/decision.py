@@ -102,8 +102,13 @@ class DecisionEngine:
         vad_threshold: float = 0.5,
         asr_at_ms=(300, 550),
         buffer_s: float = 10.0,
+        lead_ms: float = 0.0,
     ):
+        """lead_ms: pencere W, ses zamanı onset+W-lead_ms'e ulaşınca
+        değerlendirilir (snapshot da o ana kadar kesilir); window_ms
+        loglarda nominal W kalır, gerçek kesim end_ms'tir."""
         self.sample_rate = sample_rate
+        self.lead_ms = float(lead_ms)
         self.windows_ms = tuple(sorted(float(w) for w in windows_ms))
         self.vad_threshold = vad_threshold
         self.asr_at_ms = tuple(sorted(float(a) for a in asr_at_ms))
@@ -116,6 +121,7 @@ class DecisionEngine:
         self._vad = []  # [(pencere_sonu_ms, olasılık)]
 
         self.onset_ms: float | None = None
+        self.start_ms: float | None = None  # konuşmanın SPEECH_START anı (ses akışı)
         self.utt = None
         self._evaluated = set()
         self._asr = []  # motora verilme sırasıyla AsrAttempt'ler
@@ -166,9 +172,12 @@ class DecisionEngine:
     def active(self) -> bool:
         return self.onset_ms is not None
 
-    def begin(self, utt, onset_ms: float) -> None:
+    def begin(self, utt, onset_ms: float, start_ms: float | None = None) -> None:
+        """start_ms: SPEECH_START'ın ses-akışı anı; kesimi bundan önceye
+        düşen pencere SPEECH_START anında (o ana kadarki sesle) değerlendirilir."""
         self.utt = utt
         self.onset_ms = float(onset_ms)
+        self.start_ms = float(start_ms) if start_ms is not None else None
         self._evaluated = set()
         self._asr = []
         self._scheduled = set()
@@ -176,6 +185,7 @@ class DecisionEngine:
     def end(self) -> None:
         self.utt = None
         self.onset_ms = None
+        self.start_ms = None
         self._evaluated = set()
         self._asr = []
         self._scheduled = set()
@@ -200,7 +210,15 @@ class DecisionEngine:
         if not self.active:
             return []
         limit = self.audio_ms if upto_ms is None else min(self.audio_ms, upto_ms)
-        return [w for w in self.windows_ms if w not in self._evaluated and self.onset_ms + w <= limit + 1e-6]
+        return [w for w in self.windows_ms if w not in self._evaluated and self.cut_ms(w) <= limit + 1e-6]
+
+    def cut_ms(self, window_ms: float) -> float:
+        """W penceresinin gerçek kesim anı (ses akışı): onset+W-lead; bu
+        SPEECH_START'tan önceye düşerse SPEECH_START anı."""
+        cut = self.onset_ms + float(window_ms) - self.lead_ms
+        if self.start_ms is not None:
+            cut = max(cut, self.start_ms)
+        return cut
 
     def pending_windows(self) -> list:
         if not self.active:
@@ -210,12 +228,13 @@ class DecisionEngine:
     def snapshot(
         self, window_ms: float, context: AssistantContext = EMPTY_CONTEXT, trigger: str = TRIGGER_WINDOW
     ) -> DecisionSnapshot:
-        """window_ms penceresinin snapshot'ı; yalnızca onset+window_ms'e
-        kadarki bilgiyi içerir. Pencere değerlendirilmiş olarak işaretlenir."""
+        """window_ms penceresinin snapshot'ı; yalnızca kesim anına
+        (cut_ms(window_ms), en fazla o ana kadar gelen ses) kadarki bilgiyi
+        içerir. Pencere değerlendirilmiş olarak işaretlenir."""
         if not self.active:
             raise RuntimeError("snapshot() için önce begin() çağrılmalı")
         window_ms = float(window_ms)
-        end_ms = min(self.onset_ms + window_ms, self.audio_ms)
+        end_ms = min(self.cut_ms(window_ms), self.audio_ms)
         if trigger == TRIGGER_WINDOW:
             self._evaluated.add(window_ms)
 

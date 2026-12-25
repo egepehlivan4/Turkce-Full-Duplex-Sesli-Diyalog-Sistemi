@@ -93,6 +93,39 @@ class TestSnapshot(unittest.TestCase):
         self.assertIsNone(engine.audio_to_wall(200.0))
 
 
+class TestDecisionLead(unittest.TestCase):
+    """Pencere W, ses zamanı onset+W-lead'e ulaşınca değerlendirilir ve
+    snapshot o ana kadarki sesi içerir; SPEECH_START'tan önceye düşen
+    kesim SPEECH_START anına çekilir. window_ms nominal kalır."""
+
+    def _engine(self):
+        engine = DecisionEngine(SR, lead_ms=30)
+        _feed(engine, [0.0] * 10 + [0.9] * 40)  # 50 x 32 ms = 1600 ms ses
+        engine.begin(utt=1, onset_ms=320.0, start_ms=608.0)  # SPEECH_START onset+288
+        return engine
+
+    def test_cut_points(self):
+        engine = self._engine()
+        self.assertEqual([engine.cut_ms(w) for w in (300, 500, 750)], [608.0, 790.0, 1040.0])
+
+    def test_snapshot_cut_at_lead_and_window_ms_nominal(self):
+        engine = self._engine()
+        snap = engine.snapshot(750)
+        self.assertEqual((snap.window_ms, snap.end_ms), (750.0, 1040.0))
+        self.assertEqual(len(snap.audio), int(720 * SR / 1000))
+        self.assertTrue(all(e <= 1040.0 + 1e-6 for e, _ in snap.vad_probs))
+
+    def test_window_before_speech_start_cut_at_speech_start(self):
+        snap = self._engine().snapshot(300)
+        self.assertEqual((snap.window_ms, snap.end_ms), (300.0, 608.0))
+
+    def test_due_when_audio_reaches_cut(self):
+        engine = DecisionEngine(SR, lead_ms=30)
+        _feed(engine, [0.9] * 24)  # 768 ms
+        engine.begin(utt=1, onset_ms=0.0, start_ms=288.0)
+        self.assertEqual(engine.due_windows(), [300.0, 500.0, 750.0])  # 750 -> 720 <= 768
+
+
 class TestAsrReason(unittest.TestCase):
     """asr_late yalnızca PLANLANMIŞ bir deneme yetişmediyse; hiç
     planlanmadıysa asr_reason=not_scheduled ve asr_late=false."""
