@@ -51,15 +51,54 @@ class TestLoso(unittest.TestCase):
             tc.fit = real_fit
         everyone = {"s0", "s1", "s2"}
         self.assertTrue(all(c < everyone for c in calls))  # hiçbir model test oturumunu görmüyor
-        # her dış kat: 2 iç model (2 oturum dışarıda) + 1 dış model (yalnızca test dışarıda)
-        self.assertEqual(sorted(len(everyone - c) for c in calls), [1] * 3 + [2] * 6)
+        # her dış kat: 2 eğitim oturumu (< 3) -> eşik için 5 katlı iç CV (5 model) + 1 dış model
+        self.assertEqual(len(calls), 3 * 6)
         self.assertEqual(len(rows), len(samples))
-        self.assertEqual({r["threshold_source"] for r in rows}, {"loso"})
+        self.assertEqual({r["threshold_source"] for r in rows}, {"stratified_5fold"})
 
-    def test_two_sessions_use_in_sample_inner_threshold(self):
-        samples = [s for s in synthetic_samples(n_sessions=2, per_class=4) if s["window_ms"] == 300.0]
-        rows = tc.loso(samples, ft.FEATURE_SETS["y5"], seed=0, target=0.85, rounds=10)
-        self.assertEqual({r["threshold_source"] for r in rows}, {"in_sample"})
+    def test_oof_probs_never_score_seen_rows(self):
+        samples = [s for s in synthetic_samples(n_sessions=4, per_class=4) if s["window_ms"] == 500.0]
+        names = ft.FEATURE_SETS["y3"]
+        X, y = tc._xy(samples, names)
+        col = list(names).index("cut_ms")
+        for groups, source in ((np.array([s["session"] for s in samples]), "session_cv"),
+                               (np.array(["tek"] * len(samples)), "stratified_5fold")):
+            seen, real_fit = [], tc.fit
+
+            def spy(Xf, yf, names_, seed, rounds=tc.NUM_ROUNDS):
+                model = real_fit(Xf, yf, names_, seed, rounds)
+                ids = {round(v, 6) for v in Xf[:, col]}
+
+                class Guard:  # tahmin edilen satır bu modelin eğitiminde olmamalı
+                    def predict(self, Xp):
+                        assert not ids & {round(v, 6) for v in Xp[:, col]}, "eğitim satırı tahmin edildi"
+                        return model.predict(Xp)
+
+                seen.append(len(yf))
+                return Guard()
+
+            tc.fit = spy
+            try:
+                probs, got = tc.oof_probs(X, y, groups, names, seed=0, rounds=10)
+            finally:
+                tc.fit = real_fit
+            self.assertEqual(got, source)
+            self.assertEqual(len(seen), 4 if source == "session_cv" else 5)
+            np.testing.assert_allclose(probs.sum(axis=1), 1.0)
+
+    def test_final_threshold_is_out_of_fold_not_in_sample(self):
+        samples = [s for s in synthetic_samples(n_sessions=1, per_class=8, seed=3) if s["window_ms"] == 750.0]
+        names = ft.FEATURE_SETS["y5"]
+        X, y = tc._xy(samples, names)
+        with tempfile.TemporaryDirectory() as tmp:
+            meta, _ = _quiet(tc.train, samples, Counter(), Path(tmp), seed=0, rounds=30)
+        info = meta["models"]["y5_full_all_w750"]
+        self.assertEqual(info["threshold_source"], "stratified_5fold")
+        probs, _ = tc.oof_probs(X, y, np.array(["s0"] * len(y)), names, seed=0, rounds=30)
+        expected, _ = tc.choose_threshold(probs[:, tc.INTERRUPTION], y, 0.85)
+        self.assertAlmostEqual(info["threshold"], round(expected, 6))
+        in_sample, _ = tc.choose_threshold(tc.fit(X, y, names, 0, 30).predict(X)[:, tc.INTERRUPTION], y, 0.85)
+        self.assertNotAlmostEqual(info["threshold"], round(in_sample, 6), places=4)
 
 
 class TestTrainAndLoad(unittest.TestCase):

@@ -6,8 +6,12 @@ Y1 (yalnızca VAD), Y2 (süre eşiği), Y3 (bağlamsız sınıflandırıcı) ve 
   Y1        SPEECH_START'ta her zaman keser; gecikme = SPEECH_START - onset
   Y2 öğr.   voiced_ms >= eşik; eşik Y3/Y5 ile AYNI oturum ayrımıyla (LOSO)
             yalnızca eğitim oturumlarında, yakalama >= hedef olan en yüksek eşik
+            (tc.choose_threshold). voiced_ms öğrenilmiş bir skor olmadığı için
+            eğitim örneklerindeki değeri zaten out-of-fold'dur.
   Y2 600    sabit eşik (BARGE_IN_MIN_DURATION_MS; canlı Y2); gecikme = kesim
-  Y3 / Y5   LOSO tahmini; gecikme = kesim + özellik süresi + tahmin süresi
+  Y3 / Y5   LOSO tahmini; eşik train_classifier.oof_threshold ile (eğitim
+            kısmının out-of-fold olasılıkları; >= 3 oturum oturum bazlı, daha
+            az sınıf dengeli 5 katlı); gecikme = kesim + özellik + tahmin
   Y4        (--y4) dil modeli hakemi (modules/llm_judge.py), yalnızca W750;
             gecikme = kesim + ölçülen yanıt süresi. Geçersiz çıktı ve hata ayrı
             sayılır; oranlar yalnızca geçerli cevaplı örneklerden (x/n'de n).
@@ -276,7 +280,8 @@ def render_header(meta: dict) -> list:
     lines = [f"# {HEADER}", "",
              f"Veri: {d['n_utterances']} konuşma, {len(d['sessions'])} oturum; etiketler {d['labels']}; "
              f"yönergeler {d['cue_types']}. Değerlendirme LOSO (oturum dışarıda), eşik hedefi yakalama >= "
-             f"%{100 * meta['target_catch']:.0f} (yalnızca eğitim oturumlarında)."]
+             f"%{100 * meta['target_catch']:.0f}: yalnızca eğitim oturumlarının out-of-fold olasılıklarından "
+             f"(>= {tc.GROUP_CV_MIN_SESSIONS} oturum: oturum bazlı iç CV; daha az: sınıf dengeli {tc.N_FOLDS} katlı)."]
     lines += [f"**UYARI:** {w}" for w in meta.get("warnings", [])]
     lines += ["", "Gecikme: onset'ten (ses akışı) karar anına; Y1 SPEECH_START, Y2 kesim, Y3/Y5 kesim + özellik + "
               "tahmin süresi, Y4 kesim + ölçülen LLM yanıt süresi. Ana döngü gecikmesi dahil DEĞİL (canlı ölçüm "

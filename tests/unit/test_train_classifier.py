@@ -60,6 +60,17 @@ class TestThreshold(unittest.TestCase):
         self.assertEqual(tc.choose_threshold(p, np.zeros_like(y), 0.85), (0.5, "no_interruption"))
 
 
+class TestStratifiedFolds(unittest.TestCase):
+    def test_balanced_and_reproducible(self):
+        y = np.array([0] * 9 + [1] * 16 + [2] * 7)  # demo verisinin sınıf sayıları
+        folds = tc.stratified_folds(y, 5, seed=0)
+        np.testing.assert_array_equal(folds, tc.stratified_folds(y, 5, seed=0))
+        self.assertEqual(sorted(np.bincount(folds)), [6, 6, 6, 7, 7])
+        for c in range(3):  # her sınıf katlara en fazla 1 farkla dağılır
+            per = np.bincount(folds[y == c], minlength=5)
+            self.assertLessEqual(per.max() - per.min(), 1)
+
+
 class TestSummary(unittest.TestCase):
     def test_no_warning_with_enough_data(self):
         summary = tc.data_summary(synthetic_samples(n_sessions=3, per_class=12, windows=(300.0,)), Counter())
@@ -139,7 +150,7 @@ class TestFromSession(unittest.TestCase):
             self.assertIn(long["asr_text"], ("evet", "dur"))  # Y4 için karar anındaki metin
             self.assertTrue(long["ctx_current_spoken"])  # asistanın o ana kadar söylediği
             self.assertFalse(math.isnan(long["ctx_ms_since_sentence_start"]))  # asistan konuşuyordu
-            self.assertEqual({m["threshold_source"] for m in meta["models"].values()}, {"in_sample"})
+            self.assertEqual({m["threshold_source"] for m in meta["models"].values()}, {"stratified_5fold"})
 
 
 if __name__ == "__main__":

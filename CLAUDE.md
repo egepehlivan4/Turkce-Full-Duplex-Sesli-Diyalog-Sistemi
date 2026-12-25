@@ -140,7 +140,9 @@ cancel + stop() aynı kilit altında yapılır.
   etiketler `results/labels/<oturum>_yonerge.csv` (labeler `yonerge`).
   Tek konuşmacı + yönerge = doğal veri DEĞİL; yalnızca hat denemesi.
 - `tools/train_classifier.py`: Y3/Y5 LightGBM, LOSO, eşik yalnızca eğitim
-  oturumlarında (iç LOSO) yakalama >= %85. torch ve LightGBM AYNI süreçte
+  verisinin out-of-fold olasılıklarından (>= 3 oturum: oturum bazlı iç CV;
+  daha az: sınıf dengeli 5 katlı; örneklem içi eşik YOK) yakalama >= %85; son
+  model tüm eğitim verisiyle. torch ve LightGBM AYNI süreçte
   çalışmaz (iki OpenMP; macOS'ta çöker): veri hazırlama (replay, torch) ana
   süreçte, eğitim `--from-dataset` ile alt süreçte; `lightgbm()` torch yüklü
   süreçte hata verir. LightGBM testleri `tests/unit/lgb_cases.py`, torch'suz

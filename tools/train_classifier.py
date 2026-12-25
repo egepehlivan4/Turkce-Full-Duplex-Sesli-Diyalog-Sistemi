@@ -10,9 +10,13 @@ replay_session.py, aynı DecisionEngine); her pencerenin snapshot'ından
 modules/features.extract ile özellik çıkarılır. Yalnızca SPEAK fazındaki,
 truncated olmayan, etiketli (unclear değil) konuşmalar.
 
-Değerlendirme oturum bazında (LOSO): her seferinde bir oturum dışarıda;
-INTERRUPT eşiği yalnızca eğitim kısmında (eğitim oturumları içinde yine LOSO
-ile tahmin), söz kesme yakalama >= hedef (%85) olacak en yüksek eşik.
+Değerlendirme oturum bazında (LOSO): her seferinde bir oturum dışarıda.
+
+INTERRUPT eşiği, modelin eğitildiği örneklerin KENDİ olasılıklarından değil,
+eğitim verisinin out-of-fold olasılıklarından seçilir (oof_probs): eğitimde
+>= 3 oturum varsa oturum bazlı iç çapraz doğrulama, daha azsa sınıf dengeli
+5 katlı. Söz kesme yakalama >= hedef (%85) olacak en yüksek eşik. Model
+(LOSO katında da, son modelde de) eğitim verisinin TAMAMIYLA kurulur.
 
 Çıktı: results/models/<ad>/
   meta.json            özellik listesi/sürümü/kod özeti, ayarlar, veri özeti,
@@ -65,6 +69,8 @@ DEMO_NOTE = "yalnızca demo, başarı ölçüsü değildir"
 MODELS_DIR = SETTINGS.base_dir / "results" / "models"
 LABELS_DIR = SETTINGS.base_dir / "results" / "labels"
 MIN_SAMPLES, MIN_SESSIONS = 100, 3
+GROUP_CV_MIN_SESSIONS = 3  # eşik için oturum bazlı iç CV; daha azsa sınıf dengeli katlar
+N_FOLDS = 5
 TARGET_CATCH = 0.85
 NUM_ROUNDS = 100
 SEED = 0
@@ -255,22 +261,50 @@ def choose_threshold(p_int: np.ndarray, y: np.ndarray, target: float) -> tuple:
     return float(scores[k - 1]), "ok"
 
 
-def _oof_probs(X, y, groups, names, seed, rounds) -> tuple:
-    """Gruplar (oturumlar) arası LOSO olasılıkları; tek grup varsa
-    örneklem içi (kaynak 'in_sample')."""
+def stratified_folds(y: np.ndarray, k: int, seed: int) -> np.ndarray:
+    """Sınıf dengeli kat numaraları (sklearn'süz): her sınıf karıştırılıp
+    katlara sırayla dağıtılır; sınıflar arası kaydırma katları dengeler."""
+    rng = np.random.default_rng(seed)
+    fold = np.empty(len(y), dtype=np.int64)
+    offset = 0
+    for c in np.unique(y):
+        idx = rng.permutation(np.flatnonzero(y == c))
+        fold[idx] = (np.arange(len(idx)) + offset) % k
+        offset += len(idx)
+    return fold
+
+
+def oof_probs(X, y, groups, names, seed, rounds) -> tuple:
+    """Eşik seçimi için out-of-fold olasılıklar: her örneğin olasılığı onu
+    GÖRMEMİŞ bir modelden. >= GROUP_CV_MIN_SESSIONS oturum: oturum bazlı
+    (kaynak 'session_cv'); daha az: sınıf dengeli N_FOLDS katlı
+    ('stratified_5fold'). Dönüş (olasılıklar, kaynak)."""
     unique = sorted(set(groups))
-    if len(unique) < 2:
-        return fit(X, y, names, seed, rounds).predict(X), "in_sample"
+    if len(unique) >= GROUP_CV_MIN_SESSIONS:
+        folds, source = np.array([unique.index(g) for g in groups]), "session_cv"
+    else:
+        k = min(N_FOLDS, len(y))
+        if k < 2:
+            raise ValueError(f"eşik için out-of-fold tahmin en az 2 örnek ister ({len(y)} var)")
+        folds, source = stratified_folds(y, k, seed), f"stratified_{k}fold"
     probs = np.zeros((len(y), len(CLASSES)))
-    for g in unique:
-        test = groups == g
+    for f in np.unique(folds):
+        test = folds == f
         probs[test] = fit(X[~test], y[~test], names, seed, rounds).predict(X[test])
-    return probs, "loso"
+    return probs, source
+
+
+def oof_threshold(X, y, groups, names, seed, target, rounds) -> tuple:
+    """(eşik, kaynak) out-of-fold olasılıklardan; interruption yoksa not."""
+    probs, source = oof_probs(X, y, groups, names, seed, rounds)
+    thr, note = choose_threshold(probs[:, INTERRUPTION], y, target)
+    return thr, source if note == "ok" else note
 
 
 def loso(samples: list, names, seed: int, target: float, rounds: int = NUM_ROUNDS) -> list:
-    """Dış LOSO: dışarıda bırakılan her oturum için eğitim kısmında (iç LOSO
-    ile) eşik seçilir, model eğitim kısmının tamamıyla kurulur."""
+    """Dış LOSO: dışarıda bırakılan her oturum için eşik yalnızca eğitim
+    kısmının out-of-fold olasılıklarından (oof_threshold), model eğitim
+    kısmının tamamıyla kurulur."""
     X, y = _xy(samples, names)
     groups = np.array([s["session"] for s in samples])
     out = []
@@ -278,8 +312,7 @@ def loso(samples: list, names, seed: int, target: float, rounds: int = NUM_ROUND
         test, train = groups == g, groups != g
         if not train.any():
             continue
-        inner, inner_src = _oof_probs(X[train], y[train], groups[train], names, seed, rounds)
-        thr, thr_note = choose_threshold(inner[:, INTERRUPTION], y[train], target)
+        thr, thr_source = oof_threshold(X[train], y[train], groups[train], names, seed, target, rounds)
         model = fit(X[train], y[train], names, seed, rounds)
         for i in np.flatnonzero(test):
             t0 = time.perf_counter()
@@ -294,7 +327,7 @@ def loso(samples: list, names, seed: int, target: float, rounds: int = NUM_ROUND
                     **{f"p_{c}": round(float(p[k]), 6) for k, c in enumerate(CLASSES)},
                     "pred_class": CLASSES[int(np.argmax(p))],
                     "threshold": round(thr, 6),
-                    "threshold_source": inner_src if thr_note == "ok" else thr_note,
+                    "threshold_source": thr_source,
                     "decision": "INTERRUPT" if p[INTERRUPTION] >= thr else "IGNORE",
                     "predict_ms": round(predict_ms, 3),
                 }
@@ -382,15 +415,9 @@ def train(samples: list, skipped: Counter, out_dir: Path, seed: int = SEED, targ
         fold_rows = loso(part, names, seed, target, rounds)
         oof_rows.extend(dict(r, set=name, variant=variant, subset=subset) for r in fold_rows)
         X, y = _xy(part, names)
-        model = fit(X, y, names, seed, rounds)
-        if fold_rows:  # son model eşiği: tüm verinin LOSO tahmininden
-            p_int = np.array([r["p_interruption"] for r in fold_rows])
-            y_oof = np.array([CLASSES.index(r["label"]) for r in fold_rows])
-            thr, note = choose_threshold(p_int, y_oof, target)
-            source = "loso" if note == "ok" else note
-        else:
-            thr, note = choose_threshold(model.predict(X)[:, INTERRUPTION], y, target)
-            source = "in_sample" if note == "ok" else note
+        model = fit(X, y, names, seed, rounds)  # son model: tüm eğitim verisi
+        groups = np.array([s["session"] for s in part])
+        thr, source = oof_threshold(X, y, groups, names, seed, target, rounds)  # eşik: out-of-fold'dan
         key = model_key(name, variant, subset, w)
         fname = f"{key}.txt"
         model.save_model(str(out_dir / fname))
@@ -450,7 +477,8 @@ def write_demo_info(out_dir: Path, meta: dict) -> None:
         f"({d['n_utterances']} konuşma; etiketler {d['labels']}; yönergeler {d['cue_types']}).",
         "",
         "Tek oturumla oturum bazında çapraz doğrulama yapılamaz: başarı oranı HESAPLANMADI ve YAZILMADI.",
-        "Eşikler eğitim verisinin kendisinden (örneklem içi) seçildi; gerçek başarı bundan düşük olabilir.",
+        "Eşikler out-of-fold olasılıklardan (tek oturum: sınıf dengeli 5 katlı) seçildi, modelin eğitildiği "
+        "örneklerin kendi olasılıklarından değil. Son model tüm eğitim verisiyle kuruldu.",
         "Amaç: canlı ve çevrimdışı hattın (tree_model, features, strateji, log) uçtan uca çalıştığını göstermek.",
         "",
         f"Oluşturma: {meta['created']}, git {meta['git_commit']}, özellik sürümü {meta['feature_version']}.",
@@ -466,7 +494,8 @@ def print_training(meta: dict, oof_rows_path: Path) -> None:
         print(f"NOT: {meta['note']}")
         rows = []  # demo: başarı oranı yazılmaz
     if not rows:
-        print("LOSO yok (tek oturum ya da demo): başarı oranı hesaplanmadı ve yazılmadı. Eşikler örneklem içi.")
+        print("LOSO yok (tek oturum ya da demo): başarı oranı hesaplanmadı ve yazılmadı. "
+              "Eşikler out-of-fold olasılıklardan (threshold_source).")
     for key, info in meta["models"].items():
         if not rows:
             print(f"{key:24s} eşik {info['threshold']:.3f} ({info['threshold_source']}); önemli: "
