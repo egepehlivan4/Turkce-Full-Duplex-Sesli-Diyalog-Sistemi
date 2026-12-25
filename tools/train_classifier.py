@@ -1,0 +1,511 @@
+"""
+Y3 (bağlamsız) ve Y5 (bağlama duyarlı) sınıflandırıcıları eğitir.
+
+  Y3 = akustik + ASR özellikleri, Y5 = Y3 + bağlam (aradaki TEK fark bağlam; H1).
+  LightGBM, 3 sınıf (backchannel / interruption / other), her karar penceresi
+  (300/500/750) için ayrı model, sabit seed, az veriye uygun küçük ağaçlar.
+
+Veri: etiketli oturumlar "never" stratejisiyle tekrar oynatılır (tools/
+replay_session.py, aynı DecisionEngine); her pencerenin snapshot'ından
+modules/features.extract ile özellik çıkarılır. Yalnızca SPEAK fazındaki,
+truncated olmayan, etiketli (unclear değil) konuşmalar.
+
+Değerlendirme oturum bazında (LOSO): her seferinde bir oturum dışarıda;
+INTERRUPT eşiği yalnızca eğitim kısmında (eğitim oturumları içinde yine LOSO
+ile tahmin), söz kesme yakalama >= hedef (%85) olacak en yüksek eşik.
+
+Çıktı: results/models/<ad>/
+  meta.json            özellik listesi/sürümü/kod özeti, ayarlar, veri özeti,
+                       eşikler, özellik önemleri, uyarılar
+  y3_w300.txt ...      LightGBM modelleri (tüm veriyle)
+  dataset.csv          örnekler (özellikler dahil; compare_methods.py okur)
+  oof.csv              LOSO tahminleri (dışarıda bırakılan oturum)
+
+Süreçler: veri (replay: silero/torch, whisper) bu süreçte hazırlanır ve
+dataset.csv'ye yazılır; LightGBM ayrı bir Python sürecinde eğitir
+(--from-dataset). Sebep: torch ve LightGBM farklı OpenMP kopyaları getirebilir
+(macOS'ta aynı süreçte "OMP: Error #15" ile çöker). LightGBM'i torch yüklü bir
+süreçte çağırmak açık hata verir.
+
+Çalıştırma:
+    python tools/train_classifier.py                       # etiketi olan tüm oturumlar
+    python tools/train_classifier.py 20270101_100000 20270102_100000 --labeler yonerge
+"""
+
+import argparse
+import csv
+import json
+import math
+import subprocess
+import sys
+import time
+from collections import Counter, defaultdict
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import evaluate as ev  # noqa: E402  (torch'suz)
+from config import SETTINGS  # noqa: E402
+from modules import features as ft  # noqa: E402
+
+# replay_session (-> modules.vad -> torch) yalnızca veri hazırlarken yüklenir.
+
+CLASSES = ("backchannel", "interruption", "other")
+INTERRUPTION = CLASSES.index("interruption")
+SETS = ("y3", "y5")
+MODELS_DIR = SETTINGS.base_dir / "results" / "models"
+LABELS_DIR = SETTINGS.base_dir / "results" / "labels"
+MIN_SAMPLES, MIN_SESSIONS = 100, 3
+TARGET_CATCH = 0.85
+NUM_ROUNDS = 100
+SEED = 0
+
+
+def lgb_params(seed: int, n_train: int) -> dict:
+    """Az veri: sığ ağaçlar, büyük yaprak alt sınırı, L2; deterministik."""
+    return {
+        "objective": "multiclass",
+        "num_class": len(CLASSES),
+        "learning_rate": 0.05,
+        "num_leaves": 7,
+        "max_depth": 3,
+        "min_data_in_leaf": max(2, min(10, n_train // 10)),
+        "min_sum_hessian_in_leaf": 1e-3,
+        "min_data_in_bin": 1,
+        "feature_fraction": 0.9,
+        "lambda_l2": 1.0,
+        "seed": seed,
+        "deterministic": True,
+        "force_row_wise": True,
+        "num_threads": 1,
+        "verbose": -1,
+    }
+
+
+class ModelMismatchError(RuntimeError):
+    """Kaydedilmiş model bu kodun özellik listesi/sürümüyle uyuşmuyor."""
+
+
+def lightgbm():
+    """LightGBM modülü; torch yüklü süreçte açık hata (OpenMP çakışması)."""
+    if "torch" in sys.modules:
+        raise RuntimeError(
+            "LightGBM, torch yüklü bir süreçte çalıştırılmaz (iki OpenMP kopyası; macOS'ta süreç çöker). "
+            "Eğitimi 'train_classifier.py --from-dataset <klasör>' ile ayrı süreçte çalıştırın."
+        )
+    import lightgbm as lgb
+
+    return lgb
+
+
+# --- veri ------------------------------------------------------------------
+
+
+def load_cue_types(files: list) -> dict:
+    out = {}
+    for path in files:
+        for row in ev.read_csv(path):
+            if row.get("cue_type"):
+                out[(row["session"], int(row["utt"]))] = row["cue_type"]
+    return out
+
+
+def session_samples(session, labels: dict, cue_types: dict, asr, vad_factory, skipped: Counter) -> list:
+    """Bir oturumun etiketli SPEAK konuşmaları x pencereler -> örnekler."""
+    import replay_session as rs
+
+    cfg = rs.session_config(session.start, {})
+    trace = rs.run_vad(session.mic, cfg, vad_factory)
+    snaps = {}
+
+    def hook(row, window_ms, snapshot):
+        snaps[(row["utt"], window_ms)] = snapshot
+
+    rows = rs.replay_session(session, cfg, "never", asr, trace=trace, on_snapshot=hook)
+    samples, seen = [], set()
+    for row in rows:
+        key = (session.name, row["live_utt"])
+        label = labels.get(key) if row["live_utt"] is not None else None
+        if label is None:
+            continue
+        seen.add(key)
+        if label not in CLASSES:
+            skipped[f"label_{label}"] += 1
+            continue
+        if row["phase"] != "speak":
+            skipped["not_speak"] += 1
+            continue
+        for w in cfg.windows_ms:
+            snap = snaps.get((row["utt"], w))
+            if snap is None:
+                skipped[f"no_snapshot_w{w:g}"] += 1
+                continue
+            if row["windows"].get(w, {}).get("truncated"):
+                skipped[f"truncated_w{w:g}"] += 1
+                continue
+            f = ft.extract(snap)
+            samples.append(
+                {
+                    "session": session.name,
+                    "utt": row["live_utt"],
+                    "window_ms": float(w),
+                    "label": label,
+                    "cue_type": cue_types.get(key, ""),
+                    "onset_ms": row["onset_ms"],
+                    "start_ms": row["start_ms"],
+                    "cut_ms": round(snap.end_ms - snap.onset_ms, 1),
+                    "voiced_ms": round(snap.voiced_ms, 1),
+                    "compute_ms": round(f.compute_ms, 3),
+                    **f.values,
+                }
+            )
+    for key in labels:
+        if key[0] == session.name and key not in seen and labels[key] in CLASSES:
+            skipped["label_without_replay_row"] += 1
+    return samples
+
+
+def build_dataset(stems: list, labels: dict, cue_types: dict, asr_factory, vad_factory=None) -> tuple:
+    import replay_session as rs
+
+    vad_factory = vad_factory or rs.make_vad
+    samples, skipped = [], Counter()
+    for stem in stems:
+        session = rs.load_session(stem)
+        samples.extend(session_samples(session, labels, cue_types, asr_factory(session), vad_factory, skipped))
+    return samples, skipped
+
+
+DATASET_META = ["session", "utt", "window_ms", "label", "cue_type", "onset_ms", "start_ms", "cut_ms", "voiced_ms",
+                "compute_ms"]
+
+
+def write_rows(path: Path, rows: list, fields: list) -> None:
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=fields, lineterminator="\n", extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def write_dataset(out_dir: Path, samples: list, skipped: Counter, settings: dict | None) -> None:
+    """dataset.csv + build.json (atlananlar, ayarlar): eğitim süreci bunları okur."""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    write_rows(out_dir / "dataset.csv", samples, DATASET_META + list(ft.FEATURE_SETS["y5"]))
+    build = {"skipped": dict(skipped), "settings": settings or {}}
+    (out_dir / "build.json").write_text(json.dumps(build, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def read_dataset(path: Path) -> list:
+    out = []
+    for row in ev.read_csv(path):
+        r = dict(row)
+        r["utt"] = int(r["utt"])
+        for k in ("window_ms", "onset_ms", "start_ms", "cut_ms", "voiced_ms", "compute_ms") + ft.FEATURE_SETS["y5"]:
+            r[k] = float(r[k]) if r[k] not in ("", "nan", None) else math.nan
+        out.append(r)
+    return out
+
+
+# --- model -----------------------------------------------------------------
+
+
+def _xy(samples: list, names) -> tuple:
+    X = np.array([[s[n] for n in names] for s in samples], dtype=np.float64)
+    y = np.array([CLASSES.index(s["label"]) for s in samples], dtype=np.int64)
+    return X, y
+
+
+def fit(X: np.ndarray, y: np.ndarray, names, seed: int, rounds: int = NUM_ROUNDS):
+    lgb = lightgbm()
+
+    counts = np.bincount(y, minlength=len(CLASSES)).astype(float)
+    present = counts > 0
+    weights = np.where(present[y], len(y) / (present.sum() * counts[y]), 0.0)  # dengeli sınıf ağırlığı
+    data = lgb.Dataset(X, label=y, weight=weights, feature_name=list(names), free_raw_data=False)
+    return lgb.train(lgb_params(seed, len(y)), data, num_boost_round=rounds)
+
+
+def choose_threshold(p_int: np.ndarray, y: np.ndarray, target: float) -> tuple:
+    """Söz kesme yakalaması >= target olan EN YÜKSEK eşik (en az yanlış
+    susma). Dönüş (eşik, kaynak notu)."""
+    scores = np.sort(p_int[y == INTERRUPTION])[::-1]
+    if len(scores) == 0:
+        return 0.5, "no_interruption"
+    k = math.ceil(target * len(scores))
+    return float(scores[k - 1]), "ok"
+
+
+def _oof_probs(X, y, groups, names, seed, rounds) -> tuple:
+    """Gruplar (oturumlar) arası LOSO olasılıkları; tek grup varsa
+    örneklem içi (kaynak 'in_sample')."""
+    unique = sorted(set(groups))
+    if len(unique) < 2:
+        return fit(X, y, names, seed, rounds).predict(X), "in_sample"
+    probs = np.zeros((len(y), len(CLASSES)))
+    for g in unique:
+        test = groups == g
+        probs[test] = fit(X[~test], y[~test], names, seed, rounds).predict(X[test])
+    return probs, "loso"
+
+
+def loso(samples: list, names, seed: int, target: float, rounds: int = NUM_ROUNDS) -> list:
+    """Dış LOSO: dışarıda bırakılan her oturum için eğitim kısmında (iç LOSO
+    ile) eşik seçilir, model eğitim kısmının tamamıyla kurulur."""
+    X, y = _xy(samples, names)
+    groups = np.array([s["session"] for s in samples])
+    out = []
+    for g in sorted(set(groups)):
+        test, train = groups == g, groups != g
+        if not train.any():
+            continue
+        inner, inner_src = _oof_probs(X[train], y[train], groups[train], names, seed, rounds)
+        thr, thr_note = choose_threshold(inner[:, INTERRUPTION], y[train], target)
+        model = fit(X[train], y[train], names, seed, rounds)
+        for i in np.flatnonzero(test):
+            t0 = time.perf_counter()
+            p = model.predict(X[i : i + 1])[0]
+            predict_ms = (time.perf_counter() - t0) * 1000.0
+            out.append(
+                {
+                    "session": samples[i]["session"],
+                    "utt": samples[i]["utt"],
+                    "window_ms": samples[i]["window_ms"],
+                    "label": samples[i]["label"],
+                    **{f"p_{c}": round(float(p[k]), 6) for k, c in enumerate(CLASSES)},
+                    "pred_class": CLASSES[int(np.argmax(p))],
+                    "threshold": round(thr, 6),
+                    "threshold_source": inner_src if thr_note == "ok" else thr_note,
+                    "decision": "INTERRUPT" if p[INTERRUPTION] >= thr else "IGNORE",
+                    "predict_ms": round(predict_ms, 3),
+                }
+            )
+    return out
+
+
+# --- kayıt / yükleme ---------------------------------------------------------
+
+
+def model_file(feature_set: str, window_ms: float) -> str:
+    return f"{feature_set}_w{window_ms:g}.txt"
+
+
+def load_models(model_dir: Path) -> tuple:
+    """(meta, {(set, W): Booster}). Özellik sürümü/listesi ya da features.py
+    kodu uyuşmazsa ModelMismatchError."""
+    lgb = lightgbm()
+
+    model_dir = Path(model_dir)
+    meta = json.loads((model_dir / "meta.json").read_text(encoding="utf-8"))
+    problems = []
+    if meta.get("feature_version") != ft.FEATURE_VERSION:
+        problems.append(f"feature_version {meta.get('feature_version')} != kod {ft.FEATURE_VERSION}")
+    if meta.get("feature_signature") != ft.feature_signature():
+        problems.append(
+            f"modules/features.py değişmiş (model {meta.get('feature_signature')}, kod {ft.feature_signature()})"
+        )
+    for name in SETS:
+        if list(meta.get("feature_sets", {}).get(name, [])) != list(ft.FEATURE_SETS[name]):
+            problems.append(f"{name} özellik listesi farklı")
+    if problems:
+        raise ModelMismatchError(f"{model_dir}: model bu kodla kullanılamaz, yeniden eğitin: " + "; ".join(problems))
+    models = {}
+    for key, info in meta["models"].items():
+        booster = lgb.Booster(model_file=str(model_dir / info["file"]))
+        if booster.feature_name() != list(ft.FEATURE_SETS[info["set"]]):
+            raise ModelMismatchError(f"{info['file']}: modelin özellik adları meta ile uyuşmuyor")
+        models[(info["set"], float(info["window_ms"]))] = booster
+    return meta, models
+
+
+def data_summary(samples: list, skipped: Counter) -> dict:
+    utts = {(s["session"], s["utt"]): s for s in samples}
+    return {
+        "n_utterances": len(utts),
+        "n_samples": len(samples),
+        "sessions": dict(Counter(s["session"] for s in utts.values())),
+        "labels": dict(Counter(s["label"] for s in utts.values())),
+        "cue_types": dict(Counter(s["cue_type"] or "-" for s in utts.values())),
+        "per_window": {f"{w:g}": n for w, n in sorted(Counter(s["window_ms"] for s in samples).items())},
+        "skipped": dict(skipped),
+    }
+
+
+def data_warnings(summary: dict) -> list:
+    out = []
+    if summary["n_utterances"] < MIN_SAMPLES:
+        out.append(f"yalnızca {summary['n_utterances']} örnek (< {MIN_SAMPLES})")
+    if len(summary["sessions"]) < MIN_SESSIONS:
+        out.append(f"yalnızca {len(summary['sessions'])} oturum (< {MIN_SESSIONS}); LOSO güvenilir değil")
+    missing = [c for c in CLASSES if not summary["labels"].get(c)]
+    if missing:
+        out.append(f"sınıf yok: {', '.join(missing)}")
+    return out
+
+
+def warn_banner(warnings: list) -> None:
+    if not warnings:
+        return
+    line = "!" * 72
+    print(f"\n{line}\nUYARI: SONUÇLAR GÜVENİLİR DEĞİL\n" + "\n".join(f"  - {w}" for w in warnings) + f"\n{line}\n")
+
+
+def train(samples: list, skipped: Counter, out_dir: Path, seed: int = SEED, target: float = TARGET_CATCH,
+          rounds: int = NUM_ROUNDS, settings: dict | None = None, write_data: bool = True) -> dict:
+    """LOSO + son modeller (LightGBM; torch'suz süreçte)."""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    summary = data_summary(samples, skipped)
+    warnings = data_warnings(summary)
+    warn_banner(warnings)
+    if not samples:
+        raise SystemExit("Eğitim örneği yok (etiketli SPEAK konuşması bulunamadı).")
+    if write_data:
+        write_dataset(out_dir, samples, skipped, settings)
+    windows = sorted({s["window_ms"] for s in samples})
+    oof_rows, models = [], {}
+    for w in windows:
+        part = [s for s in samples if s["window_ms"] == w]
+        for name in SETS:
+            names = ft.FEATURE_SETS[name]
+            fold_rows = loso(part, names, seed, target, rounds)
+            oof_rows.extend(dict(r, set=name) for r in fold_rows)
+            X, y = _xy(part, names)
+            model = fit(X, y, names, seed, rounds)
+            if fold_rows:  # son model eşiği: tüm verinin LOSO tahmininden
+                p_int = np.array([r["p_interruption"] for r in fold_rows])
+                y_oof = np.array([CLASSES.index(r["label"]) for r in fold_rows])
+                thr, note = choose_threshold(p_int, y_oof, target)
+                source = "loso" if note == "ok" else note
+            else:
+                thr, note = choose_threshold(model.predict(X)[:, INTERRUPTION], y, target)
+                source = "in_sample" if note == "ok" else note
+            fname = model_file(name, w)
+            model.save_model(str(out_dir / fname))
+            gain = model.feature_importance(importance_type="gain")
+            models[f"{name}_w{w:g}"] = {
+                "set": name,
+                "window_ms": w,
+                "file": fname,
+                "threshold": round(thr, 6),
+                "threshold_source": source,
+                "n_train": len(part),
+                "importance_gain": {n: round(float(g), 4) for n, g in sorted(zip(names, gain), key=lambda t: -t[1])},
+            }
+    write_rows(out_dir / "oof.csv", oof_rows, ["set", "session", "utt", "window_ms", "label", "p_backchannel",
+                                               "p_interruption", "p_other", "pred_class", "threshold",
+                                               "threshold_source", "decision", "predict_ms"])
+    lgb = lightgbm()
+    meta = {
+        "tool": "train_classifier",
+        "created": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "git_commit": (settings or {}).get("git_commit"),
+        "feature_version": ft.FEATURE_VERSION,
+        "feature_signature": ft.feature_signature(),
+        "feature_sets": {name: list(ft.FEATURE_SETS[name]) for name in SETS},
+        "classes": list(CLASSES),
+        "lightgbm_version": lgb.__version__,
+        "params": lgb_params(seed, 0) | {"min_data_in_leaf": "max(2, min(10, n_train // 10))"},
+        "num_rounds": rounds,
+        "seed": seed,
+        "target_catch": target,
+        "settings": settings or {},
+        "data": summary,
+        "warnings": warnings,
+        "models": models,
+    }
+    (out_dir / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    return meta
+
+
+def print_training(meta: dict, oof_rows_path: Path) -> None:
+    d = meta["data"]
+    print(f"örnek: {d['n_utterances']} konuşma, {len(d['sessions'])} oturum; etiket {d['labels']}; atlanan {d['skipped']}")
+    rows = ev.read_csv(oof_rows_path)
+    for key, info in meta["models"].items():
+        part = [r for r in rows if r["set"] == info["set"] and float(r["window_ms"]) == info["window_ms"]]
+        inter = [r for r in part if r["label"] == "interruption"]
+        back = [r for r in part if r["label"] == "backchannel"]
+        caught = sum(r["decision"] == "INTERRUPT" for r in inter)
+        false = sum(r["decision"] == "INTERRUPT" for r in back)
+        top = ", ".join(list(info["importance_gain"])[:3])
+        print(
+            f"{key:8s} eşik {info['threshold']:.3f} ({info['threshold_source']}); LOSO yakalama {caught}/{len(inter)}, "
+            f"yanlış susma {false}/{len(back)}; önemli: {top}"
+        )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(description="Y3/Y5 LightGBM sınıflandırıcı (LOSO).")
+    ap.add_argument("sessions", nargs="*", help="oturumlar (boş: etiket dosyalarındaki tüm oturumlar)")
+    ap.add_argument("--labels-dir", type=Path, default=LABELS_DIR)
+    ap.add_argument("--labeler", default=None, help="yalnızca bu etiketleyici (ör. yonerge); boş: uyuşan etiketler")
+    ap.add_argument("--name", default="default", help="results/models/<ad>")
+    ap.add_argument("--out", type=Path, default=MODELS_DIR)
+    ap.add_argument("--asr", choices=["model", "log", "none"], default="model",
+                    help="karar tiny'si: model (bu makinede, varsayılan), log, none")
+    ap.add_argument("--asr-latency-ms", type=float, default=150.0)
+    ap.add_argument("--seed", type=int, default=SEED)
+    ap.add_argument("--target-catch", type=float, default=TARGET_CATCH)
+    ap.add_argument("--rounds", type=int, default=NUM_ROUNDS)
+    ap.add_argument("--from-dataset", type=Path, default=None,
+                    help="(iç kullanım) bu klasördeki dataset.csv + build.json ile yalnızca eğit")
+    return ap
+
+
+def train_from_dataset(model_dir: Path, seed: int, target: float, rounds: int) -> dict:
+    model_dir = Path(model_dir)
+    build = json.loads((model_dir / "build.json").read_text(encoding="utf-8"))
+    samples = read_dataset(model_dir / "dataset.csv")
+    meta = train(samples, Counter(build["skipped"]), model_dir, seed, target, rounds, build["settings"], write_data=False)
+    print_training(meta, model_dir / "oof.csv")
+    warn_banner(meta["warnings"])
+    print(f"model: {model_dir}")
+    return meta
+
+
+def main(argv=None, vad_factory=None, model_asr=None) -> dict:
+    args = build_parser().parse_args(argv)
+    if args.from_dataset is not None:
+        return train_from_dataset(args.from_dataset, args.seed, args.target_catch, args.rounds)
+
+    import replay_session as rs
+    from modules.controller import read_git_commit
+
+    files = sorted(Path(args.labels_dir).glob("*.csv"))
+    labels, disagreements = ev.resolve_labels(ev.load_labels(files), args.labeler)
+    if disagreements:
+        print(f"UYARI: {disagreements} örnekte etiketleyiciler uyuşmuyor; bunlar atlandı")
+    names = args.sessions or sorted({s for s, _ in labels})
+    stems = [rs.resolve_stem(n) for n in names]
+    cache = {} if model_asr is None else {"_": model_asr}
+
+    def asr_factory(session):
+        if model_asr is not None and args.asr == "model":
+            return model_asr
+        return rs.make_asr(args.asr, session, rs.session_config(session.start, {}), args.asr_latency_ms, cache)
+
+    samples, skipped = build_dataset(stems, labels, load_cue_types(files), asr_factory, vad_factory)
+    if not samples:
+        warn_banner(data_warnings(data_summary(samples, skipped)))
+        raise SystemExit(f"Eğitim örneği yok (etiketli SPEAK konuşması bulunamadı); atlanan: {dict(skipped)}")
+    out_dir = Path(args.out) / args.name
+    settings = {"sessions": [s.name for s in stems], "labeler": args.labeler, "asr": args.asr,
+                "asr_latency_ms": args.asr_latency_ms, "replay_strategy": "never",
+                "git_commit": read_git_commit(SETTINGS.base_dir)}
+    write_dataset(out_dir, samples, skipped, settings)
+    # LightGBM ayrı süreçte: bu süreçte torch (silero) yüklü.
+    cmd = [sys.executable, str(Path(__file__).resolve()), "--from-dataset", str(out_dir), "--seed", str(args.seed),
+           "--target-catch", str(args.target_catch), "--rounds", str(args.rounds)]
+    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+    print(result.stdout, end="")
+    if result.returncode != 0:
+        print(result.stderr, file=sys.stderr, end="")
+        raise RuntimeError(f"eğitim süreci başarısız (çıkış {result.returncode})")
+    return json.loads((out_dir / "meta.json").read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    main()

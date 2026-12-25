@@ -570,8 +570,11 @@ class _Replayer:
     """Controller.run()'ın karar akışının ses-akışı zamanındaki karşılığı
     (karar: DecisionEngine + strateji; faz/bağlam: context.py)."""
 
-    def __init__(self, mic, trace, timeline, alignment, cfg, strategy_name, asr, live):
+    def __init__(self, mic, trace, timeline, alignment, cfg, strategy_name, asr, live, on_snapshot=None):
         self.mic = mic
+        # on_snapshot(row, window_ms, snapshot): her pencere snapshot'ı (ör.
+        # tools/train_classifier.py özellik çıkarmak için). Kararı etkilemez.
+        self.on_snapshot = on_snapshot
         self.trace = trace
         self.timeline = timeline
         self.alignment = alignment
@@ -744,6 +747,8 @@ class _Replayer:
             window_ms, context_at(self.timeline.turns, self.timeline.segments, t_cut), trigger=trigger
         )
         decision = self.strategy.on_window(snapshot)
+        if trigger == TRIGGER_WINDOW and self.on_snapshot is not None:
+            self.on_snapshot(self.row, window_ms, snapshot)
         if trigger == TRIGGER_WINDOW:
             self.row["windows"][window_ms] = {
                 "decision": decision,
@@ -842,9 +847,13 @@ def compare_onsets(rows: list, live: dict) -> dict:
     }
 
 
-def replay_session(session: SessionData, cfg: ReplayConfig, strategy: str, asr, trace=None) -> list:
+def replay_session(
+    session: SessionData, cfg: ReplayConfig, strategy: str, asr, trace=None, on_snapshot=None
+) -> list:
     trace = trace if trace is not None else run_vad(session.mic, cfg)
-    rows = _Replayer(session.mic, trace, session.timeline, session.alignment, cfg, strategy, asr, session.live).run()
+    rows = _Replayer(
+        session.mic, trace, session.timeline, session.alignment, cfg, strategy, asr, session.live, on_snapshot
+    ).run()
     warnings = ";".join(session_warnings(session.events, clock_residuals_ms(session.events, session.alignment)))
     for row in rows:
         row.update(
