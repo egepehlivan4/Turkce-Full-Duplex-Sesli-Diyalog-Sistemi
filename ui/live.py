@@ -213,10 +213,6 @@ class LiveApp(UiApp):
             return None
         return round(time.perf_counter() - c.logger.start, 3)
 
-    def audio_path(self, session: str):
-        path = self.sessions_dir / f"{Path(session).name}.wav"
-        return path if path.is_file() else None
-
     def status(self, query: dict) -> dict:
         model_note = None
         for name in ("context", "acoustic"):

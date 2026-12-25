@@ -12,6 +12,7 @@ import hmac
 import json
 import math
 import mimetypes
+import os
 import queue
 import secrets
 import sys
@@ -50,7 +51,9 @@ class ApiError(Exception):
 
 class UiServer(ThreadingHTTPServer):
     daemon_threads = True
-    allow_reuse_address = False  # Windows'ta aynı porta ikinci sunucu bağlanmasın
+    # POSIX: yeniden açılışta TIME_WAIT'teki porta bağlanabilsin (iki dinleyiciye izin vermez).
+    # Windows'ta SO_REUSEADDR başka bir sürecin aynı porta bağlanmasına izin verir: kapalı.
+    allow_reuse_address = os.name != "nt"
 
     def __init__(self, app, port: int = 8765, bus=None):
         """app: get_routes / post_routes sözlükleri ({yol: fonksiyon(sorgu
