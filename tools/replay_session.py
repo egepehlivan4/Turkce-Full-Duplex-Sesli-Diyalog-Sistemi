@@ -54,6 +54,7 @@ from modules.strategies import IGNORE, INTERRUPT, create_strategy
 
 SESSIONS_DIR = SETTINGS.base_dir / "results" / "sessions"
 REPLAY_DIR = SETTINGS.base_dir / "results" / "replay"
+CLOCK_GAP_WARN_MS = 100.0  # ses/log saat farkı bunu aşarsa oturum işaretlenir
 ONSET_MATCH_MS = 32.0  # tekrar/canlı onset'i en fazla bu kadar farklıysa aynı konuşma (bir VAD penceresi)
 DEFAULT_MS_PER_CHAR = 70.0  # eski log, tamamlanmış cümle yoksa (tahmin)
 
@@ -208,6 +209,19 @@ def clock_residuals_ms(events: list, alignment: Alignment) -> list:
         for e in events
         if e.get("event") == "vad_event" and e.get("audio_ms") is not None
     ]
+
+
+def session_warnings(events: list, residuals_ms: list) -> list:
+    """Oturumun güvenilirlik uyarıları: mic_overflow (kayıp örnek: sonraki
+    tüm ses/log hizası kayar) ve ses/log saat farkı > CLOCK_GAP_WARN_MS."""
+    out = []
+    overflow = sum(int(e.get("new") or 1) for e in events if e.get("event") == "mic_overflow")
+    if overflow:
+        out.append(f"mic_overflow={overflow}")
+    worst = max((abs(r) for r in residuals_ms), default=0.0)
+    if worst > CLOCK_GAP_WARN_MS:
+        out.append(f"clock_gap_ms={worst:.0f}")
+    return out
 
 
 # --- asistan zaman çizelgesi -------------------------------------------
@@ -828,8 +842,10 @@ def compare_onsets(rows: list, live: dict) -> dict:
 def replay_session(session: SessionData, cfg: ReplayConfig, strategy: str, asr, trace=None) -> list:
     trace = trace if trace is not None else run_vad(session.mic, cfg)
     rows = _Replayer(session.mic, trace, session.timeline, session.alignment, cfg, strategy, asr, session.live).run()
+    warnings = ";".join(session_warnings(session.events, clock_residuals_ms(session.events, session.alignment)))
     for row in rows:
         row.update(
+            session_warnings=warnings,
             session=session.name,
             strategy=strategy,
             applied_window_ms=cfg.decision_window_ms,
@@ -873,6 +889,7 @@ CSV_FIELDS = [
     "live_voiced_ms",
     "live_assistant_finished",
     "closed_by",
+    "session_warnings",
 ]
 
 
@@ -922,6 +939,8 @@ def print_report(session: SessionData, cfg: ReplayConfig, strategy: str, rows: l
             f"saat kontrolü (vad_event log - ses saati): medyan {statistics.median(residuals):.1f} ms, "
             f"min {min(residuals):.1f}, max {max(residuals):.1f}"
         )
+    for warning in session_warnings(session.events, residuals):
+        print(f"  UYARI: oturum {warning} (evaluate.py bu oturumu işaretler)")
     srcs = ", ".join(f"{k}={v}" for k, v in sorted(cfg.sources.items()) if v != "log")
     if srcs:
         print(f"logda olmayan/değiştirilen ayarlar: {srcs}")

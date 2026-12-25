@@ -133,10 +133,13 @@ def evaluate(replay_rows: list, labels: dict) -> list:
     """Ayar başına [tümü, truncated hariç] metrik satırları."""
     groups = defaultdict(list)
     sessions_by_config = defaultdict(set)  # ayar -> tekrar edilen oturumlar
+    flagged_by_config = defaultdict(dict)  # ayar -> {oturum: replay uyarıları}
     seen_by_config = defaultdict(set)  # ayar -> SPEAK satırı olan (oturum, canlı utt)
     for row in replay_rows:
         config = tuple(row[k] for k in CONFIG_KEYS)
         sessions_by_config[config].add(row["session"])
+        if row.get("session_warnings"):  # eski replay CSV'lerinde sütun yok
+            flagged_by_config[config][row["session"]] = row["session_warnings"]
         if row.get("phase") != "speak" or not row.get("live_utt"):
             continue
         key = (row["session"], int(float(row["live_utt"])))
@@ -163,6 +166,7 @@ def evaluate(replay_rows: list, labels: dict) -> list:
             )
             out.update(
                 subset=subset,
+                flagged_sessions=";".join(f"{s}({w})" for s, w in sorted(flagged_by_config[config].items())),
                 n_labels_missing=len(missing),
                 labels_missing=";".join(f"{s}:{u}" for s, u in missing),
                 n_labeled=len(chosen),
@@ -212,6 +216,8 @@ def print_table(results: list) -> None:
         )
     print("oranlar: x/n %oran [%95 Wilson]; belirsiz etiketler ve karar verilmeyenler oranlara girmez")
     for r in results:
+        if r["subset"] == "all" and r["flagged_sessions"]:
+            print(f"UYARI: {r['strategy']} W{r['applied_window_ms']}: işaretli oturumlar: {r['flagged_sessions']}")
         if r["subset"] == "all" and r["n_labels_missing"]:
             print(
                 f"UYARI: {r['strategy']} W{r['applied_window_ms']}: tekrarda SPEAK satırı olmayan "
@@ -222,7 +228,8 @@ def print_table(results: list) -> None:
 def write_results(results: list, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fields = list(CONFIG_KEYS) + [
-        "subset", "n_labeled", "n_decided", "n_undecided", "n_truncated", "n_labels_missing", "labels_missing"
+        "subset", "n_labeled", "n_decided", "n_undecided", "n_truncated", "n_labels_missing", "labels_missing",
+        "flagged_sessions",
     ]
     for name, _, _ in RATES:
         fields += [f"{name}_x", f"{name}_n", f"{name}_rate", f"{name}_ci_low", f"{name}_ci_high"]

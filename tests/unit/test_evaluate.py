@@ -94,6 +94,15 @@ class TestEvaluate(unittest.TestCase):
         self.assertEqual(all_["n_labels_missing"], 2)
         self.assertEqual(all_["labels_missing"], "s1:2;s1:3")
 
+    def test_flagged_sessions_reported(self):
+        labels = {("s1", 1): "backchannel", ("s2", 1): "backchannel"}
+        rows = [_row(1, "IGNORE", 720, session_warnings="mic_overflow=3"),
+                _row(1, "IGNORE", 720, session="s2", session_warnings="")]
+        all_, _ = ev.evaluate(rows, labels)
+        self.assertEqual(all_["flagged_sessions"], "s1(mic_overflow=3)")
+        old_rows = [_row(1, "IGNORE", 720)]  # eski replay CSV'si: sütun yok
+        self.assertEqual(ev.evaluate(old_rows, labels)[0]["flagged_sessions"], "")
+
     def test_configs_are_separate(self):
         labels = {("s1", 1): "backchannel"}
         rows = [_row(1, "INTERRUPT", 288, strategy="vad_only"), _row(1, "IGNORE", 720)]
