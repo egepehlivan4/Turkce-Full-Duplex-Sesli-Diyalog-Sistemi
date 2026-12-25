@@ -52,15 +52,40 @@ def turkish_lower(text: str) -> str:
 
 def is_question(text: str | None) -> bool:
     """Soru işareti, ayrı yazılan soru eki (mı/mi/mu/mü ve halleri) ya da
-    bir soru kelimesi varsa True."""
+    bir soru kelimesi varsa True. Ünlem kuran "ne" ("Ne yazık ki", "Ne
+    güzel", "Ne kadar güzel") ve "ne ... ne" bağlacı soru sayılmaz."""
     if not text:
         return False
     if "?" in text:
         return True
-    for token in _TOKEN_RE.findall(turkish_lower(text)):
-        if token in QUESTION_WORDS or _QUESTION_PARTICLE_RE.match(token):
+    tokens = _TOKEN_RE.findall(turkish_lower(text))
+    correlative_ne = tokens.count("ne") >= 2  # "ne ... ne (de)" bağlacı
+    for i, token in enumerate(tokens):
+        if _QUESTION_PARTICLE_RE.match(token):
             return True
+        if token not in QUESTION_WORDS:
+            continue
+        if token == "ne" and (correlative_ne or _is_exclamatory_ne(tokens, i)):
+            continue
+        return True
     return False
+
+
+# "ne"den sonra gelince ünlem kuran kelimeler: "Ne yazık ki", "Ne güzel",
+# "Ne mutlu", "Ne kadar güzel" ... ("ne kadar sürer", "ne zaman" soru kalır).
+_EXCLAMATORY_AFTER_NE = frozenset(
+    {
+        "yazık", "güzel", "hoş", "harika", "mutlu", "iyi", "şahane", "tatlı", "kötü", "acı",
+        "şanslı", "talihsiz", "ayıp", "mükemmel", "büyük", "çok", "şaşırtıcı", "garip", "tuhaf",
+    }
+)
+
+
+def _is_exclamatory_ne(tokens: list, i: int) -> bool:
+    nxt = tokens[i + 1] if i + 1 < len(tokens) else None
+    if nxt in _EXCLAMATORY_AFTER_NE:
+        return True
+    return nxt == "kadar" and i + 2 < len(tokens) and tokens[i + 2] in _EXCLAMATORY_AFTER_NE
 
 
 @dataclass(frozen=True)

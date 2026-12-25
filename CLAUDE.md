@@ -109,10 +109,9 @@ cancel + stop() aynı kilit altında yapılır.
 - Bağlamda `prev_sentence` yalnızca asistanın AYNI turunda tamamlanan
   önceki cümledir; turun ilk cümlesinde None (araya kullanıcı turu
   girdiği için önceki turun sorusu taşınmaz).
-- `is_question` (modules/context.py) tek başına "ne" kelimesini soru
-  sayar: "Ne yazık ki gelemem", "Ne güzel", "ne ... ne" yanlışlıkla soru
-  olur. Y2 bunu kullanmaz; Y5'ten (bağlama duyarlı sınıflandırıcı) ÖNCE
-  ele alınacak.
+- `is_question` (modules/context.py): ünlem kuran "ne" ("Ne yazık ki",
+  "Ne güzel", "Ne kadar güzel") ve "ne ... ne" bağlacı soru sayılmaz
+  (kelime listesi sınırlı; "Ne kadar sürer" soru kalır).
 - `vad_event.audio_ms`/`onset_ms` mikrofonun ilk örneğine göredir;
   oturum WAV'ının başındaki (ısınma süresi kadar) sessizlik dolgusu
   bu sayılara dahil değildir.
