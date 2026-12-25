@@ -21,7 +21,7 @@ Tek başına çalıştırma (sentetik örnek):
 """
 
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -30,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from modules.context import EMPTY_CONTEXT, AssistantContext
 
 TRIGGER_WINDOW = "window"
+PRE_ONSET_MS = 500.0  # snapshot.pre_audio uzunluğu (gürültü tabanı)
 TRIGGER_SPEECH_END = "speech_end"
 
 
@@ -64,6 +65,9 @@ class DecisionSnapshot:
     # "not_scheduled" (karar verildiği için hiç planlanmadı), "not_due"
     # (pencereden önce bir ASR anı yok); asr varsa None.
     asr_reason: str | None = None
+    # onset'ten ÖNCEKİ en fazla PRE_ONSET_MS ses (gürültü tabanı için; geçmiş
+    # bilgi, sızıntı değil). Tampon/akış başında daha kısa olabilir.
+    pre_audio: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=np.float32))
 
     def summary(self) -> dict:
         """Log için kısa özet (ses ve olasılık dizisi hariç)."""
@@ -247,6 +251,8 @@ class DecisionEngine:
 
         audio = self.audio_between(self.onset_ms, end_ms)
         audio.setflags(write=False)
+        pre_audio = self.audio_between(self.onset_ms - PRE_ONSET_MS, self.onset_ms)
+        pre_audio.setflags(write=False)
         probs = tuple((e, p) for e, p in self._vad if self.onset_ms < e <= end_ms + 1e-6)
         voiced = [e for e, p in probs if p >= self.vad_threshold]
         voiced_ms = (voiced[-1] - self.onset_ms) if voiced else 0.0
@@ -283,6 +289,7 @@ class DecisionEngine:
             context=context,
             trigger=trigger,
             asr_reason=asr_reason,
+            pre_audio=pre_audio,
         )
 
 
