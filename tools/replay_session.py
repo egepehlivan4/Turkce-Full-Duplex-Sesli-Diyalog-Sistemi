@@ -549,8 +549,9 @@ class ModelAsr:
 # --- tekrar oynatma ------------------------------------------------------
 
 
-def make_strategy(name: str, cfg: ReplayConfig):
-    strategy = create_strategy(name)
+def make_strategy(name: str, cfg: ReplayConfig, model_dir=None):
+    """model_dir: Y3/Y5 modeli (None: config BARGE_IN_MODEL_DIR)."""
+    strategy = create_strategy(name, model_dir=model_dir, required_windows=(cfg.decision_window_ms,))
     if hasattr(strategy, "min_duration_ms"):
         strategy.min_duration_ms = float(cfg.min_duration_ms)
     return strategy
@@ -570,7 +571,8 @@ class _Replayer:
     """Controller.run()'ın karar akışının ses-akışı zamanındaki karşılığı
     (karar: DecisionEngine + strateji; faz/bağlam: context.py)."""
 
-    def __init__(self, mic, trace, timeline, alignment, cfg, strategy_name, asr, live, on_snapshot=None):
+    def __init__(self, mic, trace, timeline, alignment, cfg, strategy_name, asr, live, on_snapshot=None,
+                 model_dir=None):
         self.mic = mic
         # on_snapshot(row, window_ms, snapshot): her pencere snapshot'ı (ör.
         # tools/train_classifier.py özellik çıkarmak için). Kararı etkilemez.
@@ -579,7 +581,7 @@ class _Replayer:
         self.timeline = timeline
         self.alignment = alignment
         self.cfg = cfg
-        self.strategy = make_strategy(strategy_name, cfg)
+        self.strategy = make_strategy(strategy_name, cfg, model_dir)
         self.asr = asr
         self.live = sorted((u for u in live.values() if u["onset_ms"] is not None), key=lambda u: u["onset_ms"])
         self.used_live = set()
@@ -670,6 +672,8 @@ class _Replayer:
             # Rapor için canlı gecikme: onset'ten (callback saati) kararın
             # işlendiği ana, ana döngü gecikmesi DAHİL (decision_latency_ms).
             "live_decision_latency_ms": live["latency_ms"] if live else None,
+            "p_interruption": None,  # Y3/Y5: uygulanan penceredeki olasılık ve eşik
+            "model_threshold": None,
         }
 
     def _speech_start(self, start_ms, onset_ms):
@@ -749,6 +753,10 @@ class _Replayer:
         decision = self.strategy.on_window(snapshot)
         if trigger == TRIGGER_WINDOW and self.on_snapshot is not None:
             self.on_snapshot(self.row, window_ms, snapshot)
+        details = getattr(self.strategy, "last_details", None)
+        if details is not None and (trigger == TRIGGER_SPEECH_END or window_ms == self.cfg.decision_window_ms):
+            self.row["p_interruption"] = details.get("p_interruption")
+            self.row["model_threshold"] = details.get("threshold")
         if trigger == TRIGGER_WINDOW:
             self.row["windows"][window_ms] = {
                 "decision": decision,
@@ -848,12 +856,15 @@ def compare_onsets(rows: list, live: dict) -> dict:
 
 
 def replay_session(
-    session: SessionData, cfg: ReplayConfig, strategy: str, asr, trace=None, on_snapshot=None
+    session: SessionData, cfg: ReplayConfig, strategy: str, asr, trace=None, on_snapshot=None, model_dir=None
 ) -> list:
     trace = trace if trace is not None else run_vad(session.mic, cfg)
-    rows = _Replayer(
-        session.mic, trace, session.timeline, session.alignment, cfg, strategy, asr, session.live, on_snapshot
-    ).run()
+    replayer = _Replayer(
+        session.mic, trace, session.timeline, session.alignment, cfg, strategy, asr, session.live, on_snapshot,
+        model_dir,
+    )
+    rows = replayer.run()
+    model = getattr(replayer.strategy, "model_dir", None)
     warnings = ";".join(session_warnings(session.events, clock_residuals_ms(session.events, session.alignment)))
     for row in rows:
         row.update(
@@ -866,6 +877,7 @@ def replay_session(
             asr_at_ms="/".join(_fmt(a) for a in cfg.asr_at_ms),
             min_duration_ms=cfg.min_duration_ms,
             asr_source=asr.name,
+            model=Path(model).name if model is not None else "",
         )
     return rows
 
@@ -875,6 +887,7 @@ def replay_session(
 CSV_FIELDS = [
     "session",
     "strategy",
+    "model",
     "applied_window_ms",
     "lead_ms",
     "asr_at_ms",
@@ -905,6 +918,8 @@ CSV_FIELDS = [
     "live_decision_latency_ms",
     "closed_by",
     "session_warnings",
+    "p_interruption",
+    "model_threshold",
 ]
 
 
@@ -923,7 +938,8 @@ def write_csv(rows: list, windows_ms: tuple, path: Path) -> None:
             writer.writerow(out)
 
 
-def output_path(out_dir: Path, session: str, strategy: str, cfg: ReplayConfig, asr_name: str) -> Path:
+def output_path(out_dir: Path, session: str, strategy: str, cfg: ReplayConfig, asr_name: str, model: str = "") -> Path:
+    strategy = f"{strategy}-{model}" if model else strategy
     tag = (
         f"{session}__{strategy}__w{_fmt(cfg.decision_window_ms)}_lead{_fmt(cfg.lead_ms)}"
         f"_asr{'-'.join(_fmt(a) for a in cfg.asr_at_ms)}_min{_fmt(cfg.min_duration_ms)}_{asr_name}"
@@ -1007,6 +1023,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--min-duration", type=float, default=None, help="BARGE_IN_MIN_DURATION_MS (duration)")
     p.add_argument("--asr", choices=("log", "model", "none"), default="log", help="karar ASR kaynağı")
     p.add_argument("--asr-latency-ms", type=float, default=150.0, help="--asr model için sanal gecikme")
+    p.add_argument("--model-dir", type=Path, default=None,
+                   help="acoustic/context (Y3/Y5) modeli; varsayılan BARGE_IN_MODEL_DIR")
     p.add_argument("--out", type=Path, default=REPLAY_DIR, help="CSV klasörü")
     p.add_argument("--no-write", action="store_true", help="CSV yazma")
     return p
@@ -1048,11 +1066,11 @@ def main(argv=None, vad_factory=make_vad, model_asr=None) -> list:
                     asr = model_asr
                 else:
                     asr = make_asr(args.asr, session, cfg, args.asr_latency_ms, model_cache)
-                rows = replay_session(session, cfg, strategy, asr, trace=trace)
+                rows = replay_session(session, cfg, strategy, asr, trace=trace, model_dir=args.model_dir)
                 onsets = compare_onsets(rows, session.live)
                 print_report(session, cfg, strategy, rows, onsets, residuals)
                 if not args.no_write:
-                    path = output_path(args.out, session.name, strategy, cfg, asr.name)
+                    path = output_path(args.out, session.name, strategy, cfg, asr.name, rows[0]["model"] if rows else "")
                     write_csv(rows, cfg.windows_ms, path)
                     print(f"CSV: {path}")
                 all_rows.extend(rows)

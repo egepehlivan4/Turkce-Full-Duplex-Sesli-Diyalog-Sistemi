@@ -56,9 +56,14 @@ cancel + stop() aynı kilit altında yapılır.
 - Yöntemler:
   - Y1 yalnızca VAD (mevcut `vad_only`)
   - Y2 süre eşiği
-  - Y3 bağlamsız sınıflandırıcı
-  - Y4 LLM hakemi
-  - Y5 bağlama duyarlı sınıflandırıcı
+  - Y3 bağlamsız sınıflandırıcı (`acoustic`)
+  - Y4 LLM hakemi (yalnızca çevrimdışı, `modules/llm_judge.py`)
+  - Y5 bağlama duyarlı sınıflandırıcı (`context`)
+- Y3/Y5 canlıda: `BARGE_IN_MODEL_DIR` (config), `tree_model` + `features`;
+  INTERRUPT yalnızca P(interruption) >= modeldeki eşik. Model yoksa/uyuşmuyorsa
+  açılışta RuntimeError, başka stratejiye GEÇİLMEZ. Olasılıklar/eşik/süreler
+  `strategy_details` olarak loglanır. Replay `--model-dir`; compare `--apply`
+  aynı ağaç yolunu kullanır (karar eşitliği testli).
 - Karar pencereleri: 300 / 500 / 750 ms, kullanıcı sesinin GERÇEK
   başlangıcından itibaren (log'daki `vad_event.onset_ms`, SPEECH_START
   anı değil).

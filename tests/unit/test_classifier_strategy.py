@@ -1,0 +1,134 @@
+"""Y3 (acoustic) / Y5 (context) canlı stratejileri: elle yazılmış ağaç modeli
+(lightgbm'siz). Controller logu ve replay = compare --apply kararları."""
+
+import contextlib
+import csv
+import io
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+import compare_methods as cm  # noqa: E402
+import replay_session as rs  # noqa: E402
+import train_classifier as tc  # noqa: E402
+from _synthetic import write_handmade_model  # noqa: E402
+from modules.context import AssistantContext  # noqa: E402
+from modules.decision import AsrAttempt, DecisionEngine  # noqa: E402
+from modules.strategies import IGNORE, INTERRUPT, ContextStrategy, create_strategy  # noqa: E402
+from test_decision_controller import ProbVAD, _Case, _probs  # noqa: E402
+from test_replay import MIC0, SR, EnergyVAD, _assistant, _live_vad_events, _mic, _start, _write_session  # noqa: E402
+
+
+def _snapshot(speech_ms: float, window=750, context=None):
+    engine = DecisionEngine(SR, lead_ms=30)
+    total = 2000
+    for i in range(0, total * 16, 320):
+        t = i / 16
+        x = 0.2 if 1000 <= t < 1000 + speech_ms else 0.001
+        engine.push_audio(np.full(320, x, dtype=np.float32), i / SR)
+        if (i // 320) % 2:
+            end = (i + 320) / 16
+            engine.push_vad(end, 0.9 if 1000 < end <= 1000 + speech_ms else 0.05)
+    engine.begin(1, 1000.0, 1250.0)
+    engine.add_asr(AsrAttempt(300, "hı hı", 0.1, -0.3, 40, 0.0, 0.0))
+    return engine.snapshot(window, context or AssistantContext("Kaydınız var mı?", "Kaydınız", 1, 500.0, True, False))
+
+
+class TestStrategy(unittest.TestCase):
+    def test_decision_follows_threshold_and_logs_details(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            model_dir = write_handmade_model(Path(tmp) / "m")
+            s = create_strategy("context", model_dir=model_dir)
+            self.assertIsInstance(s, ContextStrategy)
+            self.assertEqual(s.on_window(_snapshot(600)), INTERRUPT)  # voiced 600 > 400
+            d = s.last_details
+            self.assertGreaterEqual(d["p_interruption"], d["threshold"])
+            self.assertEqual(set(d), {"model_window_ms", "p_backchannel", "p_interruption", "p_other", "threshold",
+                                      "feature_ms", "predict_ms"})
+            self.assertEqual(s.on_window(_snapshot(200)), IGNORE)
+            self.assertLess(s.last_details["p_interruption"], s.last_details["threshold"])
+            # backchannel olasılığı en yüksek olsa da yalnızca P(interruption) eşiğe bakılır
+            strict = create_strategy("acoustic", model_dir=write_handmade_model(Path(tmp) / "s", threshold=0.99))
+            self.assertEqual(strict.on_window(_snapshot(600)), IGNORE)
+            self.assertEqual(s.model_window(612.0), 750.0)  # SPEECH_END ile erken karar: beklenen pencere
+            self.assertEqual(s.describe()["model_thresholds"], {"300": 0.5, "500": 0.5, "750": 0.5})
+
+    def test_startup_errors_are_explicit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(RuntimeError, "BARGE_IN_MODEL_DIR"):
+                create_strategy("context", model_dir=Path(tmp) / "yok")
+            model_dir = write_handmade_model(Path(tmp) / "m")
+            meta = json.loads((model_dir / "meta.json").read_text(encoding="utf-8"))
+            meta["models"]["y5_full_all_w750"]["features"] = meta["models"]["y5_full_all_w750"]["features"][:-1]
+            (model_dir / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "özellik listesi farklı"):
+                create_strategy("context", model_dir=model_dir)
+            only300 = write_handmade_model(Path(tmp) / "w", windows=(300.0,))
+            with self.assertRaisesRegex(RuntimeError, "750"):
+                create_strategy("acoustic", model_dir=only300)
+
+
+class TestControllerLogs(_Case):
+    def test_decision_window_logs_probabilities(self):
+        model_dir = write_handmade_model(self.tmpdir / "m")
+        probs = _probs(10, 30, 45)  # ~960 ms ses
+        from _fakes import FakeASR, ScriptedMic
+
+        h = self.make(strategy=ContextStrategy(model_dir=model_dir), mic=ScriptedMic(0), vad=ProbVAD(probs),
+                      asr=FakeASR(texts=("birinci", "dur")), llm_kwargs={"sentences": ("Uzun bir cevap cümlesi.",)},
+                      tts_kwargs={"audio_s": 5.0})
+        records = self.speak_then_run(h, probs)
+        windows = self.events(records, "decision_window")
+        self.assertEqual(len(windows), 3)
+        for w in windows:
+            self.assertIn("p_interruption", w["strategy_details"])
+            self.assertEqual(w["strategy_details"]["threshold"], 0.5)
+            self.assertGreaterEqual(w["strategy_details"]["feature_ms"], 0.0)
+        decision = [r for r in self.events(records, "decision") if r.get("source") == "window"][-1]
+        self.assertEqual(decision["decision"], INTERRUPT)
+        self.assertIn("p_interruption", decision["strategy_details"])
+        start = self.events(records, "session_start")[0]
+        self.assertEqual(start["model_dir"], str(model_dir))
+
+
+class TestReplayMatchesCompare(unittest.TestCase):
+    def test_replay_strategy_equals_apply_model(self):
+        bursts = [(2000, 2350), (5000, 6300), (9000, 9300), (12000, 13500), (16000, 16450)]
+        mic = _mic(20000, bursts)
+        events = [_start("never")] + _assistant(MIC0 + 0.5, MIC0 + 19.5, MIC0 + 0.5, 19000.0) + _live_vad_events(mic)
+        asr = rs.ModelAsr(150.0, SR, transcribe=lambda a: SimpleNamespace(text="hı hı", no_speech_prob=0.1,
+                                                                          avg_logprob=-0.3))
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            stem = _write_session(tmp, "20990101_130000", mic, events)
+            model_dir = write_handmade_model(tmp / "m")
+            labels = {(stem.name, i): "interruption" for i in range(1, 6)}
+            samples, _ = tc.build_dataset([stem], labels, {}, lambda s: asr, EnergyVAD)
+            tc.write_dataset(tmp / "d", samples, tc.Counter(), {})
+            samples = tc.read_dataset(tmp / "d" / "dataset.csv")  # CSV gidiş-dönüşü dahil
+            session = rs.load_session(stem)
+            cfg = rs.session_config(session.start, {})
+            trace = rs.run_vad(session.mic, cfg, EnergyVAD)
+            for strategy, name in (("acoustic", "y3"), ("context", "y5")):
+                applied = cm.apply_model(samples, model_dir, name)
+                rows = rs.replay_session(session, cfg, strategy, asr, trace=trace, model_dir=model_dir)
+                replayed = {(stem.name, r["live_utt"], w): v["decision"] for r in rows for w, v in r["windows"].items()}
+                self.assertEqual(len(applied), 15)
+                self.assertEqual({k: v[0] for k, v in applied.items()}, {k: replayed[k] for k in applied})
+                self.assertEqual({v[0] for v in applied.values()}, {INTERRUPT, IGNORE})  # iki karar da var
+                self.assertEqual(rows[0]["model"], "m")
+                applied_750 = {k[1]: v[1] for k, v in applied.items() if k[2] == 750.0}
+                for r in rows:
+                    if r["p_interruption"] is not None:
+                        self.assertAlmostEqual(r["p_interruption"], applied_750[r["live_utt"]], places=6)
+
+
+if __name__ == "__main__":
+    unittest.main()

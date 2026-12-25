@@ -29,7 +29,7 @@ mikrofon ──▶ VAD ──▶ StreamingASR ──▶ Controller ──▶ LLM
 | ASR | `modules/asr.py` | `ASR` faster-whisper ile tek seferlik transcribe yapar; `StreamingASR` konuşma sürerken hızlı bir modelle (partial) ara metin, konuşma bitince (`close_utterance()` + worker'da `transcribe_final()`) daha kaliteli bir modelle (final) kesin metin üretir; `discard()` konuşmayı transcribe etmeden kapatır; `transcribe_decision()` karar için tiny'yi bloklamadan dener (meşgulse çalışmaz); aynı anda tek transcribe çalışır; pre-roll tamponu ve teşhis için `results/debug/utt_<n>.wav` kaydı içerir. |
 | LLM | `modules/llm.py` | Ollama `/api/chat` ile streaming sohbet; sistem promptunu `prompts/system_tr.txt`'ten okur, cümle cümle (`stream_sentences`) üretir, `cancel()` ile anında durdurulabilir. |
 | TTS | `modules/tts.py` | piper-tts ile Türkçe metni sese çevirir. |
-| Strateji | `modules/strategies.py` | Barge-in kararını verir (`INTERRUPT`/`WAIT`/`IGNORE`): `VadOnlyStrategy` (Y1, `vad_only`; SPEAK'te konuşma başlar başlamaz keser) ve `DurationStrategy` (Y2, `duration`; karar penceresinde `voiced_ms >= BARGE_IN_MIN_DURATION_MS` ise keser, değilse yok sayar). |
+| Strateji | `modules/strategies.py` | Barge-in kararını verir (`INTERRUPT`/`WAIT`/`IGNORE`): `VadOnlyStrategy` (Y1, `vad_only`; SPEAK'te konuşma başlar başlamaz keser) ve `DurationStrategy` (Y2, `duration`; karar penceresinde `voiced_ms >= BARGE_IN_MIN_DURATION_MS` ise keser, değilse yok sayar), `AcousticStrategy` (Y3, `acoustic`) ve `ContextStrategy` (Y5, `context`): `BARGE_IN_MODEL_DIR`'deki ağaç modeli (`tree_model` + `features`), P(interruption) modelin eşiğine ulaşınca keser. |
 | Karar motoru | `modules/decision.py` | `DecisionEngine`: donanımsız, ses-akışı zamanlı; onset'ten 300/500/750 ms pencereleri için yalnızca o ana kadarki bilgiyi taşıyan `DecisionSnapshot` (ses, VAD olasılıkları, `voiced_ms`, pencere anında hazır ASR, asistan bağlamı) üretir. |
 | Asistan bağlamı | `modules/context.py` | Saf fonksiyonlar: asistanın AYNI turunda tamamlanan önceki cümle (turun ilk cümlesinde yok), o ana kadar söylenen kısım, kelime sayısı, cümle başından beri geçen süre, `is_question` (Türkçe I/İ doğru küçültülür). |
 | Controller | `modules/controller.py` | `LISTEN`/`THINKING`/`SPEAK` durum makinesi, konuşma geçmişi, `SessionLogger` (olay günlüğü) ve `SessionRecorder` (iki kanallı ses kaydı). |
@@ -444,6 +444,21 @@ default yöne; yoğun satırda |x| <= 1e-35f değerleri 0 (1e-35f float32
 sabiti). Testte LightGBM ile fark 0 (4 ayar, her biri 4400+ satır; eşiklerin
 tam kendisi ve bir ulp yanı dahil). `load_model_dir()` meta kontrolünü yapar.
 
+### Y3/Y5 canlıda: `BARGE_IN_STRATEGY=acoustic|context`
+
+- Model `BARGE_IN_MODEL_DIR`'den (`tree_model` JSON'u; lightgbm import
+  edilmez), özellikler `features.extract` ile, aynı snapshot'tan.
+- Her pencerede tahmin; INTERRUPT yalnızca P(interruption) >= modelin eşiği,
+  backchannel ve other IGNORE. Uygulanan pencere `BARGE_IN_DECISION_WINDOW_MS`;
+  SPEECH_END ile erken karar verilirse beklenen pencerenin modeli.
+- Log: `decision_window` ve `decision` olaylarında `strategy_details`
+  (sınıf olasılıkları, eşik, `feature_ms`, `predict_ms`); `session_start`'ta
+  `model_dir`, `model_variant`, `model_note`, `model_thresholds`.
+- Replay: `--strategy acoustic context --model-dir <klasör>`; CSV'de `model`,
+  `p_interruption`, `model_threshold`. evaluate `model`'i ayarın parçası
+  sayar. `compare_methods --apply` aynı ağaç modelini kullanır; testte replay
+  ile pencere kararları birebir aynı.
+
 ### Yöntem karşılaştırması: `tools/compare_methods.py`
 
 Başlık: **"Tek konuşmacı, yönergeli veri: yalnızca hat denemesi"**. Aynı
@@ -509,7 +524,9 @@ içindir). Öne çıkan değişkenler:
 | `LLM_TIMEOUT_S` | `30` | Ollama isteği zaman aşımı (sn). |
 | `LLM_COMPARE_MODELS` | `qwen2.5:3b,qwen2.5:7b,gemma3:4b` | `tests/compare_llm.py`'nin karşılaştırdığı modeller. |
 | `TTS_VOICE` | `tr_TR-dfki-medium` | piper Türkçe ses modeli adı. |
-| `BARGE_IN_STRATEGY` | `vad_only` | Kesinti stratejisi: `vad_only` (Y1) ya da `duration` (Y2). |
+| `BARGE_IN_STRATEGY` | `vad_only` | Kesinti stratejisi: `vad_only` (Y1), `duration` (Y2), `acoustic` (Y3) ya da `context` (Y5). Y4 yalnızca çevrimdışı. |
+| `BARGE_IN_MODEL_DIR` | `results/models/demo1` | Y3/Y5 model klasörü (`tools/train_classifier.py` çıktısı). Yoksa ya da kodla uyuşmuyorsa program açılışta hata verir; başka stratejiye geçmez. |
+| `BARGE_IN_MODEL_VARIANT` | `full` | Model özellik varyantı (`full` ya da ör. `no_energy`). |
 | `DECISION_WINDOWS_MS` | `300,500,750` | Loglanan karar pencereleri (onset'ten ms). |
 | `BARGE_IN_DECISION_WINDOW_MS` | `750` | Kararın uygulandığı pencere (listede olmalı). |
 | `BARGE_IN_DECISION_LEAD_MS` | `30` | Pencere W, onset+W-30'da değerlendirilir ve orada kesilir (log: `window_ms` nominal, `end_ms` gerçek kesim); SPEECH_START'tan önceye düşen kesim SPEECH_START anına çekilir. |
