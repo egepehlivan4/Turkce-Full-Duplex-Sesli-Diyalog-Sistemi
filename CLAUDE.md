@@ -192,6 +192,13 @@ cancel + stop() aynı kilit altında yapılır.
 - Canlıda bileşenler bir kez yüklenir; her oturum `Controller(components=...,
   strategy=..., listener=...)` ile açılır, `request_stop()` ile biter.
 - Karşılaştırma ekranı araç çıktılarını okur, oran/aralık yeniden hesaplamaz.
+- Görünüm hedefi `docs/tasarim/tasarim-ornegi.html` (CSS/renkler/canvas oradan);
+  Archivo woff2 + OFL `ui/static/fonts/`. Kırmızı (`--yanlis`) YALNIZCA yanlış
+  karar ve hata. Dalga gerçek seviyeden: canlıda `ui/levels.py` `LiveLevels`
+  (kayıtçıyı kilitsiz okur, `ui_seviye` olayı `keep=False`), kayıtta
+  `/api/seviye` (WAV'ın iki kanalı, 20 ms RMS dB). Sahte seviye üretilmez.
+- Uyarı biçimi `{tur, ne, yap, ayrinti, oncelik, dugme}`; en küçük `oncelik`
+  görünür, diğerleri açılır. Deney (katılımcı) ekranı yok.
 
 ## Testler
 - Donanımsız unit testler: `python -m unittest discover -s tests/unit -v`
