@@ -140,6 +140,10 @@ cancel + stop() aynı kilit altında yapılır.
   süreçte, eğitim `--from-dataset` ile alt süreçte; `lightgbm()` torch yüklü
   süreçte hata verir. LightGBM testleri `tests/unit/lgb_cases.py`, torch'suz
   alt süreçte (test_train_classifier başlatır).
+- `modules/tree_model.py`: LightGBM ağaçları JSON + numpy tahmin (canlı ve
+  replay lightgbm import ETMEZ). Dışa aktarma `model_to_string()` metninden
+  (dump_model eşik hanesi kaybeder). Sıfır sınırı float32 1e-35f. LightGBM
+  ile fark testi lgb_cases.TestTreeModelParity (<= 1e-9; ölçülen 0).
 - `tools/compare_methods.py`: Y1/Y2/Y3/Y5 aynı örneklerde; Y2 iki satır
   (öğrenilen: aynı LOSO ayrımıyla; sabit 600 ms). Her tablo tümü ve
   SORUYU CEVAPLA hariç (`no_answer`: eğitimden de çıkarılmış); `no_energy`

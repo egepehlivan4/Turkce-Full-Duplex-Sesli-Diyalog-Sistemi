@@ -419,6 +419,18 @@ sınıf, her pencere (300/500/750) için ayrı model, sabit seed, küçük ağa�
 python tools/train_classifier.py --labeler yonerge --name yonerge1
 ```
 
+### Saf Python ağaç modeli: `modules/tree_model.py`
+
+Canlı sistem ve replay lightgbm'i import ETMEZ (torch ile aynı süreçte
+çöker). Eğitim her modeli `model_to_string()` metninden JSON'a aktarır
+(`<anahtar>.json`; `dump_model` eşiklerin son hanesini kaybettiği için
+kullanılmaz); `TreeModel.predict_proba` yalnızca numpy ile tahmin eder.
+LightGBM'in sayısal bölme kuralı birebir: NaN yalnızca `missing_type` NaN
+ise default yöne, diğerlerinde 0; `missing_type` Zero'da |x| <= 1e-35f
+default yöne; yoğun satırda |x| <= 1e-35f değerleri 0 (1e-35f float32
+sabiti). Testte LightGBM ile fark 0 (4 ayar, her biri 4400+ satır; eşiklerin
+tam kendisi ve bir ulp yanı dahil). `load_model_dir()` meta kontrolünü yapar.
+
 ### Yöntem karşılaştırması: `tools/compare_methods.py`
 
 Başlık: **"Tek konuşmacı, yönergeli veri: yalnızca hat denemesi"**. Aynı

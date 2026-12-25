@@ -49,6 +49,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evaluate as ev  # noqa: E402  (torch'suz)
 from config import SETTINGS  # noqa: E402
 from modules import features as ft  # noqa: E402
+from modules import tree_model  # noqa: E402
+from modules.tree_model import ModelMismatchError  # noqa: E402,F401  (dışarıya da buradan)
 
 # replay_session (-> modules.vad -> torch) yalnızca veri hazırlarken yüklenir.
 
@@ -86,10 +88,6 @@ def lgb_params(seed: int, n_train: int) -> dict:
         "num_threads": 1,
         "verbose": -1,
     }
-
-
-class ModelMismatchError(RuntimeError):
-    """Kaydedilmiş model bu kodun özellik listesi/sürümüyle uyuşmuyor."""
 
 
 def lightgbm():
@@ -305,32 +303,13 @@ def model_key(feature_set: str, variant: str, subset: str, window_ms: float) -> 
 
 
 def load_models(model_dir: Path) -> tuple:
-    """(meta, {(set, W): Booster}). Özellik sürümü/listesi ya da features.py
-    kodu uyuşmazsa ModelMismatchError."""
+    """(meta, {anahtar: Booster}). Özellik sürümü/listesi ya da features.py
+    kodu uyuşmazsa ModelMismatchError (kontrol tree_model.check_meta ile ortak)."""
     lgb = lightgbm()
 
     model_dir = Path(model_dir)
-    meta = json.loads((model_dir / "meta.json").read_text(encoding="utf-8"))
-    problems = []
-    if meta.get("feature_version") != ft.FEATURE_VERSION:
-        problems.append(f"feature_version {meta.get('feature_version')} != kod {ft.FEATURE_VERSION}")
-    if meta.get("feature_signature") != ft.feature_signature():
-        problems.append(
-            f"modules/features.py değişmiş (model {meta.get('feature_signature')}, kod {ft.feature_signature()})"
-        )
-    for name in SETS:
-        if list(meta.get("feature_sets", {}).get(name, [])) != list(ft.FEATURE_SETS[name]):
-            problems.append(f"{name} özellik listesi farklı")
-    for key, info in meta.get("models", {}).items():
-        try:
-            expected = list(ft.variant_features(info["set"], info.get("variant", "full")))
-        except ValueError as exc:
-            problems.append(f"{key}: {exc}")
-            continue
-        if list(info.get("features", expected)) != expected:
-            problems.append(f"{key}: özellik listesi farklı")
-    if problems:
-        raise ModelMismatchError(f"{model_dir}: model bu kodla kullanılamaz, yeniden eğitin: " + "; ".join(problems))
+    meta = tree_model.read_meta(model_dir)
+    tree_model.check_meta(meta, model_dir)
     models = {}
     for key, info in meta["models"].items():
         booster = lgb.Booster(model_file=str(model_dir / info["file"]))
@@ -408,6 +387,8 @@ def train(samples: list, skipped: Counter, out_dir: Path, seed: int = SEED, targ
         key = model_key(name, variant, subset, w)
         fname = f"{key}.txt"
         model.save_model(str(out_dir / fname))
+        exported = tree_model.export_booster(model)  # canlı sistem bunu kullanır (lightgbm'siz)
+        (out_dir / f"{key}.json").write_text(json.dumps(exported), encoding="utf-8")
         gain = model.feature_importance(importance_type="gain")
         models[key] = {
             "set": name,
@@ -415,6 +396,7 @@ def train(samples: list, skipped: Counter, out_dir: Path, seed: int = SEED, targ
             "subset": subset,
             "window_ms": w,
             "file": fname,
+            "json": f"{key}.json",
             "features": list(names),
             "threshold": round(thr, 6),
             "threshold_source": source,

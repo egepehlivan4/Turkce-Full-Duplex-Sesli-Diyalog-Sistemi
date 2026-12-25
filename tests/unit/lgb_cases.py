@@ -135,5 +135,64 @@ class TestCompare(unittest.TestCase):
                     self.assertFalse(any(f.startswith("energy_") for f in info["features"]))
 
 
+class TestTreeModelParity(unittest.TestCase):
+    """modules/tree_model.py (lightgbm'siz) ile LightGBM aynı olasılığı verir."""
+
+    def _data(self, rng, n, d=6):
+        X = rng.normal(size=(n, d))
+        X[rng.random(X.shape) < 0.15] = np.nan
+        X[rng.random(X.shape) < 0.1] = 0.0
+        X[rng.random(X.shape) < 0.03] = 1e-40  # LightGBM bunu 0 sayar
+        X[:, 0] = np.round(X[:, 0], 1)  # tekrar eden değerler -> eşiğe tam eşit girdiler
+        return X
+
+    def test_parity_with_nan_branches(self):
+        import lightgbm as lgb
+        from modules.tree_model import TreeModel, export_booster
+
+        rng = np.random.default_rng(42)
+        for extra in ({}, {"zero_as_missing": True}, {"use_missing": False}, {"num_leaves": 15, "max_depth": -1}):
+            with self.subTest(params=extra):
+                X = self._data(rng, 600)
+                y = (np.nan_to_num(X[:, 1]) + np.isnan(X[:, 2]) + rng.normal(size=600) > 0.5).astype(int)
+                y[np.nan_to_num(X[:, 3]) > 1.0] = 2
+                params = {"objective": "multiclass", "num_class": 3, "verbose": -1, "num_leaves": 7,
+                          "min_data_in_leaf": 5, "seed": 0, "deterministic": True, "num_threads": 1, **extra}
+                booster = lgb.train(params, lgb.Dataset(X, label=y), num_boost_round=60)
+                model = TreeModel(json.loads(json.dumps(export_booster(booster))))  # JSON gidiş-dönüş
+                test = self._data(rng, 1200)
+                # bölme eşiklerinin tam kendisi ve hemen yanı (dışa aktarılan, tam hassas eşikler)
+                thresholds = [(f, thr) for t in model.trees for f, thr in zip(t[2], t[3])]
+                edge = np.repeat(test[:1], 3 * len(thresholds), axis=0)
+                for i, (f, thr) in enumerate(thresholds):
+                    edge[3 * i : 3 * i + 3, f] = [thr, np.nextafter(thr, -np.inf), np.nextafter(thr, np.inf)]
+                test = np.vstack([test, edge])
+                self.assertGreaterEqual(len(test), 1000)
+                diff = np.abs(model.predict_proba(test) - booster.predict(test)).max()
+                self.assertLessEqual(diff, 1e-9, extra)
+                print(f"\n  tree_model parity {extra or 'varsayılan'}: {len(test)} satır, en büyük fark {diff:.2e}",
+                      file=sys.stderr)
+                if extra.get("zero_as_missing"):
+                    self.assertTrue(any((t[5] == 1).any() for t in model.trees))  # missing_type Zero
+                if extra.get("use_missing") is False:
+                    self.assertTrue(all((t[5] == 0).all() for t in model.trees))  # missing_type None
+
+    def test_exported_training_models_match(self):
+        from modules.tree_model import load_model_dir
+
+        samples = synthetic_samples(n_sessions=3, per_class=6)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "m"
+            _quiet(tc.train, samples, Counter(), out, seed=0, rounds=40, variants=("full", "no_energy"))
+            _, boosters = tc.load_models(out)
+            for name in tc.SETS:
+                for variant in ("full", "no_energy"):
+                    _, models = load_model_dir(out, name, variant)
+                    for w, (model, thr, names) in models.items():
+                        X = np.array([[x[n] for n in names] for x in samples if x["window_ms"] == w])
+                        ref = boosters[tc.model_key(name, variant, "all", w)].predict(X)
+                        self.assertLessEqual(np.abs(model.predict_proba(X) - ref).max(), 1e-9)
+
+
 if __name__ == "__main__":
     unittest.main()
