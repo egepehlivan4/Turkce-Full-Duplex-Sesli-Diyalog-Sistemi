@@ -25,7 +25,7 @@ etiketler results/labels/<oturum>_yonerge.csv (yönerge türü ayrıca).
 
 Çalıştırma (kulaklık takılı):
     python tools/collect_session.py --seed 1
-    python tools/collect_session.py --seed 2 --cues 40
+    python tools/collect_session.py --seed 2 --cues 32
 """
 
 import argparse
@@ -55,11 +55,12 @@ CUE_TEXT = {
     "other": "ÖKSÜR ya da SES ÇIKAR",
 }
 CUE_LABEL = {"backchannel": "backchannel", "interrupt": "interruption", "answer": "interruption", "other": "other"}
-QUOTA_SHARES = (("answer", 0.2), ("interrupt", 0.25), ("backchannel", 0.3))  # kalan: other
+CUE_KINDS = ("backchannel", "interrupt", "answer", "other")  # türler eşit sayıda (artan baştakilere)
 
+DEFAULT_CUES = 24  # gerçek TTS (tr_TR-dfki-medium) süreleriyle 100 seed'de plan medyanı 6,0 dk (3,8-8,6)
 RESPONSE_WINDOW_S = 3.0  # yönergeden sonra bu sürede başlayan ilk ses bağlanır
 RESOLVE_GRACE_S = 0.5  # SPEECH_START, onset'ten ~min_speech_ms sonra gelir
-MIN_GAP_S = 6.0  # iki yönerge arası (> 3 sn pencere: pencereler çakışmaz; 40 yönerge ~10 dk)
+MIN_GAP_S = 6.0  # iki yönerge arası (> 3 sn pencere: pencereler çakışmaz)
 TAIL_S = 3.5  # yönergeden sonra asistan AYNI metinde (turda) en az bu kadar daha konuşur.
 # Cümleler arası kısa boşluklar sayılır (mevcut SPEAK kuralı: aynı turun iki cümlesi arası
 # SPEAK); metinler arası PASSAGE_PAUSE_S boşluğu SAYILMAZ (tur biter, faz LISTEN olur:
@@ -90,9 +91,9 @@ def load_passages(path: Path) -> list:
 
 
 def split_quotas(n_cues: int) -> dict:
-    quotas = {kind: int(round(n_cues * share)) for kind, share in QUOTA_SHARES}
-    quotas["other"] = max(0, n_cues - sum(quotas.values()))
-    return quotas
+    """Türler dengeli: her türe n // 4, kalan CUE_KINDS sırasıyla birer."""
+    base, extra = divmod(n_cues, len(CUE_KINDS))
+    return {kind: base + (i < extra) for i, kind in enumerate(CUE_KINDS)}
 
 
 @dataclass(frozen=True)
@@ -162,9 +163,12 @@ def plan_session(
                     if start + offset >= last + min_gap_s and tail(offset) >= tail_s:
                         chosen = ("answer", offset)
                 if chosen is None and sum(quotas.values()) > 0 and rng.random() < cue_prob:
-                    kinds = [k2 for k2 in ("backchannel", "interrupt", "other") if quotas[k2] > 0]
+                    q = is_question(text)
+                    # Bağlam cevabı ele vermesin: GERİ BİLDİRİM / SÖZÜ KES'in son yönergesi, o tür
+                    # diğer bağlamda (soru / bilgi) henüz hiç çıkmadıysa bu bağlama verilmez.
+                    kinds = [k2 for k2 in ("backchannel", "interrupt", "other") if quotas[k2] > 0
+                             and not (k2 != "other" and quotas[k2] == 1 and balance[(k2, not q)] == 0)]
                     if kinds:
-                        q = is_question(text)
                         weights = [
                             quotas[k2] * (2.0 if k2 != "other" and balance[(k2, q)] <= balance[(k2, not q)] else 1.0)
                             for k2 in kinds
@@ -527,7 +531,8 @@ def synthesize_all(passages: list, tts) -> tuple:
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description="Yönergeli kayıt (kulaklıkla).")
     ap.add_argument("--seed", type=int, default=0, help="yönerge planı ve metin sırası (tekrarlanabilir)")
-    ap.add_argument("--cues", type=int, default=40, help="yönerge sayısı")
+    ap.add_argument("--cues", type=int, default=DEFAULT_CUES,
+                    help=f"yönerge sayısı (varsayılan {DEFAULT_CUES}: gerçek TTS süreleriyle ~5-6 dk; türler eşit)")
     ap.add_argument("--prompts", type=Path, default=PROMPTS_PATH)
     args = ap.parse_args(argv)
 
@@ -543,6 +548,7 @@ def main(argv=None) -> None:
         f"plan: {len(plan.cues)} yönerge, {len(plan.order)} metin, tahmini süre {plan.est_duration_s / 60:.1f} dk"
         + (f"; yerleşmeyen: {plan.unfilled}" if plan.unfilled else "")
     )
+    print(f"yönergeler: {dict(Counter(c.kind for c in plan.cues))}")
     print("Yönerge çıkınca 3 sn içinde yapın. 'x' + Enter: son örnek geçersiz; 'q' + Enter: bitir.")
     input("Kulaklık takılıysa Enter'a basın...")
     session_id = time.strftime("%Y%m%d_%H%M%S")

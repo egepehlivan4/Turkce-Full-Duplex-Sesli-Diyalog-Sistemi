@@ -54,7 +54,7 @@ class TestPlan(unittest.TestCase):
         self.assertEqual(len(plan.cues), 40)
         self.assertEqual(plan.unfilled, {})
         self.assertEqual(Counter(c.kind for c in plan.cues), Counter(cs.split_quotas(40)))
-        self.assertTrue(4 * 60 <= plan.est_duration_s <= 12 * 60, plan.est_duration_s)  # ~10 dk (kuyruk aynı metinde)
+        self.assertTrue(4 * 60 <= plan.est_duration_s <= 12 * 60, plan.est_duration_s)  # 40 yönerge
         # zaman çizelgesini yeniden kur
         starts, t = {}, 0.0
         for pos, p in enumerate(plan.order):
@@ -97,6 +97,20 @@ class TestPlan(unittest.TestCase):
         plan = cs.plan_session(passages, short, 2, seed=0, min_gap_s=0.0, max_rounds=1)
         self.assertEqual(plan.cues, [])
         self.assertEqual(sum(plan.unfilled.values()), 2)
+
+    def test_default_cues_balanced(self):
+        self.assertEqual(cs.split_quotas(cs.DEFAULT_CUES), {k: 6 for k in cs.CUE_KINDS})
+        self.assertEqual(cs.split_quotas(26), {"backchannel": 7, "interrupt": 7, "answer": 6, "other": 6})
+        self.assertEqual(sum(cs.split_quotas(3).values()), 3)
+        plan = cs.plan_session(self.passages, self.durations, cs.DEFAULT_CUES, seed=1)
+        self.assertEqual(Counter(c.kind for c in plan.cues), Counter({k: 6 for k in cs.CUE_KINDS}))
+        self.assertEqual(plan.unfilled, {})
+        for seed in range(30):  # az yönergede de bağlam cevabı ele vermez: her tür iki bağlamda
+            plan = cs.plan_session(self.passages, self.durations, cs.DEFAULT_CUES, seed=seed)
+            self.assertEqual(plan.unfilled, {}, seed)
+            for kind in ("backchannel", "interrupt"):
+                self.assertEqual({c.sentence_is_question for c in plan.cues if c.kind == kind}, {True, False},
+                                 (seed, kind))
 
     def test_seed_reproducible(self):
         a = cs.plan_session(self.passages, self.durations, 40, seed=3)

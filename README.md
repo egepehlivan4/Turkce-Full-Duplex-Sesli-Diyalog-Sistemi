@@ -365,7 +365,11 @@ anlarda ekranda büyük bir yönerge çıkar; yalnızca NE YAPILACAĞI yazılır
   arası kısa boşluklar SPEAK kuralıyla sayılır; metinler arası 0,6 sn boşluk
   sayılmaz, çünkü orada tur biter). 20261225_215525'te 3 tepki bu boşluğa
   düştüğü için kullanılamamıştı.
-- 40 yönerge ~10 dk (yönergeler arası en az 6 sn); `--seed` metin sırasını ve
+- Varsayılan 24 yönerge, türler eşit (her biri 6). Gerçek TTS süreleriyle
+  plan ~6 dk (100 seed medyanı 6,0 dk; seed'e göre 3,8-8,6). Başlamadan
+  önce tahmini süre ve tür sayıları yazılır. GERİ BİLDİRİM ve SÖZÜ KES her
+  zaman hem soru hem bilgi cümlesinde çıkar (türün son yönergesi, eksik
+  bağlama ayrılır). Yönergeler arası en az 6 sn; `--seed` metin sırasını ve
   yönerge planını tekrarlanabilir yapar.
 - Çıktı: `results/sessions/<oturum>.jsonl` + `.wav` (replay ile çalışır;
   `cue_shown` / `cue_resolved` / `cue_invalidated` olayları) ve
