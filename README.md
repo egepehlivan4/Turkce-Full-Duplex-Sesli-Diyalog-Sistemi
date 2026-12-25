@@ -31,7 +31,7 @@ mikrofon ──▶ VAD ──▶ StreamingASR ──▶ Controller ──▶ LLM
 | TTS | `modules/tts.py` | piper-tts ile Türkçe metni sese çevirir. |
 | Strateji | `modules/strategies.py` | Barge-in kararını verir (`INTERRUPT`/`WAIT`/`IGNORE`): `VadOnlyStrategy` (Y1, `vad_only`; SPEAK'te konuşma başlar başlamaz keser) ve `DurationStrategy` (Y2, `duration`; karar penceresinde `voiced_ms >= BARGE_IN_MIN_DURATION_MS` ise keser, değilse yok sayar). |
 | Karar motoru | `modules/decision.py` | `DecisionEngine`: donanımsız, ses-akışı zamanlı; onset'ten 300/500/750 ms pencereleri için yalnızca o ana kadarki bilgiyi taşıyan `DecisionSnapshot` (ses, VAD olasılıkları, `voiced_ms`, pencere anında hazır ASR, asistan bağlamı) üretir. |
-| Asistan bağlamı | `modules/context.py` | Saf fonksiyonlar: önceki tamamlanan cümle, o ana kadar söylenen kısım, kelime sayısı, cümle başından beri geçen süre, `is_question` (Türkçe I/İ doğru küçültülür). |
+| Asistan bağlamı | `modules/context.py` | Saf fonksiyonlar: asistanın AYNI turunda tamamlanan önceki cümle (turun ilk cümlesinde yok), o ana kadar söylenen kısım, kelime sayısı, cümle başından beri geçen süre, `is_question` (Türkçe I/İ doğru küçültülür). |
 | Controller | `modules/controller.py` | `LISTEN`/`THINKING`/`SPEAK` durum makinesi, konuşma geçmişi, `SessionLogger` (olay günlüğü) ve `SessionRecorder` (iki kanallı ses kaydı). |
 
 Ana döngü (mikrofon → VAD → ASR → durum kararları) tek bir thread'de
@@ -297,8 +297,9 @@ içindir). Öne çıkan değişkenler:
 | `BARGE_IN_STRATEGY` | `vad_only` | Kesinti stratejisi: `vad_only` (Y1) ya da `duration` (Y2). |
 | `DECISION_WINDOWS_MS` | `300,500,750` | Loglanan karar pencereleri (onset'ten ms). |
 | `BARGE_IN_DECISION_WINDOW_MS` | `750` | Kararın uygulandığı pencere (listede olmalı). |
+| `BARGE_IN_DECISION_LEAD_MS` | `30` | Pencere W, onset+W-30'da değerlendirilir ve orada kesilir (log: `window_ms` nominal, `end_ms` gerçek kesim); SPEECH_START'tan önceye düşen kesim SPEECH_START anına çekilir. |
 | `BARGE_IN_MIN_DURATION_MS` | `600` | Y2 eşiği (geçici). |
-| `DECISION_ASR_AT_MS` / `DECISION_ASR_PREROLL_MS` | `300,550` / `200` | Karar tiny ASR'ının çalıştığı anlar ve onset öncesi eklenen ses. |
+| `DECISION_ASR_AT_MS` / `DECISION_ASR_PREROLL_MS` | `300,520` / `200` | Karar tiny ASR'ının (beam 1, temperature 0.0) çalıştığı anlar ve onset öncesi eklenen ses. |
 | `INPUT_DEVICE` / `OUTPUT_DEVICE` | *(boş)* | Belirli bir ses cihazı seçmek için (boşsa sistem varsayılanı). |
 
 (Tam liste için `.env.example` dosyasına bakın; `python config.py` tüm
@@ -311,9 +312,14 @@ içindir). Öne çıkan değişkenler:
   Y2 kısa bir "dur"u kaçırır (beklenen zayıflık); kısa başlayıp uzayan
   konuşma ("hı hı ... dur bir şey soracağım") karar penceresinde kısa
   göründüğü için TAMAMEN yok sayılır.
-- 300 ms penceresi pratikte geriye dönük değerlendirilir (SPEECH_START
-  onset'ten ~290-320 ms sonra gelir) ve onset+300'deki tiny o pencereye
-  hiç yetişmez.
+- 300 ms penceresinin kesimi (onset+270) SPEECH_START'tan (~onset+288-320)
+  önceye düştüğü için pencere SPEECH_START anında, o ana kadarki sesle
+  değerlendirilir (`end_ms` = SPEECH_START). onset+300'deki tiny bu
+  pencereye ait değildir (`asr_reason: not_due`); 300 penceresi hiç ASR
+  görmez ve "ASR yetişti" sayımına girmez.
+- Partial ve karar tiny'si `temperature=0.0` ile çalışır (whisper'ın
+  sıcaklık yedeğiyle yeniden denemesi kısa seslerde süreyi ~140 ms'den
+  ~450 ms'ye çıkarıyordu); final (small) whisper varsayılanını korur.
 - **Küçük LLM** (`gemma3:4b`) bazen "tek kısa cümle" kuralını bozabilir
   ya da yanlış/uydurma bilgi verebilir; `prompts/system_tr.txt` bunu
   azaltmaya çalışır ama garanti etmez.

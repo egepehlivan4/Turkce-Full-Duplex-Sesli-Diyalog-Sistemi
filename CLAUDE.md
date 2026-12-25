@@ -95,8 +95,16 @@ cancel + stop() aynı kilit altında yapılır.
 - Y2 (duration) kısa başlayıp uzayan konuşmayı ("hı hı ... dur bir şey
   soracağım") karar penceresinde kısa gördüğü için TAMAMEN yok sayar;
   karar bir kez verilir, konuşma uzasa da yeniden sorulmaz.
-- 300 ms penceresi SPEECH_START'tan (~290-320 ms) sonra geriye dönük
-  değerlendirilir; onset+300'deki karar tiny'si bu pencereye yetişmez.
+- Pencere W, ses zamanı onset+W-BARGE_IN_DECISION_LEAD_MS'e (30)
+  ulaşınca değerlendirilir; snapshot o ana kadar kesilir (`end_ms`),
+  loglarda `window_ms` nominal kalır. 300 penceresinin kesimi
+  SPEECH_START'tan önceye düştüğü için SPEECH_START anında değerlendirilir;
+  onset+300'deki karar tiny'si ona ait değildir (`asr_reason: not_due`).
+- Karar tiny'si 300 ve 520 ms'de (DECISION_ASR_AT_MS), partial ile birlikte
+  `temperature=0.0` çalışır; final (small) whisper varsayılanını korur.
+- Bağlamda `prev_sentence` yalnızca asistanın AYNI turunda tamamlanan
+  önceki cümledir; turun ilk cümlesinde None (araya kullanıcı turu
+  girdiği için önceki turun sorusu taşınmaz).
 - `is_question` (modules/context.py) tek başına "ne" kelimesini soru
   sayar: "Ne yazık ki gelemem", "Ne güzel", "ne ... ne" yanlışlıkla soru
   olur. Y2 bunu kullanmaz; Y5'ten (bağlama duyarlı sınıflandırıcı) ÖNCE
