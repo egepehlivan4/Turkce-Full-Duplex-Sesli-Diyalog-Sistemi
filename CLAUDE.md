@@ -179,6 +179,20 @@ cancel + stop() aynı kilit altında yapılır.
   ile canlı arasında `assistant_finished` gibi on ms'lik yarışlar farklı
   çıkabilir (eşik oynatılarak "düzeltilmez").
 
+## Web arayüzü (`app.py`, `ui/`)
+- `python app.py` (canlı) / `python app.py --oynat <oturum>` (yedek sunum: mikrofon,
+  Ollama, whisper, torch, model İÇE AKTARILMAZ; testli). Standart kütüphane
+  HTTP + SSE, düz HTML/CSS/JS, CDN yok; CSP 'self' (satır içi stil/betik YOK,
+  JS `element.style` kullanır).
+- Yalnızca 127.0.0.1; Host denetimi; /api/* oturum anahtarı; POST'ta Origin.
+- Olaylar `SessionLogger.listener` -> `EventBus` (put_nowait, dolu kuyrukta atılır);
+  ses/karar thread'leri beklemez. Karar mantığı arayüze KOPYALANMAZ; olay ->
+  çizelge dönüşümü yalnızca `ui/static/app.js` OturumModeli'nde (canlı, kayıt,
+  oynatma aynı kod; Node testi gerçek 20261225_225220 loguyla).
+- Canlıda bileşenler bir kez yüklenir; her oturum `Controller(components=...,
+  strategy=..., listener=...)` ile açılır, `request_stop()` ile biter.
+- Karşılaştırma ekranı araç çıktılarını okur, oran/aralık yeniden hesaplamaz.
+
 ## Testler
 - Donanımsız unit testler: `python -m unittest discover -s tests/unit -v`
   (standart unittest; mikrofon/hoparlör/whisper/Ollama/piper sahte,
