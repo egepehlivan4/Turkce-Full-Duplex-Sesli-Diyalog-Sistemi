@@ -58,7 +58,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import SETTINGS
 from modules.asr import StreamingASR
 from modules.audio_io import MicStream, SpeakerOut
-from modules.context import PlaybackSegment, build_context
+from modules.context import (
+    PHASE_LISTEN,
+    PHASE_SPEAK,
+    PHASE_THINKING,
+    assistant_phase_at,
+    context_at,
+)
 from modules.decision import TRIGGER_SPEECH_END, TRIGGER_WINDOW, AsrAttempt, DecisionEngine
 from modules.llm import LLM
 from modules.strategies import IGNORE, INTERRUPT, create_strategy
@@ -76,9 +82,8 @@ UTT_IGNORED = "ignored"  # strateji IGNORE dedi: bitince atılır, bir daha soru
 
 # Konuşmanın ONSET anında asistanın fazı (durum değişkeninden değil, fiilen
 # çalan sesten belirlenir; SPEECH_START onset'ten ~290-320 ms sonra gelir):
-PHASE_LISTEN = "listen"  # asistan turu yok
-PHASE_THINKING = "thinking"  # tur var ama henüz ses çalmadı -> her stratejide hemen iptal
-PHASE_SPEAK = "speak"  # asistan sesi çalıyor ya da aynı turun iki cümlesi arasında
+# PHASE_LISTEN / PHASE_THINKING / PHASE_SPEAK: modules/context.py (tekrar
+# oynatma aracıyla ortak).
 
 
 class _CancelEvent(threading.Event):
@@ -842,44 +847,18 @@ class Controller:
     # --- asistan zaman çizelgesi -----------------------------------------
 
     def _assistant_phase_at(self, t: float) -> str:
-        """t anında (perf_counter) asistanın fazı: o an ses çalıyorsa ya da
-        aynı turun iki cümlesi arasındaysa SPEAK; tur sürüyor ama henüz ses
-        çalmadıysa THINKING; tur yoksa LISTEN."""
+        """t anında (perf_counter) asistanın fazı (bkz. context.assistant_phase_at)."""
         with self._timeline_lock:
-            for turn in reversed(self._turns):
-                if turn["start_s"] <= t and (turn["end_s"] is None or t < turn["end_s"]):
-                    started = any(s["turn"] == turn["id"] and s["start_s"] <= t for s in self._segments)
-                    return PHASE_SPEAK if started else PHASE_THINKING
-            turn_end = {turn["id"]: turn["end_s"] for turn in self._turns}
-            for seg in self._segments:
-                # Cümlenin bitişi henüz yazılmadıysa (kesilip wait() dönmeden
-                # ya da worker hata verip hiç yazamadan) turun bitişi geçerli
-                # (_context_at ile aynı kural); yoksa cümle sonsuza dek "çalıyor" sayılır.
-                end_s = seg["end_s"] if seg["end_s"] is not None else turn_end.get(seg["turn"])
-                if seg["start_s"] <= t and (end_s is None or t < end_s):
-                    return PHASE_SPEAK
-        return PHASE_LISTEN
+            turns = [dict(t_) for t_ in self._turns]
+            segments = [dict(s) for s in self._segments]
+        return assistant_phase_at(turns, segments, t)
 
     def _context_at(self, t: float):
-        """t anına (perf_counter) kadar bilinen asistan bağlamı. Yalnızca t
-        anında süren asistan turunun cümleleri kullanılır: prev_sentence,
-        AYNI turda tamamlanan önceki cümledir; turun ilk cümlesinde None
-        (önceki turun sorusu, araya kullanıcı turu girdiği için taşınmaz)."""
-        turn_end = {}
-        active_turn = None
+        """t anına (perf_counter) kadar bilinen asistan bağlamı (bkz. context.context_at)."""
         with self._timeline_lock:
-            for turn in self._turns:
-                turn_end[turn["id"]] = turn["end_s"]
-                if turn["start_s"] <= t and (turn["end_s"] is None or t < turn["end_s"]):
-                    active_turn = turn["id"]
-            segments = [dict(s) for s in self._segments if active_turn is not None and s["turn"] == active_turn]
-        playback = []
-        for s in segments:
-            end_s = s["end_s"]
-            if end_s is None and turn_end.get(s["turn"]) is not None:
-                end_s = turn_end[s["turn"]]  # kesilen cümlenin sonu henüz yazılmadıysa
-            playback.append(PlaybackSegment(s["text"], s["start_s"], s["duration_ms"], end_s, s["completed"]))
-        return build_context(playback, t)
+            turns = [dict(t_) for t_ in self._turns]
+            segments = [dict(s) for s in self._segments]
+        return context_at(turns, segments, t)
 
     def _apply_decision(self, decision: str, state: str) -> None:
         """Bekleyen (UTT_PENDING) konuşma için stratejinin kararını uygular."""
