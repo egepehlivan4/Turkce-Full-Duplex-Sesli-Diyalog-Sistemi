@@ -194,13 +194,13 @@ class DecisionEngine:
             self._scheduled.add(float(attempt.at_ms))
             self._asr.append(attempt)
 
-    def due_windows(self) -> list:
-        """Sesi tamamen gelmiş ama henüz değerlendirilmemiş pencereler."""
+    def due_windows(self, upto_ms: float | None = None) -> list:
+        """Sesi tamamen gelmiş ama henüz değerlendirilmemiş pencereler;
+        upto_ms verilirse yalnızca sonu o ana (ses akışı) kadar olanlar."""
         if not self.active:
             return []
-        return [
-            w for w in self.windows_ms if w not in self._evaluated and self.onset_ms + w <= self.audio_ms + 1e-6
-        ]
+        limit = self.audio_ms if upto_ms is None else min(self.audio_ms, upto_ms)
+        return [w for w in self.windows_ms if w not in self._evaluated and self.onset_ms + w <= limit + 1e-6]
 
     def pending_windows(self) -> list:
         if not self.active:

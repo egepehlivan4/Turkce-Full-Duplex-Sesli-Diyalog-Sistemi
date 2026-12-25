@@ -154,6 +154,58 @@ class TestNoDecisionAsrAfterDecision(_Case):
         self.assertEqual(self.events(records, "session_end")[0]["asr_in_time"], {})
 
 
+class _BigChunkMic(ScriptedMic):
+    """100 ms'lik chunk'lar: bir chunk hem süresi dolan pencereyi hem de
+    VAD olayını (SPEECH_END) taşıyabilir."""
+
+    def __init__(self, n_chunks):
+        super().__init__(n_chunks, pace_s=0.1)
+
+    def chunk_for(self, i):
+        import numpy as np
+
+        return np.zeros(1600, dtype=np.float32)
+
+
+class TestWindowAndVadEventInSameChunk(_Case):
+    def test_window_before_speech_end_in_same_chunk_is_evaluated_first(self):
+        # onset 352 ms, 9 pencere (288 ms) ses -> SPEECH_END 1184 ms; 750
+        # penceresinin sonu 1102 ms: ikisi de 1100-1200 ms chunk'ında.
+        probs = _probs(11, 9, 30)
+        h = self.make(
+            strategy=DurationStrategy(min_duration_ms=600),
+            mic=_BigChunkMic(0),
+            vad=ProbVAD(probs),
+            asr=FakeASR(texts=("birinci", "hı hı")),
+            llm_kwargs={"sentences": ("Uzun bir cevap cümlesi.",)},
+            tts_kwargs={"audio_s": 6.0},
+        )
+        h.c._handle_speech_start()
+        h.c._handle_speech_end()
+        self.assertTrue(h.wait_for(lambda: h.state() == SPEAK, timeout=3.0))
+        h.mic.n_chunks = math.ceil(len(probs) * 512 / 1600)
+        with contextlib.redirect_stdout(io.StringIO()):
+            h.c.run()
+        records = h.log_records()
+
+        end = [r for r in self.events(records, "vad_event") if r["kind"] == "SPEECH_END"][-1]
+        onset = [r for r in self.events(records, "vad_event") if r["kind"] == "SPEECH_START"][-1]["onset_ms"]
+        self.assertEqual(
+            (math.ceil(end["audio_ms"] / 100), math.ceil((onset + 750) / 100)),
+            (12, 12),
+            "senaryo: pencere ve SPEECH_END aynı chunk'ta değil",
+        )
+        windows = self.events(records, "decision_window")
+        self.assertEqual(
+            [(w["window_ms"], w["trigger"]) for w in windows],
+            [(300.0, "window"), (500.0, "window"), (750.0, "window")],
+            "750 ms penceresi SPEECH_END yüzünden kayboldu",
+        )
+        decision = self.events(records, "decision")[-1]
+        self.assertEqual((decision["decision"], decision["source"], decision["window_ms"]), ("IGNORE", "window", 750.0))
+        self.assertEqual(self.events(records, "interrupt"), [])
+
+
 class TestAssistantFinishedBeforeDecision(_Case):
     def test_assistant_stops_before_window_becomes_normal_turn(self):
         probs = _probs(3, 29, 70)
