@@ -105,6 +105,11 @@ class TestSecurity(_ServerCase):
             self.assertEqual(r.status, 404, path)
         r, body = self.request("GET", "/static/app.css")
         self.assertEqual((r.status, r.getheader("Content-Type")), (200, "text/css; charset=utf-8"))
+        r, body = self.request("GET", "/static/fonts/archivo-latin.woff2")
+        self.assertEqual((r.status, r.getheader("Content-Type"), body[:4]), (200, "font/woff2", b"wOF2"))
+        r, body = self.request("GET", "/static/fonts/OFL.txt")
+        self.assertEqual(r.status, 200)
+        self.assertIn(b"SIL Open Font License", body)
 
 
 class TestAudioRange(_ServerCase):
