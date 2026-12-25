@@ -142,6 +142,58 @@ def build_context(segments, t_s: float) -> AssistantContext:
     )
 
 
+# --- asistan zaman çizelgesi (Controller ve tools/replay_session.py ortak) ---
+#
+# turns:    [{"id", "start_s", "end_s"}]                      (end_s None: sürüyor)
+# segments: [{"turn", "text", "start_s", "duration_ms", "end_s", "completed"}]
+# Zamanlar aynı saatte (canlıda perf_counter, tekrarda log zamanı).
+
+PHASE_LISTEN = "listen"  # asistan turu yok
+PHASE_THINKING = "thinking"  # tur var ama henüz ses çalmadı -> her stratejide hemen iptal
+PHASE_SPEAK = "speak"  # asistan sesi çalıyor ya da aynı turun iki cümlesi arasında
+
+
+def assistant_phase_at(turns, segments, t: float) -> str:
+    """t anında asistanın fazı: o an ses çalıyorsa ya da aynı turun iki
+    cümlesi arasındaysa SPEAK; tur sürüyor ama henüz ses çalmadıysa
+    THINKING; tur yoksa LISTEN."""
+    for turn in reversed(turns):
+        if turn["start_s"] <= t and (turn["end_s"] is None or t < turn["end_s"]):
+            started = any(s["turn"] == turn["id"] and s["start_s"] <= t for s in segments)
+            return PHASE_SPEAK if started else PHASE_THINKING
+    turn_end = {turn["id"]: turn["end_s"] for turn in turns}
+    for seg in segments:
+        # Cümlenin bitişi henüz yazılmadıysa (kesilip wait() dönmeden ya da
+        # worker hata verip hiç yazamadan) turun bitişi geçerli; yoksa cümle
+        # sonsuza dek "çalıyor" sayılır.
+        end_s = seg["end_s"] if seg["end_s"] is not None else turn_end.get(seg["turn"])
+        if seg["start_s"] <= t and (end_s is None or t < end_s):
+            return PHASE_SPEAK
+    return PHASE_LISTEN
+
+
+def context_at(turns, segments, t: float) -> AssistantContext:
+    """t anına kadar bilinen asistan bağlamı. Yalnızca t anında süren
+    asistan turunun cümleleri kullanılır: prev_sentence, AYNI turda
+    tamamlanan önceki cümledir; turun ilk cümlesinde None (önceki turun
+    sorusu, araya kullanıcı turu girdiği için taşınmaz)."""
+    turn_end = {}
+    active_turn = None
+    for turn in turns:
+        turn_end[turn["id"]] = turn["end_s"]
+        if turn["start_s"] <= t and (turn["end_s"] is None or t < turn["end_s"]):
+            active_turn = turn["id"]
+    playback = []
+    for s in segments:
+        if active_turn is None or s["turn"] != active_turn:
+            continue
+        end_s = s["end_s"]
+        if end_s is None and turn_end.get(s["turn"]) is not None:
+            end_s = turn_end[s["turn"]]  # kesilen cümlenin sonu henüz yazılmadıysa
+        playback.append(PlaybackSegment(s["text"], s["start_s"], s["duration_ms"], end_s, s["completed"]))
+    return build_context(playback, t)
+
+
 def main() -> None:
     for text in ("Yarın gelecek misin?", "Saat kaçta açılıyor", "MISIR güzel.", "Bunu sen mi yaptın"):
         print(f"{text!r:30} is_question={is_question(text)}")
