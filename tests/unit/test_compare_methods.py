@@ -18,7 +18,7 @@ def _oof(samples, decide):
             d = decide(name, s)
             rows.append({"set": name, "session": s["session"], "utt": str(s["utt"]), "window_ms": str(s["window_ms"]),
                          "label": s["label"], "decision": d, "pred_class": "interruption" if d == "INTERRUPT" else "backchannel",
-                         "predict_ms": "0.5"})
+                         "predict_ms": "0.5", "p_interruption": "0.9" if d == "INTERRUPT" else "0.1"})
     return rows
 
 
@@ -75,6 +75,13 @@ class TestCompare(unittest.TestCase):
         self.assertIn("**UYARI:** yalnızca 36 örnek", report)
         self.assertIn("Soru bağlamındaki geri bildirimlerde yanlış susma", report)
         self.assertIn("Y2 sabit (eşik 600 ms)", report)
+        # eşikten bağımsız ayırma gücü: Y3 geri bildirimlerde de 0.9 verir, Y5 yalnızca söz kesmelerde
+        self.assertEqual(by[("Y5", 300.0)]["auc"], 1.0)
+        self.assertLess(by[("Y3", 300.0)]["auc"], 1.0)
+        self.assertEqual(by[("Y5", 300.0)]["auc_pos"] + by[("Y5", 300.0)]["auc_neg"], 35)
+        self.assertIn("ROC-AUC", report)
+        self.assertIn("| 300 | Y5 (P(interruption)) | 1.00 |", report)
+        self.assertIn("Y2 (voiced_ms)", report)
 
     def test_no_answer_subset_and_variant_select_rows(self):
         samples = synthetic_samples(n_sessions=3, per_class=4)
@@ -90,6 +97,17 @@ class TestCompare(unittest.TestCase):
         self.assertEqual({r["n"] for r in rows if r["window_ms"] == 300.0}, {36 - answer})
         self.assertEqual({r["catch_x"] for r in rows if r["method"] in ("Y3", "Y5")}, {0})  # no_energy tahminleri
         self.assertEqual({(r["variant"], r["subset"]) for r in rows}, {("no_energy", "no_answer")})
+
+
+class TestRocAuc(unittest.TestCase):
+    def test_values(self):
+        self.assertEqual(cm.roc_auc([0.9, 0.8, 0.1, 0.2], [1, 1, 0, 0]), (1.0, 2, 2))
+        self.assertEqual(cm.roc_auc([0.1, 0.2, 0.9, 0.8], [1, 1, 0, 0]), (0.0, 2, 2))
+        self.assertEqual(cm.roc_auc([0.5, 0.5, 0.5], [1, 0, 0]), (0.5, 1, 2))  # eşitlik 1/2
+        self.assertEqual(cm.roc_auc([0.7, 0.3, 0.5], [1, 0, 1]), (1.0, 2, 1))
+        self.assertAlmostEqual(cm.roc_auc([3, 1, 2, 4], [1, 0, 1, 0])[0], 0.5)
+        self.assertEqual(cm.roc_auc([0.4, float("nan"), 0.2], [1, 1, 0]), (1.0, 1, 1))  # NaN dışarıda
+        self.assertEqual(cm.roc_auc([0.4, 0.6], [1, 1]), (None, 2, 0))  # tek sınıf: tanımsız
 
 
 if __name__ == "__main__":

@@ -137,7 +137,7 @@ class TestApplyMode(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
-            model_dir = write_handmade_model(tmp / "demo", note=tc.DEMO_NOTE)
+            model_dir = write_handmade_model(tmp / "demo", note=tc.DEMO_NOTE, variants=("full", "no_energy"))
             train = synthetic_samples(n_sessions=1, per_class=4)
             test = [dict(x, session="test", asr_text="dur" if x["label"] == "interruption" else "evet",
                          ctx_prev_sentence="", ctx_current_spoken="") for x in synthetic_samples(1, 3, seed=5)]
@@ -147,7 +147,22 @@ class TestApplyMode(unittest.TestCase):
                 result, out = _quiet(cm.main, [str(model_dir), "--apply", str(tmp / "veri"), "--y4", "--out", str(tmp / "c")])
             self.assertIn(tc.DEMO_NOTE, result["report"])
             self.assertIn("eğitimde KULLANILMADI", result["report"])
-            self.assertEqual({r["method"] for r in result["rows"]}, set(cm.METHODS) | {"Y4"})
+            self.assertEqual({r["method"] for r in result["rows"]},
+                             set(cm.METHODS) | {"Y4", "Y3 enerjisiz", "Y5 enerjisiz"})
+            # eşikten bağımsız ayırma gücü: Y2 ve her model/varyant için, tahminlerle tutarlı
+            scored = {(r["method"], r["window_ms"]): r for r in result["rows"] if "auc" in r}
+            self.assertEqual({m for m, _ in scored}, {"Y2 öğrenilen", "Y3", "Y5", "Y3 enerjisiz", "Y5 enerjisiz"})
+            test_rows = tc.read_dataset(tmp / "veri" / "dataset.csv")
+            for v, m in (("full", "Y5"), ("no_energy", "Y5 enerjisiz")):
+                applied = cm.apply_model(test_rows, model_dir, "y5", v)
+                part = [x for x in test_rows if x["window_ms"] == 750.0]
+                auc, pos, neg = cm.roc_auc([applied[(x["session"], x["utt"], 750.0)][1] for x in part],
+                                           [x["label"] == "interruption" for x in part])
+                self.assertEqual((scored[(m, 750.0)]["auc"], scored[(m, 750.0)]["auc_pos"]), (auc, pos))
+                self.assertEqual(pos + neg, 9)
+            self.assertIn("ROC-AUC", result["report"])
+            self.assertIn("Y5 enerjisiz (p)", result["report"])
+            self.assertIn("stratified_5fold", result["report"])
             y5 = next(r for r in result["rows"] if r["method"] == "Y5" and r["window_ms"] == 750.0)
             applied = cm.apply_model(tc.read_dataset(tmp / "veri" / "dataset.csv"), model_dir, "y5")
             self.assertEqual(y5["catch_x"], sum(v[0] == INTERRUPT for k, v in applied.items()

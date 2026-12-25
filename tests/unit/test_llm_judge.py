@@ -115,7 +115,7 @@ class TestCompareY4(unittest.TestCase):
             if s["utt"] == 2:
                 s["asr_text"] = "e"
         oof = [{"set": n, "session": s["session"], "utt": str(s["utt"]), "window_ms": str(s["window_ms"]),
-                "decision": "IGNORE", "pred_class": "backchannel", "predict_ms": "0.1"} for s in samples for n in ("y3", "y5")]
+                "decision": "IGNORE", "pred_class": "backchannel", "predict_ms": "0.1", "p_interruption": "0.2"} for s in samples for n in ("y3", "y5")]
         details = []
         rows, _ = cm.compare(samples, oof, 0.85, judge=FakeJudge(), y4_details=details)
         y4 = [r for r in rows if r["method"] == "Y4"]

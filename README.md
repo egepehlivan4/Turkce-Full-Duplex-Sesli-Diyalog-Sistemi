@@ -494,6 +494,10 @@ Başlık: **"Tek konuşmacı, yönergeli veri: yalnızca hat denemesi"**. Aynı
   hariç; canlı ölçüm değil);
 - Y2 eşiği Y3/Y5 ile aynı oturum ayrımıyla (LOSO) yalnızca eğitim
   oturumlarında seçilir (yakalama >= %85 olan en yüksek eşik);
+- Tanı: eşikten bağımsız ayırma gücü, ROC-AUC (söz kesme / diğer sınıflar;
+  Y2 için voiced_ms, Y3/Y5 için P(interruption); örnek sayılarıyla),
+  enerjili ve enerjisiz bölümlerde ayrı. Örnek başına P(interruption):
+  `oof.csv`; `--apply` raporunda tablo ve `_samples.csv` (her varyant).
 - Y3-Y5: geri bildirimlerde kesin McNemar testi ve en önemli özellikler
   (gain).
 - Her tablo iki kez: tümü ve SORUYU CEVAPLA hariç; `--drop-features energy`
