@@ -59,9 +59,11 @@ QUOTA_SHARES = (("answer", 0.2), ("interrupt", 0.25), ("backchannel", 0.3))  # k
 
 RESPONSE_WINDOW_S = 3.0  # yönergeden sonra bu sürede başlayan ilk ses bağlanır
 RESOLVE_GRACE_S = 0.5  # SPEECH_START, onset'ten ~min_speech_ms sonra gelir
-MIN_GAP_S = 6.0  # iki yönerge arası (> 3 sn pencere: pencereler çakışmaz; 40 yönerge ~6 dk)
-TAIL_S = 3.5  # yönergeden sonra asistanın en az bu kadar daha konuşması (planlama tahmini;
-# metinler arası PASSAGE_PAUSE_S boşluk dahil)
+MIN_GAP_S = 6.0  # iki yönerge arası (> 3 sn pencere: pencereler çakışmaz; 40 yönerge ~10 dk)
+TAIL_S = 3.5  # yönergeden sonra asistan AYNI metinde (turda) en az bu kadar daha konuşur.
+# Cümleler arası kısa boşluklar sayılır (mevcut SPEAK kuralı: aynı turun iki cümlesi arası
+# SPEAK); metinler arası PASSAGE_PAUSE_S boşluğu SAYILMAZ (tur biter, faz LISTEN olur:
+# tepki oraya düşerse örnek kullanılamaz; 20261225_215525'te 3 örnek böyle kaybedildi).
 PASSAGE_PAUSE_S = 0.6  # iki metin arası
 SENTENCE_PAUSE_S = 0.05  # planlama tahmini (cümleler arka arkaya çalar)
 
@@ -128,7 +130,7 @@ def plan_session(
     """Yönergeleri cümlelere yerleştirir (seed ile tekrarlanabilir).
     durations: (paragraf, cümle) -> sn. Kurallar: iki yönerge arası
     >= min_gap_s; yönergeden sonra asistan en az tail_s daha konuşur;
-    SORUYU CEVAPLA yalnızca soru cümlesinden hemen sonraki cümlenin başında;
+    tail_s yalnızca aynı metnin (turun) kalanından sayılır; SORUYU CEVAPLA yalnızca soru cümlesinden hemen sonraki cümlenin başında;
     GERİ BİLDİRİM / SÖZÜ KES bilgi ve soru cümlelerinde dengelenir."""
     rng = random.Random(seed)
     quotas = split_quotas(n_cues)
@@ -136,26 +138,21 @@ def plan_session(
     order, cues = [], []
     t, last = 0.0, float("-inf")
 
-    def length(p):
-        return sum(durations[(p, j)] for j in range(len(passages[p]))) + SENTENCE_PAUSE_S * (len(passages[p]) - 1)
-
     for _ in range(max_rounds):
         indices = list(range(len(passages)))
         rng.shuffle(indices)
-        for k, p in enumerate(indices):
+        for p in indices:
             if sum(quotas.values()) == 0 and t - last >= tail_s:
                 break  # yönergeler bitti ve son yönergeden sonra asistan yeterince konuştu
             order.append(p)
             position = len(order) - 1
             sentences = passages[p]
             ds = [durations[(p, j)] for j in range(len(sentences))]
-            # Bu turda sonra okunacak metinler de kuyruğa sayılır (asistan susmadan devam eder).
-            later = sum(length(q) + PASSAGE_PAUSE_S for q in indices[k + 1 :])
             for j, text in enumerate(sentences):
                 d, start = ds[j], t
 
-                def tail(offset):
-                    return (d - offset) + sum(ds[j + 1 :]) + SENTENCE_PAUSE_S * (len(ds) - 1 - j) + later
+                def tail(offset):  # yalnızca bu metnin kalanı (sonraki metinler ayrı tur)
+                    return (d - offset) + sum(ds[j + 1 :]) + SENTENCE_PAUSE_S * (len(ds) - 1 - j)
 
                 chosen = None
                 if sum(quotas.values()) == 0:

@@ -54,7 +54,7 @@ class TestPlan(unittest.TestCase):
         self.assertEqual(len(plan.cues), 40)
         self.assertEqual(plan.unfilled, {})
         self.assertEqual(Counter(c.kind for c in plan.cues), Counter(cs.split_quotas(40)))
-        self.assertTrue(4 * 60 <= plan.est_duration_s <= 8 * 60, plan.est_duration_s)  # ~6 dk
+        self.assertTrue(4 * 60 <= plan.est_duration_s <= 12 * 60, plan.est_duration_s)  # ~10 dk (kuyruk aynı metinde)
         # zaman çizelgesini yeniden kur
         starts, t = {}, 0.0
         for pos, p in enumerate(plan.order):
@@ -68,8 +68,10 @@ class TestPlan(unittest.TestCase):
         for c, ct in zip(plan.cues, times):
             p = plan.order[c.position]
             sentences = self.passages[p]
-            end_of_stream = t - cs.PASSAGE_PAUSE_S - cs.SENTENCE_PAUSE_S
-            self.assertGreaterEqual(end_of_stream - ct, cs.TAIL_S - 0.01)  # asistan devam ediyor
+            # asistan AYNI metinde (turda) en az TAIL_S daha konuşur; metinler arası boşluk sayılmaz
+            last = len(sentences) - 1
+            end_of_passage = starts[(c.position, last)] + self.durations[(p, last)]
+            self.assertGreaterEqual(end_of_passage - ct, cs.TAIL_S - 1e-6)
             self.assertEqual(c.sentence_text, sentences[c.sentence])
             if c.kind == "answer":
                 self.assertTrue(c.sentence > 0 and is_question(sentences[c.sentence - 1]))
@@ -77,6 +79,24 @@ class TestPlan(unittest.TestCase):
         for kind in ("backchannel", "interrupt"):
             contexts = {c.sentence_is_question for c in plan.cues if c.kind == kind}
             self.assertEqual(contexts, {True, False}, kind)  # bağlam cevabı ele vermesin
+
+    def test_tail_not_bridged_by_next_passage(self):
+        # 20261225_215525: yönerge metnin sonuna yakın, tepki metinler arası boşluğa düştü.
+        # İki metin: birincisi 2 cümle (2 sn + 2 sn). Yönerge ancak 1. metnin ilk cümlesinde,
+        # kalan >= 3.5 sn olacak kadar erken çıkabilir; 2. cümlede çıkamaz.
+        passages = [["Birinci bilgi cümlesi.", "İkinci bilgi cümlesi."], ["Üçüncü cümle.", "Dördüncü cümle."]]
+        durations = {(p, j): 2.0 for p in range(2) for j in range(2)}
+        for seed in range(30):
+            plan = cs.plan_session(passages, durations, 2, seed=seed, min_gap_s=0.0)
+            for c in plan.cues:
+                remaining = 2.0 - c.offset_s + (2.0 + cs.SENTENCE_PAUSE_S if c.sentence == 0 else 0.0)
+                self.assertEqual(c.sentence, 0, (seed, c))
+                self.assertGreaterEqual(remaining, cs.TAIL_S - 1e-6)
+        # 1. cümle de kısa olsaydı (toplam < 3.5 sn) hiç yönerge çıkmazdı; eskiden sonraki metin sayılıyordu
+        short = {(p, j): 1.5 for p in range(2) for j in range(2)}
+        plan = cs.plan_session(passages, short, 2, seed=0, min_gap_s=0.0, max_rounds=1)
+        self.assertEqual(plan.cues, [])
+        self.assertEqual(sum(plan.unfilled.values()), 2)
 
     def test_seed_reproducible(self):
         a = cs.plan_session(self.passages, self.durations, 40, seed=3)

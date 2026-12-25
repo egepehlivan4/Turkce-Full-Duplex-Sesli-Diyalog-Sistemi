@@ -361,7 +361,11 @@ anlarda ekranda büyük bir yönerge çıkar; yalnızca NE YAPILACAĞI yazılır
   ses çıkmayan (`no_response`), yönerge anında zaten konuşulan (`overlap`)
   ve asistan o an çalmıyorken (`not_speaking`) yönergeler ayrı sayılır.
 - `x` + Enter son örneği geçersiz sayar, `q` + Enter bitirir.
-- 40 yönerge ~6 dk (yönergeler arası en az 6 sn); `--seed` metin sırasını ve
+- Yönergeden sonra asistan AYNI metinde en az 3,5 sn daha konuşur (cümleler
+  arası kısa boşluklar SPEAK kuralıyla sayılır; metinler arası 0,6 sn boşluk
+  sayılmaz, çünkü orada tur biter). 20261225_215525'te 3 tepki bu boşluğa
+  düştüğü için kullanılamamıştı.
+- 40 yönerge ~10 dk (yönergeler arası en az 6 sn); `--seed` metin sırasını ve
   yönerge planını tekrarlanabilir yapar.
 - Çıktı: `results/sessions/<oturum>.jsonl` + `.wav` (replay ile çalışır;
   `cue_shown` / `cue_resolved` / `cue_invalidated` olayları) ve
