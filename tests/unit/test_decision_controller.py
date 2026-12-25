@@ -299,6 +299,31 @@ class TestContextSameTurnOnly(_Case):
         self.assertEqual((ctx.prev_sentence, ctx.prev_is_question), ("Hangi gün uygun?", True))
 
 
+class TestStaleSoundStart(_Case):
+    def test_sound_start_timeout_does_not_reuse_previous_turn_sound(self):
+        """Yeni cümlenin sesi 0.5 sn'de başlamazsa önceki turun last_sound_at'i
+        cümle başlangıcı olarak KULLANILMAZ; turdaki onset THINKING kalır."""
+        h = self.make(
+            strategy=DurationStrategy(),
+            asr=FakeASR(texts=("birinci", "ikinci")),
+            llm_kwargs={"sentences": ("Bir.",)},
+            tts_kwargs={"audio_s": 0.1},
+        )
+        h.c._utt_id += 1
+        h.c._handle_speech_start()
+        h.c._handle_speech_end()
+        self.assertTrue(h.wait_for(lambda: h.c._turns and h.c._turns[0]["end_s"] is not None, timeout=3.0))
+        h.speaker.sound_delay_s = 1.5  # ikinci turun sesi geç başlıyor
+        h.c._utt_id += 1
+        h.c._handle_speech_start()
+        h.c._handle_speech_end()
+        self.assertTrue(h.wait_for(lambda: len(h.c._segments) == 2, timeout=3.0))
+        turn2 = h.c._turns[-1]
+        seg2 = h.c._segments[-1]
+        self.assertGreaterEqual(seg2["start_s"], turn2["start_s"], "önceki turun ses başlangıcı kullanıldı")
+        self.assertEqual(h.c._assistant_phase_at(turn2["start_s"] + 0.05), PHASE_THINKING)
+
+
 class TestAssistantFinishedBeforeDecision(_Case):
     def test_assistant_stops_before_window_becomes_normal_turn(self):
         probs = _probs(3, 29, 70)
