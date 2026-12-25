@@ -120,6 +120,23 @@ class TestEvaluate(unittest.TestCase):
         self.assertIn("kesim anı, ana döngü gecikmesi hariç", out.getvalue())
         self.assertIn("canlı decision_latency_ms", out.getvalue())
 
+    def test_y2_threshold_unreachable_in_window(self):
+        labels = {("s1", 1): "interruption"}
+        def rows(window):
+            r = _row(1, "IGNORE", window - 30, applied_window_ms=str(window))
+            r.update(onset_ms="1000.0", start_ms="1288.0")
+            return [r]
+        by_w = {w: ev.evaluate(rows(w), labels)[0] for w in (300, 500, 750)}
+        # duration, lead 30, eşik 600: W300 -> en fazla 288 (SPEECH_START), W500 -> 470, W750 -> 720
+        self.assertEqual({w: r["y2_threshold_reachable"] for w, r in by_w.items()}, {300: False, 500: False, 750: True})
+        self.assertEqual(by_w[500]["y2_max_voiced_ms"], 470.0)
+        self.assertEqual(by_w[300]["y2_max_voiced_ms"], 288.0)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            ev.print_table(list(by_w.values()))
+        self.assertIn("eşik ulaşılamaz", out.getvalue())
+        other = _row(1, "INTERRUPT", 288, strategy="vad_only")
+        self.assertIsNone(ev.evaluate([other], labels)[0]["y2_threshold_reachable"])
+
     def test_configs_are_separate(self):
         labels = {("s1", 1): "backchannel"}
         rows = [_row(1, "INTERRUPT", 288, strategy="vad_only"), _row(1, "IGNORE", 720)]

@@ -132,15 +132,42 @@ def _bool(value) -> bool:
     return str(value).strip().lower() in ("true", "1")
 
 
+def _float(value):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _y2_reach(config: tuple, rows: list) -> dict:
+    """Y2 (duration): pencerede ulaşılabilecek en büyük voiced_ms = kesim -
+    onset = max(W - lead, SPEECH_START - onset). Eşik bundan büyükse strateji o
+    pencerede hiç INTERRUPT veremez ("eşik ulaşılamaz")."""
+    cfg = dict(zip(CONFIG_KEYS, config))
+    if cfg["strategy"] != "duration":
+        return {"y2_threshold_reachable": None, "y2_max_voiced_ms": None}
+    window, lead, threshold = _float(cfg["applied_window_ms"]), _float(cfg["lead_ms"]), _float(cfg["min_duration_ms"])
+    reach = [window - lead] if window is not None and lead is not None else []
+    for r in rows:
+        start, onset = _float(r.get("start_ms")), _float(r.get("onset_ms"))
+        if start is not None and onset is not None:
+            reach.append(start - onset)
+    if not reach or threshold is None:
+        return {"y2_threshold_reachable": None, "y2_max_voiced_ms": None}
+    return {"y2_threshold_reachable": threshold <= max(reach) + 1e-6, "y2_max_voiced_ms": round(max(reach), 1)}
+
+
 def evaluate(replay_rows: list, labels: dict) -> list:
     """Ayar başına [tümü, truncated hariç] metrik satırları."""
     groups = defaultdict(list)
     sessions_by_config = defaultdict(set)  # ayar -> tekrar edilen oturumlar
+    rows_by_config = defaultdict(list)
     flagged_by_config = defaultdict(dict)  # ayar -> {oturum: replay uyarıları}
     seen_by_config = defaultdict(set)  # ayar -> SPEAK satırı olan (oturum, canlı utt)
     for row in replay_rows:
         config = tuple(row[k] for k in CONFIG_KEYS)
         sessions_by_config[config].add(row["session"])
+        rows_by_config[config].append(row)
         if row.get("session_warnings"):  # eski replay CSV'lerinde sütun yok
             flagged_by_config[config][row["session"]] = row["session_warnings"]
         if row.get("phase") != "speak" or not row.get("live_utt"):
@@ -161,6 +188,7 @@ def evaluate(replay_rows: list, labels: dict) -> list:
             chosen = [(r, lab) for r, lab in items if subset == "all" or not _bool(r["truncated"])]
             decided = [(r, lab) for r, lab in chosen if r["outcome"] == "decision"]
             out = dict(zip(CONFIG_KEYS, config))
+            out.update(_y2_reach(config, rows_by_config[config]))
             # Etiketli (belirsiz hariç) ama bu ayarın tekrarında SPEAK satırı
             # olmayan örnekler (VAD farkı, eşleşmeyen onset, faz farkı).
             missing = sorted(
@@ -242,6 +270,11 @@ def print_table(results: list) -> None:
         "bu stratejiyle kaydedilmiş oturumlar). Raporda bu kullanılır."
     )
     for r in results:
+        if r["subset"] == "all" and r.get("y2_threshold_reachable") is False:
+            print(
+                f"UYARI: duration W{r['applied_window_ms']}: eşik ulaşılamaz (eşik {r['min_duration_ms']} ms > "
+                f"pencerede en fazla {r['y2_max_voiced_ms']} ms sesli süre): her karar IGNORE"
+            )
         if r["subset"] == "all" and r["flagged_sessions"]:
             print(f"UYARI: {r['strategy']} W{r['applied_window_ms']}: işaretli oturumlar: {r['flagged_sessions']}")
         if r["subset"] == "all" and r["n_labels_missing"]:
@@ -255,7 +288,7 @@ def write_results(results: list, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fields = list(CONFIG_KEYS) + [
         "subset", "n_labeled", "n_decided", "n_undecided", "n_truncated", "n_labels_missing", "labels_missing",
-        "flagged_sessions",
+        "flagged_sessions", "y2_threshold_reachable", "y2_max_voiced_ms",
     ]
     for name, _, _ in RATES:
         fields += [f"{name}_x", f"{name}_n", f"{name}_rate", f"{name}_ci_low", f"{name}_ci_high"]
