@@ -324,6 +324,30 @@ class TestStaleSoundStart(_Case):
         self.assertEqual(h.c._assistant_phase_at(turn2["start_s"] + 0.05), PHASE_THINKING)
 
 
+class TestPreAudioNotCountedAsSpeak(_Case):
+    def test_pre_audio_cancel_while_state_speak_is_not_a_speak_interrupt(self):
+        """Onset asistan sesinden önce (pre_audio) ama SPEECH_START işlendiğinde
+        durum SPEAK: kesinti SPEAK/barge-in sayımına ve gecikmesine girmez."""
+        h = self.make(
+            strategy=DurationStrategy(),
+            llm_kwargs={"sentences": ("Uzun bir cevap cümlesi.",)},
+            tts_kwargs={"audio_s": 3.0},
+        )
+        h.c._utt_id += 1
+        h.c._handle_speech_start()
+        h.c._handle_speech_end()
+        self.assertTrue(h.wait_for(lambda: h.state() == SPEAK and h.c._segments, timeout=3.0))
+        onset = h.c._segments[0]["start_s"] - 0.005  # sesten hemen önce
+        h.c._utt_id += 1
+        h.c._handle_speech_start(onset_wall=onset)
+        self.assertEqual(self.events(h.log_records(), "barge_in_decision")[-1]["hook"], "pre_audio")
+        self.assertEqual(h.c._interrupt_counts_by_state.get(SPEAK, 0), 0, "pre_audio SPEAK kesintisi sayıldı")
+        self.assertEqual(h.c._interrupt_counts_by_state.get("THINKING", 0), 1)
+        self.assertEqual(h.c._interrupt_latencies_ms, [])
+        interrupt = self.events(h.log_records(), "interrupt")[-1]
+        self.assertEqual((interrupt["state"], interrupt["counted_as"]), ("SPEAK", "THINKING"))
+
+
 class TestAssistantFinishedBeforeDecision(_Case):
     def test_assistant_stops_before_window_becomes_normal_turn(self):
         probs = _probs(3, 29, 70)
