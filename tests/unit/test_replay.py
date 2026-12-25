@@ -165,6 +165,12 @@ class TestReplayMatchesLive(_Case):
         self.assertEqual(speak[1]["decision_latency_ms"], 720.0)  # lead 30
         self.assertFalse(any(r["truncated"] for r in speak))
         self.assertIn("canlıyla aynı: 2/2", out)
+        self.assertEqual([r["live_strategy"] for r in speak], ["duration", "duration"])
+        self.assertEqual([r["live_decision_latency_ms"] for r in speak], [None, None])  # sentetik log: alan yok
+        self.assertEqual(rs.live_utterances([
+            {"event": "vad_event", "kind": "SPEECH_START", "utt": 1, "onset_ms": 0.0, "audio_ms": 288.0},
+            _decision(1, "IGNORE", "window") | {"decision_latency_ms": 761.2},
+        ])[1]["latency_ms"], 761.2)
         self.assertNotIn("UYARI", out)
 
     def test_same_command_twice_gives_identical_output(self):

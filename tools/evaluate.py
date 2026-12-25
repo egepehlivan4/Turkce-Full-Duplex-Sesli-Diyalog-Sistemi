@@ -5,8 +5,11 @@ Etiketler (tools/label_session.py) + tekrar sonuçları (tools/replay_session.py
 - Yanlış susma oranı: geri bildirimde INTERRUPT / karar verilen geri bildirimler
 - Söz kesme yakalama oranı: söz kesmede INTERRUPT / karar verilen söz kesmeler
 - "Diğer" seslerde susma: diğerde INTERRUPT / karar verilen diğerler
-- Karar gecikmesi: onset'ten karara (tekrarın sanal saati), medyan ve %95
-  (en yakın sıra), karar verilen tüm etiketli örnekler.
+- Karar gecikmesi medyan ve %95 (en yakın sıra), iki sütun: replay gecikmesi
+  (onset'ten kesim anına; kesim anı, ana döngü gecikmesi hariç; karar
+  verilen etiketli örnekler) ve canlı decision_latency_ms (ana döngü
+  gecikmesi dahil; yalnızca canlıda aynı stratejiyle kaydedilmiş oturumlar).
+  Raporda canlı gecikme kullanılır.
 Her oran "x/n" ve %95 Wilson aralığıyla. Belirsiz etiketler hariç. Karar
 verilmeyen örnekler (asistan kendiliğinden sustu) oranlara girmez, ayrı
 sayılır. Sonuç truncated örnekli (tümü) ve truncated hariç iki satırda.
@@ -186,6 +189,19 @@ def evaluate(replay_rows: list, labels: dict) -> list:
                 latency_median_ms=percentile(latencies, 50),
                 latency_p95_ms=percentile(latencies, 95),
             )
+            # Raporlanacak gecikme: canlı decision_latency_ms (ana döngü
+            # gecikmesi dahil); yalnızca canlıda bu stratejiyle çalışan
+            # oturumların canlıda karar verilmiş örnekleri.
+            live = [
+                float(r["live_decision_latency_ms"])
+                for r, _ in chosen
+                if r.get("live_strategy") == r["strategy"] and r.get("live_decision_latency_ms") not in ("", None)
+            ]
+            out.update(
+                live_latency_n=len(live),
+                live_latency_median_ms=percentile(live, 50),
+                live_latency_p95_ms=percentile(live, 95),
+            )
             results.append(out)
     return results
 
@@ -201,20 +217,30 @@ def print_table(results: list) -> None:
     header = (
         f"{'strateji':<10} {'W':>5} {'lead':>4} {'asr':>8} {'min':>5} {'kaynak':>6} {'alt küme':>12} "
         f"{'n':>3} {'kararsız':>8} {'trunc':>5}  {'yanlış susma':<20} {'yakalama':<20} {'diğerde susma':<20} "
-        f"{'gecikme medyan/p95':>18}"
+        f"{'replay gecikmesi*':>18} {'canlı gecikme**':>16}"
     )
     print(header)
     for r in results:
         lat = (
             f"{r['latency_median_ms']:.0f}/{r['latency_p95_ms']:.0f} ms" if r["latency_median_ms"] is not None else "-"
         )
+        live_lat = (
+            f"{r['live_latency_median_ms']:.0f}/{r['live_latency_p95_ms']:.0f} ms"
+            if r["live_latency_median_ms"] is not None
+            else "-"
+        )
         print(
             f"{r['strategy']:<10} {r['applied_window_ms']:>5} {r['lead_ms']:>4} {r['asr_at_ms']:>8} "
             f"{r['min_duration_ms']:>5} {r['asr_source']:>6} {r['subset']:>12} {r['n_labeled']:>3} "
             f"{r['n_undecided']:>8} {r['n_truncated']:>5}  {_rate_text(r, 'false_stop'):<20} "
-            f"{_rate_text(r, 'catch'):<20} {_rate_text(r, 'other_stop'):<20} {lat:>18}"
+            f"{_rate_text(r, 'catch'):<20} {_rate_text(r, 'other_stop'):<20} {lat:>18} {live_lat:>16}"
         )
     print("oranlar: x/n %oran [%95 Wilson]; belirsiz etiketler ve karar verilmeyenler oranlara girmez")
+    print("* replay gecikmesi medyan/p95: onset'ten kesim anına (kesim anı, ana döngü gecikmesi hariç)")
+    print(
+        "** canlı gecikme medyan/p95: canlı decision_latency_ms (ana döngü gecikmesi dahil; yalnızca canlıda "
+        "bu stratejiyle kaydedilmiş oturumlar). Raporda bu kullanılır."
+    )
     for r in results:
         if r["subset"] == "all" and r["flagged_sessions"]:
             print(f"UYARI: {r['strategy']} W{r['applied_window_ms']}: işaretli oturumlar: {r['flagged_sessions']}")
@@ -234,6 +260,7 @@ def write_results(results: list, path: Path) -> None:
     for name, _, _ in RATES:
         fields += [f"{name}_x", f"{name}_n", f"{name}_rate", f"{name}_ci_low", f"{name}_ci_high"]
     fields += ["latency_n", "latency_median_ms", "latency_p95_ms"]
+    fields += ["live_latency_n", "live_latency_median_ms", "live_latency_p95_ms"]
     with open(path, "w", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fields, lineterminator="\n")
         writer.writeheader()

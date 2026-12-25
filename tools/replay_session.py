@@ -664,6 +664,9 @@ class _Replayer:
             "live_source": live["source"] if live else None,
             "live_voiced_ms": live["voiced_ms"] if live else None,
             "live_assistant_finished": live["assistant_finished"] if live else None,
+            # Rapor için canlı gecikme: onset'ten (callback saati) kararın
+            # işlendiği ana, ana döngü gecikmesi DAHİL (decision_latency_ms).
+            "live_decision_latency_ms": live["latency_ms"] if live else None,
         }
 
     def _speech_start(self, start_ms, onset_ms):
@@ -846,6 +849,7 @@ def replay_session(session: SessionData, cfg: ReplayConfig, strategy: str, asr, 
     for row in rows:
         row.update(
             session_warnings=warnings,
+            live_strategy=session.start.get("strategy"),
             session=session.name,
             strategy=strategy,
             applied_window_ms=cfg.decision_window_ms,
@@ -888,6 +892,8 @@ CSV_FIELDS = [
     "live_source",
     "live_voiced_ms",
     "live_assistant_finished",
+    "live_strategy",
+    "live_decision_latency_ms",
     "closed_by",
     "session_warnings",
 ]
