@@ -110,7 +110,9 @@ button:focus-visible, select:focus-visible, a:focus-visible { outline: 3px solid
 .kart dl { display: grid; grid-template-columns: auto 1fr; gap: 0.3rem 0.9rem; margin: 0; }
 .kart dt { color: var(--soluk); }
 .kart dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
-.karar-sonuc { font-size: 1.35rem; font-weight: 750; }
+.karar-sonuc { font-size: 1.35rem; font-weight: 750; margin: 0.2rem 0 0; }
+.karar-sonuc + p { margin: 0 0 0.5rem; }
+.kart h2 { margin-top: 0; }
 .olasilik { display: grid; grid-template-columns: 7.5rem 1fr 3.6rem; align-items: center; gap: 0.5rem; margin: 0.2rem 0; }
 .cubuk { position: relative; height: 1rem; background: var(--zemin); border: 1px solid var(--cizgi); border-radius: 3px; }
 .cubuk .dolu { position: absolute; left: 0; top: 0; bottom: 0; background: var(--soluk); }
@@ -137,3 +139,14 @@ th { font-weight: 650; color: var(--soluk); font-size: 0.9rem; }
 .karar-tablosu td.dogru { background: #eef4fb; }
 .karar-tablosu td.yanlis { background: #fbf1e6; font-weight: 650; }
 .karar-tablosu .etiket-satiri td { font-weight: 650; }
+
+/* alçak ekran (1280x720 projektör): yazı boyu aynı, yalnızca dikey boşluk azalır */
+@media (max-height: 800px) {
+  main { padding-top: 0.6rem; padding-bottom: 0.6rem; }
+  .ekran { gap: 0.6rem; }
+  .panel { padding: 0.6rem 1rem; }
+  .serit { min-height: 2.7rem; }
+  .cizelge .ust-bosluk { height: 2.3rem; }
+  .altyazi .metin { min-height: 1.3em; margin-bottom: 0.3rem; }
+  .kart h2 { margin-bottom: 0.2rem; }
+}

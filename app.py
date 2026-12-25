@@ -20,9 +20,13 @@ DEFAULT_PORT = 8765
 
 
 def build_app(args, bus):
-    from ui.runtime import UiApp
+    if args.oynat:  # mikrofon/Ollama/model modülleri hiç içe aktarılmaz
+        from ui.playback import PlaybackApp
 
-    return UiApp(bus)
+        return PlaybackApp(bus, args.oynat, speed=args.hiz)
+    from ui.live import LiveApp
+
+    return LiveApp(bus)
 
 
 def start_server(app, bus, port: int) -> UiServer:
