@@ -130,5 +130,53 @@ class TestReplayMatchesCompare(unittest.TestCase):
                         self.assertAlmostEqual(r["p_interruption"], applied_750[r["live_utt"]], places=6)
 
 
+class TestApplyMode(unittest.TestCase):
+    def test_apply_report_and_overlap_guard(self):
+        from _synthetic import synthetic_samples
+        from test_llm_judge import FakeJudge
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            model_dir = write_handmade_model(tmp / "demo", note=tc.DEMO_NOTE)
+            train = synthetic_samples(n_sessions=1, per_class=4)
+            test = [dict(x, session="test", asr_text="dur" if x["label"] == "interruption" else "evet",
+                         ctx_prev_sentence="", ctx_current_spoken="") for x in synthetic_samples(1, 3, seed=5)]
+            tc.write_dataset(model_dir, train, tc.Counter(), {})
+            tc.write_dataset(tmp / "veri", test, tc.Counter(), {})
+            with mock_judge(FakeJudge()):
+                result, out = _quiet(cm.main, [str(model_dir), "--apply", str(tmp / "veri"), "--y4", "--out", str(tmp / "c")])
+            self.assertIn(tc.DEMO_NOTE, result["report"])
+            self.assertIn("eğitimde KULLANILMADI", result["report"])
+            self.assertEqual({r["method"] for r in result["rows"]}, set(cm.METHODS) | {"Y4"})
+            y5 = next(r for r in result["rows"] if r["method"] == "Y5" and r["window_ms"] == 750.0)
+            applied = cm.apply_model(tc.read_dataset(tmp / "veri" / "dataset.csv"), model_dir, "y5")
+            self.assertEqual(y5["catch_x"], sum(v[0] == INTERRUPT for k, v in applied.items()
+                                                if k[2] == 750.0 and k[1] in {x["utt"] for x in test if x["label"] == "interruption"}))
+            with open(tmp / "c" / "demo__veri_samples.csv", encoding="utf-8") as f:
+                rows = list(csv.DictReader(f))
+            self.assertEqual(len(rows), 9 * 3)
+            self.assertEqual({r["Y4"] for r in rows if r["window_ms"] == "750.0"}, {INTERRUPT, IGNORE})
+            self.assertIn("| test | 1 | backchannel | evet |", result["report"])  # W750 metni
+            tc.write_dataset(tmp / "ayni", train, tc.Counter(), {})
+            with self.assertRaisesRegex(SystemExit, "eğitimde de var"):
+                _quiet(cm.main, [str(model_dir), "--apply", str(tmp / "ayni"), "--out", str(tmp / "c")])
+
+
+@contextlib.contextmanager
+def mock_judge(judge):
+    original = cm.make_judge
+    cm.make_judge = lambda: judge
+    try:
+        yield
+    finally:
+        cm.make_judge = original
+
+
+def _quiet(fn, *a, **k):
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        result = fn(*a, **k)
+    return result, out.getvalue()
+
+
 if __name__ == "__main__":
     unittest.main()

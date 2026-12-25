@@ -115,6 +115,17 @@ class TestFromSession(unittest.TestCase):
             meta, out = _quiet(tc.main, argv + ["--min-session-samples", "1", "--drop-features", "energy"],
                                vad_factory=EnergyVAD, model_asr=asr)
             self.assertEqual(meta["variants"], ["full", "no_energy"])
+            demo, out = _quiet(tc.main, argv[:-4] + ["--name", "demo", "--rounds", "5", "--min-session-samples", "1",
+                                                     "--demo"], vad_factory=EnergyVAD, model_asr=asr)
+            self.assertEqual(demo["note"], tc.DEMO_NOTE)
+            info = (tmp / "models" / "demo" / "BILGI.md").read_text(encoding="utf-8")
+            self.assertIn("YALNIZCA DEMO, BAŞARI ÖLÇÜSÜ DEĞİLDİR", info)
+            self.assertIn("başarı oranı HESAPLANMADI", info)
+            self.assertNotIn("yakalama", out)  # başarı oranı yazılmaz
+            only, _ = _quiet(tc.main, argv[:-4] + ["--name", "veri", "--min-session-samples", "1", "--dataset-only"],
+                             vad_factory=EnergyVAD, model_asr=asr)
+            self.assertTrue(only["dataset_only"])
+            self.assertEqual(sorted(p.name for p in (tmp / "models" / "veri").iterdir()), ["build.json", "dataset.csv"])
             self.assertEqual(meta["data"]["n_utterances"], 5)
             self.assertEqual(meta["data"]["per_window"], {"300": 5, "500": 5, "750": 5})
             self.assertEqual(meta["data"]["cue_types"], {"backchannel": 2, "interrupt": 2, "other": 1})

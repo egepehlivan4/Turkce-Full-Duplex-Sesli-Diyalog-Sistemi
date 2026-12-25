@@ -61,6 +61,7 @@ SETS = ("y3", "y5")
 # bağlamı ele verir; "no_answer" bu yönergeleri hem eğitimden hem testten çıkarır.
 SUBSETS = {"all": lambda s: True, "no_answer": lambda s: s.get("cue_type") != "answer"}
 MIN_SESSION_SAMPLES = 10
+DEMO_NOTE = "yalnızca demo, başarı ölçüsü değildir"
 MODELS_DIR = SETTINGS.base_dir / "results" / "models"
 LABELS_DIR = SETTINGS.base_dir / "results" / "labels"
 MIN_SAMPLES, MIN_SESSIONS = 100, 3
@@ -429,20 +430,43 @@ def train(samples: list, skipped: Counter, out_dir: Path, seed: int = SEED, targ
         "variants": list(variants),
         "subsets": list(SUBSETS),
         "settings": settings or {},
+        "note": DEMO_NOTE if (settings or {}).get("demo") else None,
         "data": summary,
         "warnings": warnings,
         "models": models,
     }
     (out_dir / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    if meta["note"]:
+        write_demo_info(out_dir, meta)
     return meta
+
+
+def write_demo_info(out_dir: Path, meta: dict) -> None:
+    d = meta["data"]
+    lines = [
+        f"# {out_dir.name}: YALNIZCA DEMO, BAŞARI ÖLÇÜSÜ DEĞİLDİR",  # (str.upper Türkçe i/İ'yi bozar)
+        "",
+        f"Bu model {DEMO_NOTE}. Eğitim oturumları: {', '.join(sorted(d['sessions']))} "
+        f"({d['n_utterances']} konuşma; etiketler {d['labels']}; yönergeler {d['cue_types']}).",
+        "",
+        "Tek oturumla oturum bazında çapraz doğrulama yapılamaz: başarı oranı HESAPLANMADI ve YAZILMADI.",
+        "Eşikler eğitim verisinin kendisinden (örneklem içi) seçildi; gerçek başarı bundan düşük olabilir.",
+        "Amaç: canlı ve çevrimdışı hattın (tree_model, features, strateji, log) uçtan uca çalıştığını göstermek.",
+        "",
+        f"Oluşturma: {meta['created']}, git {meta['git_commit']}, özellik sürümü {meta['feature_version']}.",
+    ]
+    (out_dir / "BILGI.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def print_training(meta: dict, oof_rows_path: Path) -> None:
     d = meta["data"]
     print(f"örnek: {d['n_utterances']} konuşma, {len(d['sessions'])} oturum; etiket {d['labels']}; atlanan {d['skipped']}")
     rows = ev.read_csv(oof_rows_path)
+    if meta.get("note"):
+        print(f"NOT: {meta['note']}")
+        rows = []  # demo: başarı oranı yazılmaz
     if not rows:
-        print("LOSO yok (tek oturum): başarı oranı hesaplanmadı ve yazılmadı. Eşikler örneklem içi.")
+        print("LOSO yok (tek oturum ya da demo): başarı oranı hesaplanmadı ve yazılmadı. Eşikler örneklem içi.")
     for key, info in meta["models"].items():
         if not rows:
             print(f"{key:24s} eşik {info['threshold']:.3f} ({info['threshold_source']}); önemli: "
@@ -480,6 +504,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help=f"bundan az geçerli örneği olan oturum dışarıda kalır (varsayılan {MIN_SESSION_SAMPLES})")
     ap.add_argument("--drop-features", nargs="+", default=[], action="extend", choices=sorted(ft.DROP_GROUPS),
                     help="ek model varyantı: bu özellik grubu olmadan (compare ayrı gösterir)")
+    ap.add_argument("--demo", action="store_true",
+                    help=f"demo modeli: meta ve BILGI.md '{DEMO_NOTE}' der; başarı oranı yazılmaz")
     ap.add_argument("--dataset-only", action="store_true",
                     help="yalnızca dataset.csv + build.json yaz (eğitme); ör. başka oturumlarda denemek için")
     ap.add_argument("--from-dataset", type=Path, default=None,
@@ -536,7 +562,7 @@ def main(argv=None, vad_factory=None, model_asr=None) -> dict:
     out_dir = Path(args.out) / args.name
     settings = {"sessions": sorted({s["session"] for s in samples}), "excluded": excluded,
                 "excluded_small": small, "min_session_samples": args.min_session_samples,
-                "drop_features": args.drop_features, "labeler": args.labeler, "asr": args.asr,
+                "drop_features": args.drop_features, "demo": args.demo, "labeler": args.labeler, "asr": args.asr,
                 "asr_latency_ms": args.asr_latency_ms, "replay_strategy": "never",
                 "git_commit": read_git_commit(SETTINGS.base_dir)}
     write_dataset(out_dir, samples, skipped, settings)

@@ -145,6 +145,10 @@ cancel + stop() aynı kilit altında yapılır.
   süreçte, eğitim `--from-dataset` ile alt süreçte; `lightgbm()` torch yüklü
   süreçte hata verir. LightGBM testleri `tests/unit/lgb_cases.py`, torch'suz
   alt süreçte (test_train_classifier başlatır).
+- Demo modeli: `train_classifier --demo` (meta `note` + BILGI.md "yalnızca
+  demo, başarı ölçüsü değildir"; başarı oranı yazılmaz). Başka oturumda deneme:
+  `--dataset-only` + `compare_methods --apply` (eğitim/test oturumu çakışırsa
+  hata). Sonuç kötüyse eşik/ayar test verisine göre OYNATILMAZ.
 - `modules/llm_judge.py` (Y4): yalnızca çevrimdışı (`compare_methods --y4`,
   W750). temperature 0; geçersiz çıktı/hata ayrı sayılır, oranların n'ine
   girmez. Önbellek results/llm_cache/. dataset.csv'de karar anındaki metinler
