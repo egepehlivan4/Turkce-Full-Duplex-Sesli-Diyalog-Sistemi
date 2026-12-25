@@ -151,6 +151,8 @@ cancel + stop() aynı kilit altında yapılır.
   demo, başarı ölçüsü değildir"; başarı oranı yazılmaz). Başka oturumda deneme:
   `--dataset-only` + `compare_methods --apply` (eğitim/test oturumu çakışırsa
   hata). Sonuç kötüyse eşik/ayar test verisine göre OYNATILMAZ.
+  20261225_120347 + 20261225_171548 (ege, 14 örnek) artık GÖRÜLDÜ: nihai
+  test kümesi olarak kullanılmaz. Varsayılan canlı model `demo2`.
 - `modules/llm_judge.py` (Y4): yalnızca çevrimdışı (`compare_methods --y4`,
   W750). temperature 0; geçersiz çıktı/hata ayrı sayılır, oranların n'ine
   girmez. Önbellek results/llm_cache/. dataset.csv'de karar anındaki metinler

@@ -448,23 +448,28 @@ default yöne; yoğun satırda |x| <= 1e-35f değerleri 0 (1e-35f float32
 sabiti). Testte LightGBM ile fark 0 (4 ayar, her biri 4400+ satır; eşiklerin
 tam kendisi ve bir ulp yanı dahil). `load_model_dir()` meta kontrolünü yapar.
 
-### Demo modeli (`demo1`): yalnızca demo, başarı ölçüsü değildir
+### Demo modeli (`demo2`): yalnızca demo, başarı ölçüsü değildir
 
-Tek yönergeli oturumdan (20261225_215525) eğitilir. Tek oturumla çapraz
-doğrulama yapılamadığı için başarı oranı yazılmaz; eşikler sınıf dengeli
-5 katlı out-of-fold olasılıklardan seçilir.
-`meta.json` (`note`) ve `BILGI.md` bunu söyler. Başka oturumlarda (eğitimde
-KULLANILMAMIŞ) denemek için:
+Tek yönergeli oturumdan (20261225_215525) eğitilir; enerjili ve enerjisiz
+(`--drop-features energy`) varyantlar. Tek oturumla çapraz doğrulama
+yapılamadığı için başarı oranı yazılmaz; eşikler sınıf dengeli 5 katlı
+out-of-fold olasılıklardan seçilir (`demo1`'in eşikleri örneklem içiydi;
+artık kullanılmaz). `meta.json` (`note`) ve `BILGI.md` bunu söyler. Başka
+oturumlarda (eğitimde KULLANILMAMIŞ) denemek için:
 
 ```bash
-python tools/train_classifier.py 20261225_215525 --labeler yonerge --name demo1 --demo
+python tools/train_classifier.py 20261225_215525 --labeler yonerge --name demo2 --demo --drop-features energy
 python tools/train_classifier.py 20261225_120347 20261225_171548 --labeler ege --dataset-only \
     --out results/datasets --name ege_eski --min-session-samples 1
-python tools/compare_methods.py results/models/demo1 --apply results/datasets/ege_eski --y4
+python tools/compare_methods.py results/models/demo2 --apply results/datasets/ege_eski --y4
 ```
 
 `--apply` test oturumları eğitimde de varsa hata verir; çıktı
-`results/compare/demo1__ege_eski.md`, `.csv` ve örnek başına `_samples.csv`.
+`results/compare/demo2__ege_eski.md`, `.csv` ve örnek başına `_samples.csv`.
+
+**20261225_120347 ve 20261225_171548'deki 14 örnek artık görüldü (demo1 ve
+demo2 sonuçları bunlara bakılarak incelendi); nihai test kümesi olarak
+kullanılmayacak.** Hiçbir ayar bu 14 örneğe göre seçilmedi.
 
 ### Y3/Y5 canlıda: `BARGE_IN_STRATEGY=acoustic|context`
 
@@ -551,7 +556,7 @@ içindir). Öne çıkan değişkenler:
 | `LLM_COMPARE_MODELS` | `qwen2.5:3b,qwen2.5:7b,gemma3:4b` | `tests/compare_llm.py`'nin karşılaştırdığı modeller. |
 | `TTS_VOICE` | `tr_TR-dfki-medium` | piper Türkçe ses modeli adı. |
 | `BARGE_IN_STRATEGY` | `vad_only` | Kesinti stratejisi: `vad_only` (Y1), `duration` (Y2), `acoustic` (Y3) ya da `context` (Y5). Y4 yalnızca çevrimdışı. |
-| `BARGE_IN_MODEL_DIR` | `results/models/demo1` | Y3/Y5 model klasörü (`tools/train_classifier.py` çıktısı). Yoksa ya da kodla uyuşmuyorsa program açılışta hata verir; başka stratejiye geçmez. |
+| `BARGE_IN_MODEL_DIR` | `results/models/demo2` | Y3/Y5 model klasörü (`tools/train_classifier.py` çıktısı). Yoksa ya da kodla uyuşmuyorsa program açılışta hata verir; başka stratejiye geçmez. |
 | `BARGE_IN_MODEL_VARIANT` | `full` | Model özellik varyantı (`full` ya da ör. `no_energy`). |
 | `DECISION_WINDOWS_MS` | `300,500,750` | Loglanan karar pencereleri (onset'ten ms). |
 | `BARGE_IN_DECISION_WINDOW_MS` | `750` | Kararın uygulandığı pencere (listede olmalı). |
