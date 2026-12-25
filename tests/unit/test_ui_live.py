@@ -122,10 +122,13 @@ class TestLiveMessages(_LiveCase):
         status = app.status({})
         self.assertFalse(status["hazir"])
         self.assertIsNone(status["yukleniyor"])
-        msg = status["mesajlar"][0]
-        self.assertEqual(msg["baslik"], "Dil modeline (Ollama) ulaşılamadı.")
-        self.assertIn("ollama serve", msg["metin"])
-        self.assertIn("Connection refused", msg["metin"])
+        msg = status["mesajlar"][0]  # en önemli önce: Ollama > model yok > kulaklık
+        self.assertEqual((msg["tur"], msg["ne"], msg["dugme"]), ("hata", "Dil modeline ulaşılamıyor (Ollama kapalı).", "yeniden-dene"))
+        self.assertEqual(msg["yap"], "Ollama'yı açıp yeniden deneyin.")
+        self.assertIn("ollama serve", msg["ayrinti"])
+        self.assertIn("Connection refused", msg["ayrinti"])  # teknik ayrıntı ayrı
+        self.assertEqual([m["oncelik"] for m in status["mesajlar"]], [20, 40, 50])
+        self.assertEqual(status["mesajlar"][1]["ne"], "Y3, Y5 için model yok; bu yöntemler seçilemez.")
         with self.assertRaisesRegex(ApiError, "hazır değil"):
             app.start({"yontem": "vad_only"})
 
@@ -133,16 +136,19 @@ class TestLiveMessages(_LiveCase):
         app = self.app(Factory(mic=LoopMic(level=0.0)))
         with self.assertRaisesRegex(ApiError, "izni yok"):
             app.start({"yontem": "vad_only"})
-        self.assertIn("Gizlilik", app.status({})["mesajlar"][0]["metin"])
+        top = app.status({})["mesajlar"][0]
+        self.assertEqual((top["ne"], top["oncelik"]), ("Mikrofon izni yok gibi görünüyor.", 10))
+        self.assertIn("Gizlilik", top["ayrinti"])
         app = self.app(Factory(mic=LoopMic(fail_start=True)))
         with self.assertRaisesRegex(ApiError, "Mikrofon açılamadı"):
             app.start({"yontem": "vad_only"})
 
     def test_headphone_notice(self):
         warn = self.app(Factory(), output="MacBook Pro Speakers").status({})["mesajlar"][-1]
-        self.assertEqual((warn["tur"], warn["baslik"]), ("uyari", "Kulaklık takın."))
-        ok = self.app(Factory(), output="AirPods Pro").status({})["mesajlar"][-1]
-        self.assertEqual(ok["tur"], "bilgi")
+        self.assertEqual((warn["tur"], warn["ne"], warn["yap"]), ("uyari", "Kulaklık takılı görünmüyor.", "Kulaklık takın."))
+        self.assertIn("MacBook Pro Speakers", warn["ayrinti"])
+        ok = self.app(Factory(), output="AirPods Pro").status({})["mesajlar"]
+        self.assertNotIn("Kulaklık takılı görünmüyor.", [m["ne"] for m in ok])
 
     def test_model_note_from_classifier(self):
         class Fake(VadOnlyStrategy):

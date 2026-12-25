@@ -4,7 +4,7 @@ ve strateji gerçek; mikrofon/ASR/LLM/TTS/hoparlör sahte.
 
 Modlar:
   kapali    listener yok (main.py ile aynı)
-  acik      EventBus'a yayın, tarayıcı yok
+  acik      EventBus'a yayın + canlı seviye thread'i (ui.levels.LiveLevels), tarayıcı yok
   takili    EventBus + hiç okumayan tarayıcı (kuyruk dolu, olay atılır)
   sse       gerçek UiServer + olayları okuyan HTTP SSE istemcisi
 
@@ -32,6 +32,7 @@ from modules.controller import SPEAK  # noqa: E402
 from modules.strategies import DurationStrategy  # noqa: E402
 from modules.vad import VAD  # noqa: E402
 from ui.events import EventBus  # noqa: E402
+from ui.levels import LiveLevels  # noqa: E402
 from ui.server import UiServer  # noqa: E402
 
 MODES = ("kapali", "acik", "takili", "sse")
@@ -102,8 +103,18 @@ def run_once(mode: str, tmpdir: Path) -> dict:
     while c.state != SPEAK and time.time() < deadline:
         time.sleep(0.002)
     comps["mic"].n_chunks = -(-len(probs) * 512 // 320)
+    levels = None
+    seviye = [0]
+    if bus:  # arayüz açıkken canlıdaki gibi seviye thread'i de çalışır (ui/live.py)
+        def yayin(rec, keep=True):
+            seviye[0] += 1
+            bus.publish(rec, keep=keep)
+        levels = LiveLevels(c.recorder, c.logger.start, yayin)
+        levels.start()
     with contextlib.redirect_stdout(io.StringIO()):
         c.run()
+    if levels:
+        levels.stop()
     records = [json.loads(line) for line in c.logger.path.read_text(encoding="utf-8").splitlines()]
     stop.set()
     if server:
@@ -116,7 +127,7 @@ def run_once(mode: str, tmpdir: Path) -> dict:
     return {"latency_ms": d[0]["decision_latency_ms"] if d else None,
             "queue_ms": (w[0].get("timing") or {}).get("queue_ms") if w else None,
             "decision": d[0]["decision"] if d else None, "events": len(records), "dropped": sub_drop,
-            "sse_read": counter[0]}
+            "sse_read": counter[0], "seviye": seviye[0]}
 
 
 def bench(repeats: int = 5) -> dict:
@@ -129,14 +140,14 @@ def bench(repeats: int = 5) -> dict:
 
 
 def summarize(out: dict) -> str:
-    lines = ["| mod | n | karar | gecikme medyan / en çok (ms) | kuyruk medyan (ms) | atılan olay | SSE okunan |",
-             "|---|---|---|---|---|---|---|"]
+    lines = ["| mod | n | karar | gecikme medyan / en çok (ms) | kuyruk medyan (ms) | atılan olay | SSE okunan | seviye olayı |",
+             "|---|---|---|---|---|---|---|---|"]
     for m, rows in out.items():
         lat = [r["latency_ms"] for r in rows if r["latency_ms"] is not None]
         q = [r["queue_ms"] for r in rows if r["queue_ms"] is not None]
         lines.append(f"| {m} | {len(rows)} | {','.join(sorted({r['decision'] for r in rows}))} | "
                      f"{statistics.median(lat):.1f} / {max(lat):.1f} | {statistics.median(q):.2f} | "
-                     f"{sum(r['dropped'] for r in rows)} | {sum(r['sse_read'] for r in rows)} |")
+                     f"{sum(r['dropped'] for r in rows)} | {sum(r['sse_read'] for r in rows)} | {sum(r['seviye'] for r in rows)} |")
     return "\n".join(lines)
 
 

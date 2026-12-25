@@ -1,136 +1,160 @@
-/* Karşılaştırma: aynı kayıtta yöntemlerin kararları alt alta; ölçümler x/n ve
-   %95 güven aralığıyla (araçların yazdığı değerler, yeniden hesap yok).
-   Her tabloda veri uyarısı. */
+/* Karşılaştırma (tasarım örneğinin matrisi): her kayıtta aynı seslere
+   yöntemlerin kararları; kırmızı yalnızca yanlış karar. Altında tüm kayıtlar
+   birlikte: x/n ve (ikincil, küçük) araçların yazdığı %95 güven aralığı. Veri
+   uyarısı bir kez. Oranlar yeniden hesaplanmaz; matristeki x/4 sayımları
+   yalnızca o kaydın hücrelerinin sayımıdır. */
 "use strict";
 
 (() => {
-  const ADLAR = {
-    "Y1": "Y1 · Yalnızca VAD", "Y2 öğrenilen": "Y2 · Süre eşiği (öğrenilen)", "Y2 sabit": "Y2 · Süre eşiği (sabit)",
-    "Y3": "Y3 · Bağlamsız sınıflandırıcı", "Y5": "Y5 · Bağlama duyarlı sınıflandırıcı", "Y4": "Y4 · LLM hakemi (çevrimdışı)",
-  };
-  const STRATEJI = { vad_only: "Y1 · Yalnızca VAD", duration: "Y2 · Süre eşiği" };
-  const DOGRU_KARAR = { interruption: "INTERRUPT", backchannel: "IGNORE", other: "IGNORE" };
-  let secim, pencereSec, oturumSec, bilgiKutu, olcumKutu, kararKutu, degerKutu;
-  let veri = null, yuklendi = false;
+  const SATIRLAR = [  // [sütun adı (compare çıktısı), kod, açıklama, canlı yöntem id]
+    ["Y1", "Y1", () => "Yalnızca VAD", "vad_only"],
+    ["Y2 sabit", "Y2", (e) => `Süre eşiği, ${e || 600} ms`, "duration"],
+    ["Y2 öğrenilen", "Y2", (e) => `Süre eşiği, öğrenilen ${e || "?"} ms`, null],
+    ["Y3", "Y3", () => "Ses ve kelime", "acoustic"],
+    ["Y4", "Y4", () => "Dil modeli hakemi", null],
+    ["Y5", "Y5", () => "Bağlam dahil", "context"],
+  ];
+  const GRUPLAR = [
+    ["backchannel", "Geri bildirim", "asistan devam etmeliydi"],
+    ["other", "Diğer", "asistan devam etmeliydi"],
+    ["interruption", "Söz kesme", "asistan susmalıydı"],
+  ];
+  let $, liste = [], degerlendirme = null, veri = null, pencere = 750, yuklendi = false;
 
-  function kur(el) {
-    secim = SDS.el("select", { "aria-label": "Karşılaştırma", onchange: () => yukle(secim.value) });
-    pencereSec = SDS.el("select", { "aria-label": "Karar penceresi", onchange: ciz });
-    for (const w of [300, 500, 750]) pencereSec.append(SDS.el("option", { value: String(w), metin: `${w} ms` }));
-    pencereSec.value = "750";
-    oturumSec = SDS.el("select", { "aria-label": "Oturum", onchange: ciz });
-    bilgiKutu = SDS.el("div");
-    olcumKutu = SDS.el("div");
-    kararKutu = SDS.el("div");
-    degerKutu = SDS.el("div");
-    el.append(
-      SDS.el("div", { sinif: "panel satir" },
-        SDS.el("label", { sinif: "satir" }, SDS.el("span", { metin: "Karşılaştırma" }), secim),
-        SDS.el("label", { sinif: "satir" }, SDS.el("span", { metin: "Karar penceresi" }), pencereSec),
-        SDS.el("label", { sinif: "satir" }, SDS.el("span", { metin: "Oturum" }), oturumSec)),
-      SDS.el("div", { sinif: "panel" }, bilgiKutu),
-      SDS.el("div", { sinif: "panel" }, SDS.el("h2", { metin: "Aynı kayıtta yöntemlerin kararları" }), kararKutu),
-      SDS.el("div", { sinif: "panel" }, SDS.el("h2", { metin: "Ölçümler" }), olcumKutu),
-      SDS.el("div", { sinif: "panel" }, SDS.el("h2", { metin: "Çevrimdışı tekrar (evaluate): Y1 ve Y2" }), degerKutu));
-  }
+  function kur() { $ = (id) => document.getElementById(id); }
 
   async function listele() {
     let l;
-    try { l = await SDS.api("/api/karsilastirmalar"); } catch (h) { bilgiKutu.replaceChildren(SDS.mesaj("hata", "Karşılaştırmalar alınamadı.", h.message)); return; }
-    degerlendirme(l.degerlendirme);
-    if (!l.karsilastirmalar.length) {
-      bilgiKutu.replaceChildren(SDS.mesaj("uyari", "Karşılaştırma yok.", "Önce: python tools/train_and_compare.py (ya da compare_methods)."));
+    try { l = await SDS.api("/api/karsilastirmalar"); } catch (h) {
+      $("kh").textContent = "Karşılaştırma alınamadı";
+      SDS.uyariKoy("kars", { tur: "hata", oncelik: 30, ne: "Karşılaştırma alınamadı.", yap: "Sayfayı yenileyin.", ayrinti: h.message });
       return;
     }
-    secim.replaceChildren(...l.karsilastirmalar.map((k) => SDS.el("option", { value: k.id, metin: k.id })));
-    secim.value = l.karsilastirmalar[l.karsilastirmalar.length - 1].id;  // en yeni model (demo2) sonda
-    await yukle(secim.value);
+    SDS.uyariKoy("kars", null);
+    liste = l.karsilastirmalar;
+    degerlendirme = l.degerlendirme;
+    if (!liste.length) {
+      $("kh").textContent = "Henüz karşılaştırma yok";
+      $("kn").textContent = "Önce terminalde: python tools/train_and_compare.py";
+      return;
+    }
+    await yukle(liste[liste.length - 1].id);  // en yeni model sonda
   }
 
   async function yukle(id) {
-    try { veri = await SDS.api(`/api/karsilastirma?id=${encodeURIComponent(id)}`); } catch (h) { bilgiKutu.replaceChildren(SDS.mesaj("hata", "Karşılaştırma açılamadı.", h.message)); return; }
-    const oturumlar = [...new Set(veri.ornekler.map((o) => o.oturum))];
-    oturumSec.replaceChildren(...oturumlar.map((o) => SDS.el("option", { value: o, metin: o })));
-    bilgiKutu.replaceChildren(SDS.el("h2", { metin: veri.bilgi[0] || veri.id }),
-      ...veri.bilgi.slice(1).map((s) => SDS.el("p", { sinif: "kucuk", metin: s })));
+    try { veri = await SDS.api(`/api/karsilastirma?id=${encodeURIComponent(id)}`); } catch (h) {
+      SDS.uyariKoy("kars", { tur: "hata", oncelik: 30, ne: "Karşılaştırma açılamadı.", yap: "Başka bir model seçin.", ayrinti: h.message });
+      return;
+    }
     ciz();
   }
 
-  /* x/n (oran) üstte, %95 güven aralığı altta: 1280 genişlikte satır kırılmasın */
-  function oranHucre(r) {
-    if (!r) return SDS.el("td", { metin: "–" });
-    const y = (v) => `%${Math.round(100 * v)}`;
-    return SDS.el("td", {}, SDS.el("div", { sinif: "oran", metin: `${r.x}/${r.n} (${y(r.x / r.n)})` }),
-      SDS.el("div", { sinif: "kucuk soluk", metin: `GA ${y(r.lo)}–${y(r.hi)}` }));
-  }
-
-  function uyari() { return SDS.mesaj("uyari", "Veri uyarısı.", veri ? veri.uyari : ""); }
+  const esikY2 = (ad) => { const r = veri.olcumler.find((o) => o.yontem === ad && o.pencere === pencere && o.esik_y2); return r ? r.esik_y2 : null; };
+  const secim = (etiket, secenekler, secili, sec) => [SDS.el("span", { metin: etiket }),
+    SDS.el("div", { sinif: "secim", role: "group", "aria-label": etiket }, ...secenekler.map(([deger, ad]) =>
+      SDS.el("button", { "aria-pressed": deger === secili ? "true" : "false", metin: ad, onclick: () => sec(deger) })))];
 
   function ciz() {
-    if (!veri) return;
-    const w = Number(pencereSec.value);
-    kararTablosu(w);
-    olcumTablosu(w);
+    const w = pencere;
+    const satirlar = SATIRLAR.filter(([ad]) => veri.yontemler.includes(ad));
+    const ornekler = veri.ornekler.filter((o) => o.pencereler[w]);
+    const oturumlar = [...new Set(ornekler.map((o) => o.oturum))];
+    const kodlar = new Set(satirlar.map((s) => s[1]));
+    const tarih = (id) => { const t = SDS.oturumTarihi(id); return `${t.gun} ${t.saat}`; };
+    $("kh").textContent = oturumlar.length > 1
+      ? `${SDS.sayiYazi(oturumlar.length)[0].toLocaleUpperCase("tr")}${SDS.sayiYazi(oturumlar.length).slice(1)} kayıtta ${ornekler.length} sese ${SDS.sayiYazi(kodlar.size)} yöntem ne yaptı?`
+      : `Aynı ${SDS.sayiYazi(ornekler.length)} sese ${SDS.sayiYazi(kodlar.size)} yöntem ne yaptı?`;
+    $("kn").textContent = `${oturumlar.map(tarih).join(" ve ")} ${oturumlar.length > 1 ? "kayıtları" : "kaydı"}, ${w} ms penceresi. ` +
+      "Tek konuşmacı ve az örnek var; bu tablo yalnızca sistemi denemek için, başarı ölçüsü değildir.";
+    $("secimler").replaceChildren(
+      ...secim("Pencere", [300, 500, 750].map((x) => [x, `${x} ms`]), w, (x) => { pencere = x; ciz(); }),
+      ...(liste.length > 1 ? secim("Model", liste.map((k) => [k.id, k.id.split("__")[0]]), veri.id, yukle) : []));
+
+    const govde = [];
+    for (const oturum of oturumlar) {
+      const os = ornekler.filter((o) => o.oturum === oturum);
+      const gruplar = GRUPLAR.map(([id, ad, alt]) => ({ id, ad, alt, os: os.filter((o) => o.etiket === id).sort((a, b) => a.utt - b.utt) })).filter((g) => g.os.length);
+      const sutunlar = gruplar.flatMap((g) => g.os);
+      const ust = SDS.el("tr", { sinif: "grup" }, SDS.el("th", { sinif: "ilk" }));
+      const soz = SDS.el("tr", { sinif: "soz" }, SDS.el("th"));
+      gruplar.forEach((g, i) => {
+        if (i) { ust.append(SDS.el("th", { sinif: "ara" })); soz.append(SDS.el("th")); }
+        ust.append(SDS.el("th", { colspan: String(g.os.length), scope: "colgroup" }, g.ad, SDS.el("small", { metin: g.alt })));
+        for (const o of g.os) soz.append(SDS.el("th", { scope: "col", metin: o.pencereler[w].metin ? `“${o.pencereler[w].metin.replace(/[.?!]+$/, "")}”` : "metin yok" }));
+      });
+      ust.append(SDS.el("th", { sinif: "ara" }), SDS.el("th", { sinif: "top-bas" }, "Yanlış", SDS.el("br"), "susma"),
+        SDS.el("th", { sinif: "top-bas" }, "Söz kesmeyi", SDS.el("br"), "yakalama"));
+      soz.append(SDS.el("th"), SDS.el("th"), SDS.el("th"));
+      const govdeSatirlar = satirlar.map(([ad, kod, aciklama, canliId]) => {
+        const tr = SDS.el("tr", { sinif: canliId && canliId === SDS.seciliYontem ? "one" : "" },
+          SDS.el("th", { scope: "row" }, kod, SDS.el("small", { metin: aciklama(esikY2(ad)) + (canliId && canliId === SDS.seciliYontem ? ", canlıda seçili" : "") })));
+        let ys = 0, yn = 0, ks = 0, kn = 0;
+        gruplar.forEach((g, i) => {
+          if (i) tr.append(SDS.el("td", { sinif: "ara" }));
+          for (const o of g.os) {
+            const k = o.pencereler[w].kararlar[ad];
+            if (!k) { tr.append(SDS.el("td", {}, SDS.el("span", { metin: "–", title: ad === "Y4" ? "Y4 yalnızca 750 ms'de" : "" }))); continue; }
+            const sustu = k === "INTERRUPT", gerekli = o.etiket === "interruption", yanlis = sustu !== gerekli;
+            if (gerekli) { kn++; if (sustu) ks++; } else { yn++; if (sustu) ys++; }
+            tr.append(SDS.el("td", { sinif: yanlis ? "y" : "" }, SDS.el("span", { metin: sustu ? "Sustu" : "Devam", "aria-label": (sustu ? "Sustu" : "Devam") + (yanlis ? ", yanlış" : ", doğru") })));
+          }
+        });
+        tr.append(SDS.el("td", { sinif: "ara" }), SDS.el("td", { sinif: "top", metin: yn ? `${ys}/${yn}` : "–" }), SDS.el("td", { sinif: "top", metin: kn ? `${ks}/${kn}` : "–" }));
+        return tr;
+      });
+      const genislik = Math.max(4, (100 - 17 - 18 - 4) / Math.max(1, sutunlar.length));
+      const cg = SDS.el("colgroup", {}, SDS.el("col", { sinif: "c-ad" }));
+      gruplar.forEach((g, i) => { if (i) cg.append(SDS.el("col", { sinif: "c-ara" })); for (let j = 0; j < g.os.length; j++) { const c = SDS.el("col"); c.style.width = `${genislik}%`; cg.append(c); } });
+      cg.append(SDS.el("col", { sinif: "c-ara" }), SDS.el("col", { sinif: "c-top" }), SDS.el("col", { sinif: "c-top" }));
+      if (oturumlar.length > 1) govde.push(SDS.el("h3", { metin: `${tarih(oturum)} kaydı` }));
+      govde.push(SDS.el("table", { sinif: "mat" }, cg, SDS.el("thead", {}, ust, soz), SDS.el("tbody", {}, ...govdeSatirlar)));
+    }
+    govde.push(SDS.el("p", { sinif: "acik-not" }, SDS.el("b", { metin: "Kırmızı" }),
+      "yanlış karar. Tırnak içindekiler tanıma sisteminin karar anında duyduğu metindir." + (w !== 750 && veri.yontemler.includes("Y4") ? " Y4 yalnızca 750 ms penceresinde çalışır." : "")));
+    govde.push(...ozet(satirlar, w), ...tekrar(w), kaynakca());
+    $("kgovde").replaceChildren(...govde);
   }
 
-  function kararTablosu(w) {
-    const ornekler = veri.ornekler.filter((o) => o.oturum === oturumSec.value && o.pencereler[w]);
-    const ust = SDS.el("tr", {}, SDS.el("th", { metin: "Konuşma" }),
-      ...ornekler.map((o) => SDS.el("th", { metin: `#${o.utt}` })));
-    const etiket = SDS.el("tr", { sinif: "etiket-satiri" }, SDS.el("th", { metin: "Etiket (doğru cevap)" }),
-      ...ornekler.map((o) => SDS.el("td", { metin: SDS.SINIFLAR[o.etiket] || o.etiket })));
-    const metin = SDS.el("tr", {}, SDS.el("th", { metin: "Duyulan (karar anı)" }),
-      ...ornekler.map((o) => SDS.el("td", { sinif: "kucuk", metin: o.pencereler[w].metin ? `“${o.pencereler[w].metin}”` : "–" })));
-    const satirlar = veri.yontemler.map((m) => SDS.el("tr", {}, SDS.el("th", { metin: ADLAR[m] || m }),
-      ...ornekler.map((o) => {
-        const p = o.pencereler[w];
-        const k = p.kararlar[m];
-        if (!k) return SDS.el("td", { sinif: "soluk", metin: m === "Y4" ? "yalnızca 750 ms" : "–" });
-        const dogru = DOGRU_KARAR[o.etiket] === k;
-        const ol = p.olasilik[m];
-        const td = SDS.el("td", { sinif: dogru ? "dogru" : "yanlis" },
-          SDS.el("div", { metin: `${k === "INTERRUPT" ? "▼ KES" : "▷ DEVAM"} ${dogru ? "✓" : "✗"}` }));
-        if (ol && ol.p != null) td.append(SDS.el("div", { sinif: "kucuk soluk", metin: `${ol.p.toFixed(2)} / ${ol.esik.toFixed(2)}` }));
-        td.title = dogru ? "doğru karar" : "yanlış karar";
-        return td;
-      })));
-    kararKutu.replaceChildren(uyari(),
-      SDS.el("p", { sinif: "kucuk soluk", metin: "✓ doğru, ✗ yanlış karar. Söz kesmede doğru karar KES, geri bildirimde DEVAM. Y3/Y5 hücrelerinin altında: P(söz kesme) / eşik; P eşiğe ulaşırsa KES." }),
-      SDS.el("div", { sinif: "tablo-kutu" }, SDS.el("table", { sinif: "karar-tablosu" },
-        SDS.el("thead", {}, ust), SDS.el("tbody", {}, etiket, metin, ...satirlar))));
+  /* x/n büyük; araçların yazdığı %95 güven aralığı altında küçük (ikincil) */
+  const oranHucre = (r) => (r ? SDS.el("td", {}, `${r.x}/${r.n}`, SDS.el("small", { metin: `%95 GA %${Math.round(100 * r.lo)}–${Math.round(100 * r.hi)}` })) : SDS.el("td", { metin: "–" }));
+
+  function ozet(satirlar, w) {
+    const olcumler = veri.olcumler.filter((o) => o.pencere === w);
+    if (!olcumler.length) return [];
+    const n = olcumler[0].n;
+    return [SDS.el("h3", { metin: `Tüm kayıtlar birlikte (${n} ses)` }),
+      SDS.el("table", { sinif: "ozet" },
+        SDS.el("thead", {}, SDS.el("tr", {}, ...["Yöntem", "Yanlış susma", "Söz kesmeyi yakalama", "Soru sonrası yanlış susma", "Karar süresi (medyan)"].map((b) => SDS.el("th", { scope: "col", metin: b })))),
+        SDS.el("tbody", {}, ...satirlar.map(([ad, kod, aciklama]) => {
+          const r = olcumler.find((o) => o.yontem === ad);
+          if (!r) return null;
+          return SDS.el("tr", {}, SDS.el("th", { scope: "row" }, kod, SDS.el("small", { metin: aciklama(r.esik_y2) })),
+            oranHucre(r.false_stop), oranHucre(r.catch), oranHucre(r.q_false_stop), SDS.el("td", { metin: SDS.ms(r.gecikme_medyan) }));
+        })))];
   }
 
-  function olcumTablosu(w) {
-    const satirlar = veri.olcumler.filter((r) => r.pencere === w);
-    const tablo = SDS.el("table", {},
-      SDS.el("thead", {}, SDS.el("tr", {}, ...["Yöntem", "Yanlış susma (geri bildirimde KES)", "Söz kesme yakalama", "Soru bağlamında yanlış susma", "ROC-AUC", "Gecikme (medyan)"].map((b) => SDS.el("th", { metin: b })))),
-      SDS.el("tbody", {}, ...satirlar.map((r) => SDS.el("tr", {},
-        SDS.el("th", { metin: (ADLAR[r.yontem] || r.yontem) + (r.esik_y2 ? `, eşik ${r.esik_y2} ms` : "") }),
-        oranHucre(r.false_stop), oranHucre(r.catch), oranHucre(r.q_false_stop),
-        SDS.el("td", { metin: r.auc != null ? r.auc.toFixed(2) : "–" }),
-        SDS.el("td", { metin: SDS.ms(r.gecikme_medyan) })))));
-    olcumKutu.replaceChildren(uyari(),
-      SDS.el("p", { sinif: "kucuk soluk", metin: `Pencere ${w} ms. x/n (oran); altında %95 Wilson güven aralığı (GA). Yanlış susma düşük, yakalama yüksek olmalı. Gecikme ses akışındaki kesim anından, canlı ölçüm değil.` }),
-      SDS.el("div", { sinif: "tablo-kutu" }, tablo));
+  function tekrar(w) {
+    const satirlar = (degerlendirme ? degerlendirme.satirlar : []).filter((r) => r.alt_kume === "all" && r.pencere === w);
+    if (!satirlar.length) return [];
+    const ad = { vad_only: ["Y1", "Yalnızca VAD"], duration: ["Y2", "Süre eşiği, 600 ms"] };
+    return [SDS.el("h3", { metin: "Gerçek VAD ile çevrimdışı tekrar" }),
+      SDS.el("table", { sinif: "ozet" },
+        SDS.el("thead", {}, SDS.el("tr", {}, ...["Yöntem", "Ses", "Yanlış susma", "Söz kesmeyi yakalama", "Karar süresi (medyan)"].map((b) => SDS.el("th", { scope: "col", metin: b })))),
+        SDS.el("tbody", {}, ...satirlar.map((r) => SDS.el("tr", {},
+          SDS.el("th", { scope: "row" }, (ad[r.strateji] || [r.strateji])[0], SDS.el("small", { metin: (ad[r.strateji] || ["", ""])[1] })),
+          SDS.el("td", { metin: `${r.n}${r.kesilmis ? ` (${r.kesilmis} kesilmiş)` : ""}` }),
+          oranHucre(r.false_stop), oranHucre(r.catch), SDS.el("td", { metin: SDS.ms(r.gecikme_medyan) })))))];
   }
 
-  function degerlendirme(d) {
-    if (!d.satirlar.length) { degerKutu.replaceChildren(SDS.el("p", { sinif: "soluk", metin: "results/eval/evaluation.csv yok (python tools/evaluate.py)." })); return; }
-    const satirlar = d.satirlar.filter((r) => r.alt_kume === "all");
-    const tablo = SDS.el("table", {},
-      SDS.el("thead", {}, SDS.el("tr", {}, ...["Yöntem", "Pencere", "Örnek", "Yanlış susma", "Söz kesme yakalama", "Gecikme (medyan)"].map((b) => SDS.el("th", { metin: b })))),
-      SDS.el("tbody", {}, ...satirlar.map((r) => SDS.el("tr", {},
-        SDS.el("th", { metin: STRATEJI[r.strateji] || r.strateji }), SDS.el("td", { metin: `${r.pencere} ms` }),
-        SDS.el("td", { metin: `${r.n}${r.kesilmis ? ` (${r.kesilmis} kesilmiş)` : ""}` }),
-        oranHucre(r.false_stop), oranHucre(r.catch),
-        SDS.el("td", { metin: SDS.ms(r.gecikme_medyan) })))));
-    degerKutu.replaceChildren(SDS.mesaj("uyari", "Veri uyarısı.", d.uyari),
-      SDS.el("p", { sinif: "kucuk soluk", metin: "Kayıtlı oturumların gerçek VAD ile tekrar oynatılması (tools/replay_session.py + tools/evaluate.py); Y2 eşiği 600 ms." }),
-      SDS.el("div", { sinif: "tablo-kutu" }, tablo));
+  function kaynakca() {
+    const satirlar = veri.bilgi.filter((s) => /^Model|^Eşik/.test(s));
+    return SDS.el("div", { sinif: "kaynakca" },
+      ...satirlar.map((s) => SDS.el("p", { metin: s })),
+      SDS.el("p", { metin: "Kaynak: tools/compare_methods.py ve tools/evaluate.py çıktıları; güven aralıkları Wilson." }));
   }
 
   SDS.ekranlar.karsilastirma = {
     kur,
-    goster() { if (!yuklendi) { yuklendi = true; listele(); } },
+    goster() { if (!yuklendi) { yuklendi = true; listele(); } else if (veri) ciz(); },
   };
 })();
