@@ -2,30 +2,68 @@
 <html lang="tr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="anahtar" content="{{ANAHTAR}}">
-<title>Türkçe Tam Çift Yönlü Sesli Diyalog</title>
+<title>Tam çift yönlü sesli diyalog</title>
+<link rel="preload" href="/static/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-<header class="ust">
-  <div class="baslik">
-    <h1>Türkçe Tam Çift Yönlü Sesli Diyalog</h1>
-    <p class="alt-baslik">Asistan konuşurken gelen sesi ayırt etme: geri bildirim mi, söz kesme mi?</p>
-  </div>
-  <nav class="sekmeler" aria-label="Ekranlar">
-    <a href="#canli" data-sekme="canli">Canlı</a>
-    <a href="#oturumlar" data-sekme="oturumlar">Oturumlar</a>
-    <a href="#karsilastirma" data-sekme="karsilastirma">Karşılaştırma</a>
+<header>
+  <h1>Tam çift yönlü sesli diyalog</h1>
+  <span class="kaynak" id="kaynak" hidden>Kayıttan oynatılıyor: <b id="kaynak-adi"></b></span>
+  <nav role="tablist" aria-label="Ekranlar">
+    <button role="tab" id="sekme-canli" aria-controls="ekran-canli" aria-selected="true" data-sekme="canli">Canlı</button>
+    <button role="tab" id="sekme-oturumlar" aria-controls="ekran-oturumlar" aria-selected="false" data-sekme="oturumlar">Oturumlar</button>
+    <button role="tab" id="sekme-karsilastirma" aria-controls="ekran-karsilastirma" aria-selected="false" data-sekme="karsilastirma">Karşılaştırma</button>
   </nav>
 </header>
-<div id="oynatma-bandi" class="bant" hidden>Kayıttan oynatılıyor: <span id="oynatma-adi"></span> (mikrofon, dil modeli ve sınıflandırıcı kullanılmıyor)</div>
-<div id="baglanti-bandi" class="bant uyari" hidden></div>
-<main>
-  <section id="ekran-canli" class="ekran" data-ekran="canli"></section>
-  <section id="ekran-oturumlar" class="ekran" data-ekran="oturumlar" hidden></section>
-  <section id="ekran-karsilastirma" class="ekran" data-ekran="karsilastirma" hidden></section>
-</main>
+<div id="uyarilar" class="uyarilar" aria-live="polite" hidden></div>
+
+<section id="ekran-canli" data-ekran="canli" role="tabpanel" aria-labelledby="sekme-canli">
+  <div class="sahne">
+    <div class="durum" aria-live="polite"><strong id="durum">Hazırlanıyor</strong><span id="durumAlt"></span><time id="saat"></time></div>
+    <div class="dalga"><canvas id="c1" role="img" aria-label="Üstte kullanıcının, altta asistanın sesi; işaretler karar anları"></canvas></div>
+    <div class="kumanda">
+      <button class="ana" id="ana" disabled>Başlat</button>
+      <div class="yontem" id="yontem" role="group" aria-label="Yöntem"></div>
+      <p class="not" id="not"></p>
+    </div>
+  </div>
+  <div class="alt acik">
+    <div class="sohbet"><p class="k"><i>Kullanıcı</i><span id="sk">…</span></p><p class="a"><i>Asistan</i><span id="sa">…</span></p></div>
+    <div class="karar" aria-live="polite" id="karar">
+      <h2 id="kb">Henüz karar yok</h2><p id="kp">Asistan konuşurken ses çıkarın.</p>
+      <div id="kol" hidden>
+        <div class="olcek" id="o1"><div class="ad"><span id="o1ad">Söz kesme olasılığı</span><b id="o1v"></b></div><div class="ray" id="o1r"><i></i><u></u><small></small></div></div>
+        <div class="olcek" id="o2"><div class="ad"><span>Karar süresi</span><b id="o2v"></b></div><div class="ray" id="o2r"><i></i><u></u><small>hedef 750 ms</small></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="ekran-oturumlar" data-ekran="oturumlar" role="tabpanel" aria-labelledby="sekme-oturumlar" hidden>
+  <div class="iki">
+    <div class="liste acik" id="liste" aria-label="Kayıtlı oturumlar"><p class="bosluk">Yükleniyor…</p></div>
+    <div class="ayrinti">
+      <div class="sahne">
+        <div class="calar"><button class="ana" id="oynat2" disabled>Oynat</button><h2 id="otb">Oturum seçin</h2><p id="otp"></p></div>
+        <div class="dalga"><canvas id="c2" tabindex="0" role="img" aria-label="Oturumun tamamı. Bir ana tıklayın ya da ok tuşlarıyla 5 saniye ileri geri gidin."></canvas></div>
+      </div>
+      <div class="kararlar acik" id="kararlar"></div>
+      <audio id="ses2" preload="auto"></audio>
+    </div>
+  </div>
+</section>
+
+<section id="ekran-karsilastirma" data-ekran="karsilastirma" role="tabpanel" aria-labelledby="sekme-karsilastirma" hidden>
+  <div class="kars acik" id="kars">
+    <div class="bas"><h2 id="kh">Karşılaştırma yükleniyor…</h2><p id="kn"></p></div>
+    <div class="secimler" id="secimler"></div>
+    <div id="kgovde"></div>
+  </div>
+</section>
+
 <script src="/static/app.js"></script>
 <script src="/static/canli.js"></script>
 <script src="/static/oturumlar.js"></script>

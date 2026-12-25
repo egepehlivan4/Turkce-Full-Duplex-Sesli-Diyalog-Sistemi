@@ -42,24 +42,35 @@ def default_output_name() -> str | None:
         return None
 
 
-def message(kind: str, title: str, text: str) -> dict:
-    return {"tur": kind, "baslik": title, "metin": text}
+def message(kind: str, what: str, todo: str, detail: str = "", priority: int = 50, button: str | None = None) -> dict:
+    """Sahnenin üstündeki tek satırlık uyarı: ne oldu (ne), ne yapmalı (yap),
+    varsa tek düğme; teknik ayrıntı 'Ayrıntı'nın içinde. oncelik küçük = önemli
+    (birden fazla uyarıda en önemlisi görünür). tur: 'hata' | 'uyari'."""
+    return {"tur": kind, "ne": what, "yap": todo, "ayrinti": detail, "oncelik": priority, "dugme": button}
 
 
 def ollama_message(exc: Exception) -> dict:
-    return message("hata", "Dil modeline (Ollama) ulaşılamadı.",
-                   f"Ollama uygulamasını açın ya da terminalde 'ollama serve' çalıştırın; model "
-                   f"'{SETTINGS.llm_model}' yüklü olmalı ('ollama pull {SETTINGS.llm_model}'). Sonra "
-                   f"'Yeniden dene'ye basın. Ayrıntı: {exc}")
+    return message("hata", "Dil modeline ulaşılamıyor (Ollama kapalı).",
+                   "Ollama'yı açıp yeniden deneyin.",
+                   f"Terminalde 'ollama serve' çalıştırın; '{SETTINGS.llm_model}' yüklü olmalı "
+                   f"('ollama pull {SETTINGS.llm_model}'). Hata: {exc}", priority=20, button="yeniden-dene")
 
 
-def headphone_message(device: str | None) -> dict:
-    name = device or "bilinmiyor"
+def headphone_message(device: str | None) -> dict | None:
     if device and any(w in device.lower() for w in HEADPHONE_WORDS):
-        return message("bilgi", "Kulaklık kullanın.", f"Ses çıkışı: {name}.")
-    return message("uyari", "Kulaklık takın.",
-                   f"Ses çıkışı: {name}. Hoparlörden çıkan asistan sesi mikrofona girerse sistem onu "
-                   "kullanıcı konuşması sanıp asistanı kesebilir.")
+        return None
+    return message("uyari", "Kulaklık takılı görünmüyor.", "Kulaklık takın.",
+                   f"Ses çıkışı: {device or 'bilinmiyor'}. Hoparlörden çıkan asistan sesi mikrofona girerse "
+                   "sistem onu kullanıcı konuşması sanıp asistanı kesebilir.", priority=50)
+
+
+def model_message(errors: dict) -> dict | None:
+    if not errors:
+        return None
+    codes = ", ".join({"acoustic": "Y3", "context": "Y5"}.get(m, m) for m in errors)
+    return message("uyari", f"{codes} için model yok; bu yöntemler seçilemez.",
+                   "Modeli üretin: python tools/train_classifier.py --demo",
+                   " ".join(e["ayrinti"] for e in errors.values()), priority=40)
 
 
 class LiveApp(UiApp):
@@ -110,7 +121,8 @@ class LiveApp(UiApp):
                 return
             self.ready = True
         except Exception as exc:
-            self.load_error = message("hata", "Modeller yüklenemedi.", str(exc))
+            self.load_error = message("hata", "Modeller yüklenemedi.", "Terminaldeki hatayı okuyup programı yeniden başlatın.",
+                                      str(exc), priority=15)
         finally:
             self.loading = None
 
@@ -125,7 +137,7 @@ class LiveApp(UiApp):
                 self.strategies[name] = factory(name)
                 self.method_errors.pop(name, None)
             except Exception as exc:  # ör. Y3/Y5 modeli yok ya da uyuşmuyor
-                self.method_errors[name] = message("hata", "Model yok.", str(exc))
+                self.method_errors[name] = message("uyari", "Model yok.", "", str(exc), priority=40)
 
     def retry(self, body: dict) -> dict:
         if self.loading:
@@ -148,8 +160,8 @@ class LiveApp(UiApp):
         try:
             mic.start()
         except Exception as exc:
-            return message("hata", "Mikrofon açılamadı.",
-                           f"Mikrofon bağlı mı, başka bir uygulama kullanıyor mu? Ayrıntı: {exc}")
+            return message("hata", "Mikrofon açılamadı.", "Bağlı olduğunu ve başka uygulamanın kullanmadığını kontrol edin.",
+                           str(exc), priority=10)
         try:
             chunks, deadline = [], time.perf_counter() + PREFLIGHT_S + 1.0
             while sum(len(c) for c in chunks) < PREFLIGHT_S * mic.sample_rate and time.perf_counter() < deadline:
@@ -159,12 +171,13 @@ class LiveApp(UiApp):
         finally:
             mic.stop()
         if not chunks:
-            return message("hata", "Mikrofondan ses gelmiyor.", "Mikrofon akışı açıldı ama hiç veri gelmedi.")
+            return message("hata", "Mikrofondan ses gelmiyor.", "Mikrofonu değiştirip yeniden deneyin.",
+                           "Mikrofon akışı açıldı ama hiç veri gelmedi.", priority=10)
         if not np.any(np.concatenate(chunks)):
-            return message("hata", "Mikrofon izni yok gibi görünüyor.",
+            return message("hata", "Mikrofon izni yok gibi görünüyor.", "İzin verip programı yeniden başlatın.",
                            "Mikrofondan yalnızca tam sessizlik geliyor. macOS: Sistem Ayarları > Gizlilik ve Güvenlik "
-                           "> Mikrofon'da Terminal/PyCharm'a izin verin; Windows: Ayarlar > Gizlilik > Mikrofon. "
-                           "Sonra programı yeniden başlatın.")
+                           "> Mikrofon'da Terminal/PyCharm'a izin verin; Windows: Ayarlar > Gizlilik > Mikrofon.",
+                           priority=10)
         return None
 
     def start(self, body: dict) -> dict:
@@ -177,11 +190,11 @@ class LiveApp(UiApp):
             if method not in METHODS:
                 raise ApiError(400, f"bilinmeyen yöntem: {method}")
             if method in self.method_errors:
-                raise ApiError(409, self.method_errors[method]["metin"])
+                raise ApiError(409, self.method_errors[method]["ayrinti"])
             problem = self.preflight_mic()
             if problem:
                 self.session_error = problem
-                raise ApiError(409, f"{problem['baslik']} {problem['metin']}")
+                raise ApiError(409, f"{problem['ne']} {problem['yap']}")
             self.session_error = None
             self.bus.reset()
             controller_cls = self._controller_cls
@@ -200,7 +213,7 @@ class LiveApp(UiApp):
         try:
             controller.run()
         except Exception as exc:  # oturum hatası sayfada görünsün
-            self.session_error = message("hata", "Oturum hata ile bitti.", str(exc))
+            self.session_error = message("hata", "Oturum hata ile bitti.", "Yeniden başlatın.", str(exc), priority=15)
             self.bus.publish({"event": "ui_error", "metin": str(exc)})
         finally:
             meter.stop()
@@ -215,7 +228,7 @@ class LiveApp(UiApp):
 
     def clock(self):
         c = self.controller
-        if c is None:
+        if c is None or not self.running:  # oturum bitince saat durur (sayfa son olayda kalır)
             return None
         return round(time.perf_counter() - c.logger.start, 3)
 
@@ -227,8 +240,9 @@ class LiveApp(UiApp):
                 d = strat.describe()
                 model_note = {"klasor": Path(d["model_dir"]).name, "not": d.get("model_note")}
                 break
-        messages = [m for m in (self.load_error, self.session_error) if m]
-        messages.append(headphone_message(self._output_name()))
+        candidates = (self.load_error, self.session_error, model_message(self.method_errors),
+                      headphone_message(self._output_name()))
+        messages = sorted((m for m in candidates if m), key=lambda m: m["oncelik"])
         return {
             "mod": self.mode,
             "hazir": self.ready,

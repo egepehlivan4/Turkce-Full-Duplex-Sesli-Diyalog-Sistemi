@@ -84,8 +84,10 @@ class PlaybackApp(UiApp):
             "hazir": True,
             "yukleniyor": None,
             "mesajlar": [] if self.audio_path(self.session) else [
-                {"tur": "uyari", "baslik": "Ses kaydı yok.", "metin": "WAV bulunamadı; yalnızca çizelge ve metinler akar."}],
-            "yontemler": [{"id": method, "hata": None}],
+                {"tur": "uyari", "ne": "Bu oturumun ses kaydı yok.", "yap": "Yalnızca konuşma blokları ve metinler akar.",
+                 "ayrinti": "WAV dosyası bu bilgisayarda değil (WAV'lar git'e girmez).", "oncelik": 60, "dugme": None}],
+            # dört yöntem de görünür (seçilemez); oturumun yöntemi basılı
+            "yontemler": [{"id": m, "hata": None} for m in ("vad_only", "duration", "acoustic", "context")],
             "model": model,
             "varsayilan_yontem": method,
             "y2_esik_ms": s.get("barge_in_min_duration_ms"),

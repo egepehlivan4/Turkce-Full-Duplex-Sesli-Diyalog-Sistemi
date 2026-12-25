@@ -38,7 +38,7 @@ class TestPlayback(unittest.TestCase):
             st = app.status({})
             self.assertEqual((st["mod"], st["oynatilan"], st["oturum"]["yontem"], st["y2_esik_ms"]), ("oynat", "s1", "acoustic", 600))
             self.assertEqual(st["model"], {"klasor": "demo2", "not": "yalnızca demo"})
-            self.assertEqual(st["mesajlar"][0]["baslik"], "Ses kaydı yok.")
+            self.assertEqual(st["mesajlar"][0]["ne"], "Bu oturumun ses kaydı yok.")
             sub, _ = bus.subscribe()
             t0 = time.perf_counter()
             r = app.start({})

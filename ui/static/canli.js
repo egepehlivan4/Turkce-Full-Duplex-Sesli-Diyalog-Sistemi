@@ -1,116 +1,113 @@
-/* Canlı ekran: durum, başlat/bitir, yöntem, iki şeritli akan çizelge,
-   altyazı, son karar kartı. Kayıttan oynatma modunda aynı ekran kullanılır. */
+/* Canlı ekran (tasarım örneğinin "Canlı" sahnesi): durum, akan dalga (gerçek
+   mikrofon ve hoparlör seviyesi), Başlat/Bitir, yöntem, konuşma metni, son
+   karar. Kayıttan oynatma (--oynat) aynı ekranı kullanır. */
 "use strict";
 
 (() => {
-  const PENCERE_SN = 30;
+  const ONCE_SN = 13, SONRA_SN = 1.6;  // örnekteki pencere: t-13 .. t+1.6
   const model = new SDS.OturumModeli();
-  let kok, cizelge, durumEl, yontemSec, baslatBtn, bitirBtn, mesajKutu, saatEl, altyaziK, altyaziA, kartKutu, notEl;
-  let durum = null, ciziliyor = false, oynatSes = null;
+  const seviye = new SDS.Seviye();
+  let $, dalga, durum = null, oynatSes = null, oynatSeviye = null, sonKarar, istekte = false;
 
-  function kur(el) {
-    kok = el;
-    durumEl = SDS.el("div", { sinif: "durum", "data-durum": "LISTEN", "aria-live": "polite" });
-    yontemSec = SDS.el("select", { "aria-label": "Karar yöntemi" });
-    baslatBtn = SDS.el("button", { sinif: "ana", metin: "Başlat", onclick: baslat });
-    bitirBtn = SDS.el("button", { metin: "Bitir", onclick: bitir, disabled: true });
-    saatEl = SDS.el("span", { sinif: "soluk" });
-    notEl = SDS.el("span", { sinif: "etiket" });
-    mesajKutu = SDS.el("div", { sinif: "ekran" });
-    const kontrol = SDS.el("div", { sinif: "panel satir" },
-      durumEl,
-      SDS.el("label", { sinif: "satir" }, SDS.el("span", { metin: "Yöntem" }), yontemSec),
-      baslatBtn, bitirBtn, SDS.el("span", { sinif: "yay" }), notEl, saatEl);
-    const cizelgeKap = SDS.el("div");
-    cizelge = new SDS.Cizelge(cizelgeKap, [{ id: "kullanici", ad: "Kullanıcı" }, { id: "asistan", ad: "Asistan" }]);
-    altyaziK = SDS.el("div", { sinif: "metin", "aria-live": "polite" });
-    altyaziA = SDS.el("div", { sinif: "metin asistan", "aria-live": "polite" });
-    kartKutu = SDS.el("div");
-    const alt = SDS.el("div", { sinif: "alt-izgara" },
-      SDS.el("div", { sinif: "panel altyazi" },
-        SDS.el("div", { sinif: "konusan", metin: "Kullanıcı" }), altyaziK,
-        SDS.el("div", { sinif: "konusan", metin: "Asistan" }), altyaziA),
-      SDS.el("div", { sinif: "panel kart" }, SDS.el("h2", { metin: "Son karar" }), kartKutu));
-    kok.append(kontrol, mesajKutu, SDS.el("div", { sinif: "panel" }, cizelgeKap), alt);
-    if (SDS.durumBilgisi.mod === "oynat") {
-      oynatSes = SDS.el("audio", { preload: "auto" });
-      oynatSes.src = SDS.sesAdresi(SDS.durumBilgisi.oynatilan);
-      kok.append(oynatSes);
-    }
-    SDS.akis.dinleyiciler.push((e) => { model.uygula(e); if (e.event === "ui_error") yokla(); });
+  function kur() {
+    $ = (id) => document.getElementById(id);
+    dalga = new SDS.Dalga($("c1"), true);
+    $("ana").addEventListener("click", anaDugme);
+    SDS.uyarilar.dugmeler["yeniden-dene"] = { ad: "Yeniden dene", calistir: yenidenDene };
+    SDS.akis.dinleyiciler.push((e) => {
+      if (e.event === "ui_seviye") { seviye.ekle(e); return; }
+      if (e.event === "ui_reset") seviye.sifirla();
+      model.uygula(e);
+      if (e.event === "session_start" && oynatSeviye) seviye.doldur(e.wav_epoch_offset_s || 0, oynatSeviye);
+      if (e.event === "ui_error" || e.event === "session_end") yokla();
+    });
+    if (SDS.durumBilgisi.mod === "oynat") oynatHazirla(SDS.durumBilgisi.oynatilan);
     durumGuncelle(SDS.durumBilgisi);
     setInterval(yokla, 1000);
-    kartCiz();
+    kararCiz(null);
+    requestAnimationFrame(kare);
+  }
+
+  /* Yedek sunum: ses tarayıcıda WAV'dan; seviye WAV'ın iki kanalından. */
+  async function oynatHazirla(id) {
+    try {
+      oynatSeviye = await SDS.api(`/api/seviye?oturum=${encodeURIComponent(id)}`);
+      oynatSes = SDS.el("audio", { preload: "auto" });
+      oynatSes.src = SDS.sesAdresi(id);
+      document.body.append(oynatSes);
+      if (model.meta) seviye.doldur(model.meta.wav_epoch_offset_s || 0, oynatSeviye);
+    } catch (_) { oynatSeviye = null; }  // WAV yok: düz bloklar + "ses yok" (sunucu uyarısı da var)
   }
 
   async function yokla() {
-    try { durumGuncelle(await SDS.api("/api/durum")); } catch (_) { /* bağlantı bandı söyler */ }
+    try { durumGuncelle(await SDS.api("/api/durum")); } catch (_) { /* bağlantı uyarısı akıştan gelir */ }
   }
+
+  function calisiyor() { return !!(durum && durum.oturum && durum.oturum.calisiyor); }
 
   function durumGuncelle(d) {
     durum = d;
-    if (yontemSec.options.length === 0) {
+    SDS.uyarilar.sunucu = d.mesajlar || [];
+    SDS.uyariCiz();
+    const oynat = d.mod === "oynat", acik = calisiyor();
+    // yöntem düğmeleri: modelsiz olan seçilemez; oturum sürerken değişmez
+    const kutu = $("yontem");
+    if (!kutu.children.length) {
       for (const y of d.yontemler || []) {
-        const bilgi = SDS.yontem(y.id);
-        const etiket = `${bilgi.kod} · ${bilgi.ad}${y.hata ? " (model yok)" : ""}`;
-        yontemSec.append(SDS.el("option", { value: y.id, metin: etiket, disabled: !!y.hata }));
+        const b = SDS.el("button", { "data-id": y.id, "aria-pressed": "false", metin: SDS.yontemAdi(y.id),
+          onclick: () => { for (const x of kutu.children) x.setAttribute("aria-pressed", x === b ? "true" : "false"); SDS.seciliYontem = y.id; kararCiz(model.sonKarar); } });
+        kutu.append(b);
       }
       const ilk = (d.yontemler || []).find((y) => y.id === d.varsayilan_yontem && !y.hata) || (d.yontemler || []).find((y) => !y.hata);
-      if (ilk) yontemSec.value = ilk.id;
-    } else {
-      for (const opt of yontemSec.options) {
-        const y = (d.yontemler || []).find((v) => v.id === opt.value);
-        opt.disabled = !!(y && y.hata);
-      }
+      if (ilk) secYontem(ilk.id);
     }
-    const calisiyor = !!(d.oturum && d.oturum.calisiyor);
-    const oynat = d.mod === "oynat";
-    baslatBtn.textContent = oynat ? "Oynatmayı başlat" : "Başlat";
-    baslatBtn.disabled = calisiyor || !d.hazir;
-    bitirBtn.disabled = !calisiyor;
-    yontemSec.disabled = calisiyor || oynat;
-    if (oynat && d.oturum) yontemSec.value = d.oturum.yontem;
-    if (d.model) notEl.textContent = `Model: ${d.model.klasor} · demo: tek konuşmacı${d.model.not ? " · " + d.model.not : ""}`;
-    else notEl.textContent = "Sınıflandırıcı modeli yok";
-
-    const mesajlar = [];
-    if (d.yukleniyor) mesajlar.push(SDS.el("div", { sinif: "mesaj", role: "status" }, SDS.el("strong", { metin: "Hazırlanıyor: " }), d.yukleniyor));
-    for (const m of d.mesajlar || []) {
-      if (m.tur === "bilgi") continue;
-      const kutu = SDS.mesaj(m.tur === "hata" ? "hata" : "uyari", m.baslik, m.metin);
-      if (m.baslik.startsWith("Dil modeline")) kutu.append(" ", SDS.el("button", { metin: "Yeniden dene", onclick: yenidenDene }));
-      mesajlar.push(kutu);
+    for (const b of kutu.children) {
+      const y = (d.yontemler || []).find((v) => v.id === b.dataset.id);
+      const modelsiz = !!(y && y.hata);
+      b.classList.toggle("modelsiz", modelsiz);
+      b.disabled = modelsiz || acik || oynat;
+      b.title = modelsiz ? "Bu yöntemin modeli yok" : "";
+      b.setAttribute("aria-label", SDS.yontemAdi(b.dataset.id) + (modelsiz ? " (model yok, seçilemez)" : ""));
     }
-    const modelsiz = (d.yontemler || []).filter((y) => y.hata);
-    if (modelsiz.length) {  // seçili yöntem ne olursa olsun görünür
-      const kodlar = modelsiz.map((y) => SDS.yontem(y.id).kod).join(", ");
-      mesajlar.push(SDS.mesaj("uyari", `${kodlar} için model yok; bu yöntemler seçilemez.`, modelsiz[0].hata.metin));
-    }
-    mesajKutu.replaceChildren(...mesajlar);
-    mesajKutu.hidden = mesajlar.length === 0;
+    if (oynat && d.oturum) secYontem(d.oturum.yontem);
+    // ana düğme
+    const ana = $("ana");
+    ana.textContent = acik ? (oynat ? "Durdur" : "Bitir") : (oynat ? "Oynat" : "Başlat");
+    ana.disabled = istekte || (!acik && !d.hazir);
+    // not: model
+    const not = $("not");
+    not.replaceChildren(...(d.model ? ["Demo modeli tek konuşmacıyla eğitildi.", SDS.el("br"), "Başarı ölçüsü değildir."]
+      : ["Sınıflandırıcı modeli yok."]));
   }
 
-  async function baslat() {
-    baslatBtn.disabled = true;
+  function secYontem(id) {
+    SDS.seciliYontem = id;
+    for (const x of $("yontem").children) x.setAttribute("aria-pressed", x.dataset.id === id ? "true" : "false");
+  }
+
+  async function anaDugme() {
+    if (istekte) return;
+    istekte = true;
+    $("ana").disabled = true;
     try {
-      const r = await SDS.api("/api/baslat", { yontem: yontemSec.value });
-      if (oynatSes) {
-        oynatSes.playbackRate = r.hiz || 1;
-        oynatSes.currentTime = Math.max(0, (r.baslangic_s || 0) - (r.wav_epoch_offset_s || 0));  // WAV = oturum saati - ofset
-        oynatSes.play().catch(() => {});
+      if (calisiyor()) {
+        await SDS.api("/api/bitir", {});
+        if (oynatSes) oynatSes.pause();
+      } else {
+        const r = await SDS.api("/api/baslat", { yontem: SDS.seciliYontem });
+        SDS.uyariKoy("baslat", null);
+        if (oynatSes) {
+          oynatSes.playbackRate = r.hiz || 1;
+          oynatSes.currentTime = Math.max(0, (r.baslangic_s || 0) - (r.wav_epoch_offset_s || 0));  // WAV = oturum saati - ofset
+          oynatSes.play().catch(() => {});
+        }
       }
     } catch (hata) {
-      mesajKutu.hidden = false;
-      mesajKutu.prepend(SDS.mesaj("hata", "Başlatılamadı.", hata.message));
+      SDS.uyariKoy("baslat", { tur: "hata", oncelik: 12, ne: "Başlatılamadı.", yap: "Uyarıyı okuyup yeniden deneyin.", ayrinti: hata.message });
+    } finally {
+      istekte = false;
+      await yokla();
     }
-    yokla();
-  }
-
-  async function bitir() {
-    bitirBtn.disabled = true;
-    try { await SDS.api("/api/bitir", {}); } catch (hata) { mesajKutu.prepend(SDS.mesaj("hata", "Bitirilemedi.", hata.message)); }
-    if (oynatSes) oynatSes.pause();
-    yokla();
   }
 
   async function yenidenDene() {
@@ -130,75 +127,75 @@
     if (hedef >= 0 && Math.abs(oynatSes.currentTime - hedef) > 0.25) oynatSes.currentTime = hedef;
   }
 
-  function kartCiz() {
-    const k = model.sonKarar;
-    const yontemId = model.meta ? model.meta.strategy : yontemSec.value;
-    const bilgi = SDS.yontem(yontemId);
+  function oranCubugu(ray, oran, isaret, yazi, kes) {
+    ray.className = "ray" + (kes ? " kes" : "");
+    ray.querySelector("i").style.width = `${Math.max(0.8, Math.min(100, oran * 100))}%`;
+    const u = ray.querySelector("u"), s = ray.querySelector("small");
+    u.hidden = s.hidden = isaret == null;
+    if (isaret != null) { u.style.left = s.style.left = `${Math.min(100, isaret * 100)}%`; s.textContent = yazi; }
+  }
+
+  function kararCiz(k) {
+    if (!$) return;
     if (!k) {
-      kartKutu.replaceChildren(SDS.el("p", { sinif: "soluk", metin: `${bilgi.kod} · ${bilgi.ad}: asistan konuşurken gelen ilk sesle burada karar görünür.` }));
+      $("kb").textContent = "Henüz karar yok";
+      $("kp").textContent = calisiyor() || model.meta ? "Asistan konuşurken ses çıkarın." : `${SDS.yontemAdi(SDS.seciliYontem)} ile başlatıp asistan konuşurken ses çıkarın.`;
+      $("kol").hidden = true;
       return;
     }
-    const satirlar = [];
-    const karar = SDS.KARARLAR[k.decision] || k.decision;
-    satirlar.push(SDS.el("p", { sinif: "karar-sonuc", metin: karar }),
-      SDS.el("p", { sinif: "kucuk soluk", metin: `${bilgi.kod} · ${bilgi.ad} · ${SDS.sure(k.elapsed_s)}` }));
-    const dl = SDS.el("dl");
-    const ekle = (ad, deger) => dl.append(SDS.el("dt", { metin: ad }), SDS.el("dd", { metin: deger }));
-    if (k.source === "pre_audio") ekle("Durum", "asistan sesi başlamadan: yanıt iptal edildi");
-    const ayrinti = k.strategy_details;
-    if (bilgi.olasilik && ayrinti) {
-      const bloklar = SDS.el("div");
-      for (const [sinif, ad] of Object.entries(SDS.SINIFLAR)) {
-        const p = ayrinti[`p_${sinif}`];
-        const cubuk = SDS.el("div", { sinif: "cubuk" + (sinif === "interruption" ? " soz" : "") });
-        const dolu = SDS.el("div", { sinif: "dolu" });
-        dolu.style.width = `${Math.round(100 * (p || 0))}%`;
-        cubuk.append(dolu);
-        if (sinif === "interruption" && ayrinti.threshold != null) {
-          const esik = SDS.el("div", { sinif: "esik", title: "eşik" });
-          esik.style.left = `${100 * ayrinti.threshold}%`;
-          cubuk.append(esik);
-        }
-        bloklar.append(SDS.el("div", { sinif: "olasilik" }, SDS.el("span", { metin: ad }), cubuk,
-          SDS.el("span", { sinif: "sayi", metin: p != null ? p.toFixed(2) : "–" })));
-      }
-      satirlar.push(bloklar);
-      ekle("Eşik", `${ayrinti.threshold.toFixed(2)} (söz kesme ≥ eşik ise KES)`);
-    } else if (k.source !== "pre_audio") {
-      ekle("Olasılık", bilgi.id === "duration"
-        ? `bu yöntem olasılık üretmez; sesli süre ${SDS.ms(k.voiced_ms)}, eşik ${SDS.ms(durum && durum.y2_esik_ms)}`
-        : "bu yöntem olasılık üretmez; konuşma başlayınca keser");
+    const a = SDS.kararAciklama(k, model.meta);
+    $("kb").textContent = a.baslik;
+    $("kp").textContent = a.aciklama;
+    $("kol").hidden = false;
+    const o1 = $("o1");
+    if (a.olasilik) {  // Y3/Y5: söz kesme olasılığı ve eşik
+      o1.hidden = false;
+      $("o1ad").textContent = "Söz kesme olasılığı";
+      $("o1v").textContent = SDS.tr(a.olasilik.p);
+      oranCubugu($("o1r"), a.olasilik.p, a.olasilik.esik, `eşik ${SDS.tr(a.olasilik.esik)}`, a.tur === "kes");
+    } else if (a.kural && a.kural.deger != null) {  // Y2: olasılık yok, kuralın nedeni
+      o1.hidden = false;
+      const olcek = Math.max(1200, a.kural.esik * 2);
+      $("o1ad").textContent = "Ses süresi";
+      $("o1v").textContent = `${Math.round(a.kural.deger)} ms`;
+      oranCubugu($("o1r"), a.kural.deger / olcek, a.kural.esik / olcek, `eşik ${a.kural.esik} ms`, a.tur === "kes");
+    } else o1.hidden = true;  // Y1 ve iptal: yalnızca açıklama
+    $("o2").hidden = a.sure == null;
+    if (a.sure != null) { $("o2v").textContent = SDS.ms(a.sure); oranCubugu($("o2r"), a.sure / 1000, 0.75, "hedef 750 ms", false); }
+  }
+
+  function yaz(t) {
+    let bas, alt = "";
+    const acik = calisiyor();
+    if (durum && !durum.hazir && !acik) {
+      if (durum.yukleniyor) { bas = "Hazırlanıyor"; alt = durum.yukleniyor; }
+      else { bas = "Hazır değil"; alt = "Yukarıdaki sorun giderilince başlatılabilir."; }
+    } else if (acik) {
+      bas = SDS.DURUMLAR[model.durum] || model.durum;
+      if (model.durum === "SPEAK" && model.kullaniciKonusuyor) alt = "ve aynı anda dinliyor";
+    } else if (model.bitti) {
+      bas = "Bitti"; alt = durum && durum.mod === "oynat" ? "Kayıt sona erdi." : "Oturum kaydedildi.";
+    } else if (durum) {
+      bas = "Hazır"; alt = durum.mod === "oynat" ? "Oynat'a basın." : "Yöntem seçip Başlat'a basın.";
+    } else bas = "Hazırlanıyor";
+    if ($("durum").textContent !== bas) $("durum").textContent = bas;
+    if ($("durumAlt").textContent !== alt) $("durumAlt").textContent = alt;
+    $("saat").textContent = model.meta ? SDS.sa(t) : "";
+    $("sk").textContent = model.altyazi.kullanici || "…";
+    $("sa").textContent = model.altyazi.asistan || "…";
+    if (model.sonKarar !== sonKarar) { sonKarar = model.sonKarar; kararCiz(sonKarar); }
+  }
+
+  function kare() {
+    if (!$("ekran-canli").hidden) {
+      const t = simdi();
+      sesiHizala(SDS.akis.simdi());
+      dalga.ciz({ t0: t - ONCE_SN, t1: t + SONRA_SN, simdi: t, model, seviye,
+        sesYok: durum && durum.mod === "oynat" && !oynatSeviye });
+      yaz(t);
     }
-    const metin = k.pencere ? k.pencere.asr_text : null;
-    ekle("Duyulan", metin ? `“${metin}”` : "karar anında metin yok");
-    ekle("Gecikme", `${SDS.ms(k.decision_latency_ms)} (sesin başlangıcından karara)`);
-    satirlar.push(dl);
-    kartKutu.replaceChildren(...satirlar);
+    requestAnimationFrame(kare);
   }
 
-  function ciz() {
-    if (!kok || kok.hidden) return;
-    const t = simdi();
-    sesiHizala(SDS.akis.simdi());
-    const t1 = Math.max(t, PENCERE_SN), t0 = t1 - PENCERE_SN;
-    cizelge.ciz(model.ogeler(t), model.isaretler, t0, t1);
-    const s = SDS.DURUMLAR[model.durum] || { ad: model.durum, simge: "" };
-    durumEl.dataset.durum = model.durum;
-    durumEl.textContent = `${s.simge} ${s.ad}`;
-    saatEl.textContent = model.meta ? `Oturum ${SDS.sure(t)}${model.bitti ? " · bitti" : ""}` : "";
-    altyaziK.textContent = model.altyazi.kullanici || "…";
-    altyaziA.textContent = model.altyazi.asistan || "…";
-    if (model.sonKarar !== kartCiz.son) { kartCiz.son = model.sonKarar; kartCiz(); }
-  }
-
-  function dongu() {
-    if (!ciziliyor) return;
-    ciz();
-    setTimeout(() => requestAnimationFrame(dongu), 100);
-  }
-
-  SDS.ekranlar.canli = {
-    kur,
-    goster() { if (!ciziliyor) { ciziliyor = true; dongu(); } },
-  };
+  SDS.ekranlar.canli = { kur };
 })();
