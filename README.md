@@ -411,6 +411,28 @@ sınıf, her pencere (300/500/750) için ayrı model, sabit seed, küçük ağa�
 python tools/train_classifier.py --labeler yonerge --name yonerge1
 ```
 
+### Yöntem karşılaştırması: `tools/compare_methods.py`
+
+Başlık: **"Tek konuşmacı, yönergeli veri: yalnızca hat denemesi"**. Aynı
+örneklerde (`dataset.csv` + `oof.csv`) Y1, Y2, Y3, Y5; pencere başına:
+
+- yanlış susma (geri bildirimde INTERRUPT), yakalama (söz kesmede
+  INTERRUPT), "other"da susma: x/n ve %95 Wilson;
+- makro F1 (INTERRUPT/IGNORE; Y3/Y5 için ayrıca 3 sınıf);
+- karar gecikmesi (yakalanan söz kesmelerde medyan/p95): Y1 SPEECH_START,
+  Y2 kesim, Y3/Y5 kesim + `compute_ms` + tahmin süresi (ana döngü gecikmesi
+  hariç; canlı ölçüm değil);
+- Y2 eşiği Y3/Y5 ile aynı oturum ayrımıyla (LOSO) yalnızca eğitim
+  oturumlarında seçilir (yakalama >= %85 olan en yüksek eşik);
+- Y3-Y5: geri bildirimlerde kesin McNemar testi ve en önemli özellikler
+  (gain).
+
+Çıktı `results/compare/<ad>.md` ve `.csv`. Model kodla uyuşmuyorsa açık hata.
+
+```bash
+python tools/compare_methods.py results/models/yonerge1
+```
+
 ## 6. Testler ve ölçüm araçları
 
 | Script | Ne ölçer | Çalıştırma | Çıktı |

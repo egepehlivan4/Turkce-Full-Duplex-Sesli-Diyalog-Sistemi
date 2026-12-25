@@ -105,5 +105,23 @@ class TestTrainAndLoad(unittest.TestCase):
             meta_path.write_text(original, encoding="utf-8")
 
 
+class TestCompare(unittest.TestCase):
+    """compare_methods: LightGBM modelleri yükleyen kısım (önem sırası)."""
+
+    def test_compare_report(self):
+        import compare_methods as cm
+
+        with tempfile.TemporaryDirectory() as tmp:
+            model_dir = Path(tmp) / "m"
+            _quiet(tc.train, synthetic_samples(), Counter(), model_dir, seed=0, rounds=30)
+            result, out = _quiet(cm.main, [str(model_dir), "--out", str(Path(tmp) / "cmp")])
+            self.assertIn("Tek konuşmacı, yönergeli veri: yalnızca hat denemesi", out)
+            report = (Path(tmp) / "cmp" / "m.md").read_text(encoding="utf-8")
+            self.assertTrue(report.startswith("# Tek konuşmacı, yönergeli veri: yalnızca hat denemesi"))
+            self.assertIn("voiced_ms", report)  # en önemli özellikler
+            methods = {(r["method"], r["window_ms"]) for r in result["rows"]}
+            self.assertEqual(methods, {(m, w) for m in ("Y1", "Y2", "Y3", "Y5") for w in (300.0, 500.0, 750.0)})
+
+
 if __name__ == "__main__":
     unittest.main()
