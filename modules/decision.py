@@ -57,9 +57,13 @@ class DecisionSnapshot:
     vad_probs: tuple  # ((pencere_sonu_ms, olasılık), ...), onset < son <= end_ms
     voiced_ms: float
     asr: AsrAttempt | None
-    asr_late: bool  # en az bir ASR denemesi bu pencereye ait ama hazır değildi
+    asr_late: bool  # bu pencereye ait PLANLANMIŞ bir ASR denemesi hazır değildi
     context: AssistantContext
     trigger: str = TRIGGER_WINDOW  # "window" ya da "speech_end"
+    # asr None ise nedeni: "late" (planlandı, pencere anında hazır değildi),
+    # "not_scheduled" (karar verildiği için hiç planlanmadı), "not_due"
+    # (pencereden önce bir ASR anı yok); asr varsa None.
+    asr_reason: str | None = None
 
     def summary(self) -> dict:
         """Log için kısa özet (ses ve olasılık dizisi hariç)."""
@@ -76,6 +80,7 @@ class DecisionSnapshot:
             "asr_text": self.asr.text if self.asr else None,
             "asr_at_ms": self.asr.at_ms if self.asr else None,
             "asr_late": self.asr_late,
+            "asr_reason": self.asr_reason,
             "context": self.context.summary(),
         }
 
@@ -166,17 +171,27 @@ class DecisionEngine:
         self.onset_ms = float(onset_ms)
         self._evaluated = set()
         self._asr = []
+        self._scheduled = set()
 
     def end(self) -> None:
         self.utt = None
         self.onset_ms = None
         self._evaluated = set()
         self._asr = []
+        self._scheduled = set()
+
+    def mark_asr_scheduled(self, at_ms: float) -> None:
+        """at_ms anı için bir ASR denemesi başlatıldı. Yalnızca planlanmış
+        anlar asr_late sayılır; karar verildikten sonra planlanmayan anlar
+        "not_scheduled" olur."""
+        if self.active:
+            self._scheduled.add(float(at_ms))
 
     def add_asr(self, attempt: AsrAttempt) -> None:
         """Bir ASR denemesi tamamlandı: bundan SONRA değerlendirilen
         pencereler onu kullanabilir."""
         if self.active:
+            self._scheduled.add(float(attempt.at_ms))
             self._asr.append(attempt)
 
     def due_windows(self) -> list:
@@ -221,7 +236,14 @@ class DecisionEngine:
             if a.at_ms <= effective_ms + 1e-6 and (window_wall is None or a.finished_s <= window_wall)
         ]
         asr = max(usable, key=lambda a: a.at_ms) if usable else None
-        expected = any(a <= effective_ms + 1e-6 for a in self.asr_at_ms)
+        if asr is not None:
+            asr_reason = None
+        elif any(a <= effective_ms + 1e-6 for a in self._scheduled):
+            asr_reason = "late"
+        elif any(a <= effective_ms + 1e-6 for a in self.asr_at_ms):
+            asr_reason = "not_scheduled"
+        else:
+            asr_reason = "not_due"
         return DecisionSnapshot(
             window_ms=effective_ms if trigger == TRIGGER_SPEECH_END else window_ms,
             onset_ms=self.onset_ms,
@@ -231,9 +253,10 @@ class DecisionEngine:
             vad_probs=probs,
             voiced_ms=voiced_ms,
             asr=asr,
-            asr_late=asr is None and expected,
+            asr_late=asr_reason == "late",
             context=context,
             trigger=trigger,
+            asr_reason=asr_reason,
         )
 
 
