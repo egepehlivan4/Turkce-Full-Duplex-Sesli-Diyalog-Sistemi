@@ -126,6 +126,34 @@ class TestDurationInController(_Case):
         self.assertEqual(h.llm.calls[1][-1], {"role": "user", "content": "dur bir saniye"})
 
 
+class TestNoDecisionAsrAfterDecision(_Case):
+    def test_vad_only_schedules_no_tiny_and_windows_say_not_scheduled(self):
+        """Y1 kararı SPEECH_START'ta verir: hiç karar tiny'si planlanmaz;
+        pencereler akustik/bağlam loglarıyla devam eder, ASR'sız kalanlar
+        asr_reason=not_scheduled, asr_late=false ve ASR-yetişti sayımına girmez."""
+        probs = _probs(10, 29, 60)
+        h = self.make(
+            strategy=VadOnlyStrategy(),
+            mic=ScriptedMic(0),
+            vad=ProbVAD(probs),
+            asr=FakeASR(texts=("birinci", "dur bir saniye")),
+            llm_kwargs={"sentences": ("Uzun bir cevap cümlesi.",)},
+            tts_kwargs={"audio_s": 5.0},
+        )
+        records = self.speak_then_run(h, probs)
+
+        self.assertEqual(len(self.events(records, "interrupt")), 1)
+        self.assertEqual(h.asr.decision_calls, [], "Y1'de karar tiny'si çalıştı")
+        self.assertEqual(self.events(records, "decision_asr"), [])
+        windows = self.events(records, "decision_window")
+        self.assertEqual([w["window_ms"] for w in windows], [300.0, 500.0, 750.0])
+        for w in windows:
+            self.assertEqual((w["asr_text"], w["asr_late"], w["asr_reason"]), (None, False, "not_scheduled"))
+            self.assertGreater(w["voiced_ms"], 0.0)
+            self.assertIn("context", w)
+        self.assertEqual(self.events(records, "session_end")[0]["asr_in_time"], {})
+
+
 class TestAssistantFinishedBeforeDecision(_Case):
     def test_assistant_stops_before_window_becomes_normal_turn(self):
         probs = _probs(3, 29, 70)

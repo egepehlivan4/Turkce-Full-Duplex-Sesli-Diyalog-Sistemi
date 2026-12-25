@@ -171,7 +171,10 @@ oluşur:
     (asistan sesi henüz başlamamıştı; `hook: "pre_audio"`, her
     stratejide hemen iptal) ya da `listen`.
   - `decision_window`: her pencere (300/500/750) için snapshot özeti
-    (`voiced_ms`, `mean_prob`, `asr_text`, `asr_late`, asistan bağlamı)
+    (`voiced_ms`, `mean_prob`, `asr_text`, `asr_late`, `asr_reason`,
+    asistan bağlamı; `asr_reason`: `late` = planlanan tiny pencere anında
+    hazır değildi, `not_scheduled` = karar verildiği için planlanmadı --
+    Y1'de hep böyle; bu pencereler "ASR yetişti" sayımına girmez)
     + stratejinin kararı, `selected`/`applied`, `compute_ms`.
   - `decision`: uygulanan karar; `decision_latency_ms` gerçek ses
     başlangıcından (onset) karara kadar, `compute_ms` yalnızca hesap.

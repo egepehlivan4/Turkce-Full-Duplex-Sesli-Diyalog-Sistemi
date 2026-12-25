@@ -64,6 +64,7 @@ class TestSnapshot(unittest.TestCase):
         engine = DecisionEngine(SR, asr_at_ms=(300, 550))
         _feed(engine, [0.9] * 30)
         engine.begin(utt=1, onset_ms=0.0)
+        engine.mark_asr_scheduled(300)
         late = engine.snapshot(300)
         self.assertIsNone(late.asr)
         self.assertTrue(late.asr_late)
@@ -90,6 +91,35 @@ class TestSnapshot(unittest.TestCase):
         self.assertAlmostEqual(engine.audio_to_wall(64.0), 10.064)
         self.assertAlmostEqual(engine.audio_to_wall(50.0), 10.050)
         self.assertIsNone(engine.audio_to_wall(200.0))
+
+
+class TestAsrReason(unittest.TestCase):
+    """asr_late yalnızca PLANLANMIŞ bir deneme yetişmediyse; hiç
+    planlanmadıysa asr_reason=not_scheduled ve asr_late=false."""
+
+    def _engine(self):
+        engine = DecisionEngine(SR)
+        _feed(engine, [0.0] * 10 + [0.9] * 30)
+        engine.begin(utt=1, onset_ms=320.0)
+        return engine
+
+    def test_not_scheduled(self):
+        snap = self._engine().snapshot(750)
+        self.assertEqual((snap.asr, snap.asr_late, snap.asr_reason), (None, False, "not_scheduled"))
+        self.assertEqual(snap.summary()["asr_reason"], "not_scheduled")
+
+    def test_scheduled_but_not_ready_is_late(self):
+        engine = self._engine()
+        engine.mark_asr_scheduled(300)
+        snap = engine.snapshot(750)
+        self.assertEqual((snap.asr, snap.asr_late, snap.asr_reason), (None, True, "late"))
+
+    def test_ready_has_no_reason(self):
+        engine = self._engine()
+        engine.mark_asr_scheduled(300)
+        engine.add_asr(AsrAttempt(300, "dur", 0.1, -0.3, 100.0, 100.0, 100.1))
+        snap = engine.snapshot(750)
+        self.assertEqual((snap.asr.text, snap.asr_late, snap.asr_reason), ("dur", False, None))
 
 
 class TestAsrReadyAtWindowMoment(unittest.TestCase):

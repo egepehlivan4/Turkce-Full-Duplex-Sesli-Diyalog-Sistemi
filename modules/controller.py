@@ -540,7 +540,11 @@ class Controller:
             return
         if self._utt_mode == UTT_PENDING and self._get_state() == LISTEN:
             self._assistant_finished()
-        self._schedule_decision_asr()
+        if self._utt_mode == UTT_PENDING:
+            # Karar verildikten sonra (Y1'de SPEECH_START'ta, IGNORE/INTERRUPT,
+            # assistant_finished) yeni karar tiny'si başlatılmaz; çalışmakta
+            # olan deneme kesilmez, sonucu yine loglanır.
+            self._schedule_decision_asr()
         for window_ms in self.engine.due_windows():
             self._evaluate_window(window_ms, TRIGGER_WINDOW)
 
@@ -556,6 +560,7 @@ class Controller:
             if key in self._decision_asr_records or onset + at_ms > self.engine.audio_ms + 1e-6:
                 continue
             audio = self.engine.audio_between(onset - self.decision_asr_preroll_ms, onset + at_ms)
+            self.engine.mark_asr_scheduled(at_ms)
             self._decision_asr_records[key] = {
                 "started_s": None,
                 "finished_s": None,
@@ -675,7 +680,9 @@ class Controller:
                         and record["finished_s"] is not None
                         and record["finished_s"] <= t_wall
                     )
-            if any(a <= window_ms for a in self.engine.asr_at_ms):
+            # "ASR yetişti x/y": yalnızca bu pencereye ait bir deneme
+            # PLANLANDIYSA (not_scheduled/not_due sayılmaz).
+            if snapshot.asr_reason in (None, "late"):
                 stat = self._window_asr_stats.setdefault(window_ms, [0, 0])
                 stat[0] += 1 if snapshot.asr is not None else 0
                 stat[1] += 1
