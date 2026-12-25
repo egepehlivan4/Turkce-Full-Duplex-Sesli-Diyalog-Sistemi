@@ -15,6 +15,7 @@
   font-size: clamp(15px, 0.55vw + 9px, 21px);
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; }
 body {
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -76,7 +77,8 @@ button:focus-visible, select:focus-visible, a:focus-visible { outline: 3px solid
 .cizelge-kaydir { overflow-x: auto; overflow-y: hidden; }
 .serit { display: grid; grid-template-columns: 8.5rem 1fr; align-items: stretch; min-height: 3.1rem; }
 .serit + .serit { border-top: 1px solid var(--cizgi); }
-.serit-ad { font-weight: 650; padding: 0.4rem 0.6rem 0.4rem 0; display: flex; align-items: center; }
+.serit-ad { font-weight: 650; padding: 0.4rem 0.6rem 0.4rem 0; display: flex; align-items: center;
+  position: sticky; left: 0; z-index: 2; background: var(--panel); }
 .iz { position: relative; overflow: hidden; }
 .oge { position: absolute; top: 0.45rem; bottom: 0.45rem; border-radius: 4px; padding: 0 0.4rem;
   font-size: 0.85rem; line-height: 2.1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -88,14 +90,17 @@ button:focus-visible, select:focus-visible, a:focus-visible { outline: 3px solid
 .oge.etiketli { background: var(--zemin); border: 1px dashed var(--soluk); }
 .isaret { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px solid var(--yazi); pointer-events: none; }
 .isaret.devam { border-left: 2px dashed var(--soluk); }
-.isaret span { position: absolute; top: -1.45rem; left: 0.2rem; font-size: 0.8rem; font-weight: 700; white-space: nowrap;
+.isaret span { position: absolute; top: 0.1rem; left: 0.2rem; font-size: 0.8rem; font-weight: 700; white-space: nowrap;
   background: var(--panel); padding: 0 0.2rem; }
 .isaret.devam span { color: var(--soluk); }
 .isaretler { position: absolute; top: 0; bottom: 1.6rem; left: 8.5rem; right: 0; pointer-events: none; overflow: visible; }
 .eksen { display: grid; grid-template-columns: 8.5rem 1fr; height: 1.6rem; border-top: 1px solid var(--cizgi); }
 .eksen .iz span { position: absolute; top: 0.15rem; font-size: 0.75rem; color: var(--soluk); transform: translateX(-50%); }
+.eksen .iz span.bas { transform: none; }
+.eksen .iz span.son { transform: translateX(-100%); }
 .oynatma-cizgisi { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px solid var(--vurgu); }
-.cizelge .ust-bosluk { height: 1.5rem; }
+.cizelge .ust-bosluk { height: 2.6rem; }
+.isaret.alt span { top: 1.25rem; }
 
 /* altyazı ve karar kartı */
 .alt-izgara { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 0.9rem; align-items: stretch; }
