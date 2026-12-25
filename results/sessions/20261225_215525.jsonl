@@ -1,0 +1,433 @@
+{"elapsed_s": 0.189, "event": "session_start", "strategy": "never", "input_latency_s": 0.0925, "output_latency_s": 0.02417233560090703, "sample_rate": 16000, "chunk_samples": 320, "decision_windows_ms": [300, 500, 750], "barge_in_decision_window_ms": 750, "barge_in_decision_lead_ms": 30, "decision_asr_at_ms": [300, 520], "decision_asr_preroll_ms": 200, "barge_in_min_duration_ms": 600, "vad": {"threshold": 0.5, "min_speech_ms": 250, "min_silence_ms": 500}, "asr": {"final_model": "small", "partial_model": "tiny", "device": "cpu", "compute_type": "int8", "language": "tr", "partial_interval_ms": 500, "preroll_ms": 500}, "git_commit": "846e154e8fa3031ace379484cc4406ac8bfc2f85", "mic_wav_offset_samples": 2684, "mic_wav_offset_s": 0.16775, "wav_epoch_offset_s": 9e-06, "mode": "collect", "n_cues": 40, "seed": 99, "prompts": "klinik_metinler.txt"}
+{"elapsed_s": 0.207, "event": "tts_start", "text": "Mamografi çekimi kırk yaş üstü kadınlara iki yılda bir öneriliyor.", "utt": 1, "sound_start_s": 0.207, "duration_ms": 4411.791383219955}
+{"elapsed_s": 2.025, "event": "cue_shown", "cue_id": 1, "cue_type": "other", "label": "other", "text": "ÖKSÜR ya da SES ÇIKAR", "shown_s": 2.025, "sentence": "Mamografi çekimi kırk yaş üstü kadınlara iki yılda bir öneriliyor.", "sentence_is_question": false}
+{"elapsed_s": 4.627, "event": "tts_end", "text": "Mamografi çekimi kırk yaş üstü kadınlara iki yılda bir öneriliyor.", "played_ms": 4411.791383219955, "completed": true}
+{"elapsed_s": 4.648, "event": "tts_start", "text": "Çekim birkaç dakika sürüyor ve hafif bir baskı hissedebilirsiniz.", "utt": 1, "sound_start_s": 4.647, "duration_ms": 4643.990929705215}
+{"elapsed_s": 5.529, "event": "cue_resolved", "cue_id": 1, "cue_type": "other", "label": "other", "status": "no_response"}
+{"elapsed_s": 8.0, "event": "cue_shown", "cue_id": 2, "cue_type": "other", "label": "other", "text": "ÖKSÜR ya da SES ÇIKAR", "shown_s": 8.0, "sentence": "Çekim birkaç dakika sürüyor ve hafif bir baskı hissedebilirsiniz.", "sentence_is_question": false}
+{"elapsed_s": 9.307, "event": "tts_end", "text": "Çekim birkaç dakika sürüyor ve hafif bir baskı hissedebilirsiniz.", "played_ms": 4643.990929705215, "completed": true}
+{"elapsed_s": 9.328, "event": "tts_start", "text": "Çekim günü koltuk altına deodorant sürmeyin.", "utt": 1, "sound_start_s": 9.327, "duration_ms": 3157.9138321995465}
+{"elapsed_s": 11.508, "event": "cue_resolved", "cue_id": 2, "cue_type": "other", "label": "other", "status": "no_response"}
+{"elapsed_s": 12.487, "event": "tts_end", "text": "Çekim günü koltuk altına deodorant sürmeyin.", "played_ms": 3157.9138321995465, "completed": true}
+{"elapsed_s": 12.508, "event": "tts_start", "text": "En son ne zaman mamografi çektirdiniz?", "utt": 1, "sound_start_s": 12.507, "duration_ms": 2890.884353741497}
+{"elapsed_s": 15.407, "event": "tts_end", "text": "En son ne zaman mamografi çektirdiniz?", "played_ms": 2890.884353741497, "completed": true}
+{"elapsed_s": 15.428, "event": "tts_start", "text": "Önceki görüntüleriniz varsa karşılaştırma için getirin.", "utt": 1, "sound_start_s": 15.427, "duration_ms": 3680.362811791383}
+{"elapsed_s": 15.732, "event": "cue_shown", "cue_id": 3, "cue_type": "answer", "label": "interruption", "text": "SORUYU CEVAPLA", "shown_s": 15.732, "sentence": "Önceki görüntüleriniz varsa karşılaştırma için getirin.", "sentence_is_question": false}
+{"elapsed_s": 18.568, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 18400.0, "utt": 1, "onset_ms": 18112.0}
+{"elapsed_s": 18.568, "event": "decision", "utt": 1, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 19.127, "event": "tts_end", "text": "Önceki görüntüleriniz varsa karşılaştırma için getirin.", "played_ms": 3680.362811791383, "completed": true}
+{"elapsed_s": 19.127, "event": "turn_end", "interrupted": false, "played": 5, "reason": "completed"}
+{"elapsed_s": 19.127, "event": "turn_timeline", "utt": 1, "start_s": 0.189, "end_s": 19.127}
+{"elapsed_s": 19.252, "event": "cue_resolved", "cue_id": 3, "cue_type": "answer", "label": "interruption", "status": "bound", "utt": 1, "onset_ms": 18112.0, "response_ms": 2552.1}
+{"elapsed_s": 19.68, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 19488.0, "utt": 1}
+{"elapsed_s": 19.68, "event": "speech_end", "utt": 1}
+{"elapsed_s": 19.748, "event": "tts_start", "text": "Röntgen çekimi ikinci kattaki görüntüleme biriminde yapılıyor.", "utt": 2, "sound_start_s": 19.747, "duration_ms": 3947.3922902494332}
+{"elapsed_s": 21.719, "event": "cue_shown", "cue_id": 4, "cue_type": "backchannel", "label": "backchannel", "text": "GERİ BİLDİRİM VER", "shown_s": 21.718, "sentence": "Röntgen çekimi ikinci kattaki görüntüleme biriminde yapılıyor.", "sentence_is_question": false}
+{"elapsed_s": 23.568, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 23392.0, "utt": 2, "onset_ms": 23104.0}
+{"elapsed_s": 23.569, "event": "decision", "utt": 2, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 23.707, "event": "tts_end", "text": "Röntgen çekimi ikinci kattaki görüntüleme biriminde yapılıyor.", "played_ms": 3947.3922902494332, "completed": true}
+{"elapsed_s": 23.727, "event": "tts_start", "text": "Çekim yaklaşık on dakika sürüyor.", "utt": 2, "sound_start_s": 23.727, "duration_ms": 2577.4149659863947}
+{"elapsed_s": 24.272, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 24096.0, "utt": 2}
+{"elapsed_s": 24.273, "event": "speech_end", "utt": 2}
+{"elapsed_s": 25.232, "event": "cue_resolved", "cue_id": 4, "cue_type": "backchannel", "label": "backchannel", "status": "bound", "utt": 2, "onset_ms": 23104.0, "response_ms": 1557.0}
+{"elapsed_s": 26.307, "event": "tts_end", "text": "Çekim yaklaşık on dakika sürüyor.", "played_ms": 2577.4149659863947, "completed": true}
+{"elapsed_s": 26.327, "event": "tts_start", "text": "Üzerinizde metal bir eşya var mı?", "utt": 2, "sound_start_s": 26.327, "duration_ms": 2647.074829931973}
+{"elapsed_s": 27.677, "event": "cue_shown", "cue_id": 5, "cue_type": "backchannel", "label": "backchannel", "text": "GERİ BİLDİRİM VER", "shown_s": 27.677, "sentence": "Üzerinizde metal bir eşya var mı?", "sentence_is_question": true}
+{"elapsed_s": 28.987, "event": "tts_end", "text": "Üzerinizde metal bir eşya var mı?", "played_ms": 2647.074829931973, "completed": true}
+{"elapsed_s": 29.007, "event": "tts_start", "text": "Varsa çekimden önce çıkarmanız istenecek.", "utt": 2, "sound_start_s": 29.007, "duration_ms": 3448.1632653061224}
+{"elapsed_s": 29.228, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 29056.0, "utt": 3, "onset_ms": 28768.0}
+{"elapsed_s": 29.229, "event": "decision", "utt": 3, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 30.012, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 29824.0, "utt": 3}
+{"elapsed_s": 30.012, "event": "speech_end", "utt": 3}
+{"elapsed_s": 31.196, "event": "cue_resolved", "cue_id": 5, "cue_type": "backchannel", "label": "backchannel", "status": "bound", "utt": 3, "onset_ms": 28768.0, "response_ms": 1262.2}
+{"elapsed_s": 32.467, "event": "tts_end", "text": "Varsa çekimden önce çıkarmanız istenecek.", "played_ms": 3448.1632653061224, "completed": true}
+{"elapsed_s": 32.467, "event": "turn_end", "interrupted": false, "played": 4, "reason": "completed"}
+{"elapsed_s": 32.467, "event": "turn_timeline", "utt": 2, "start_s": 19.732, "end_s": 32.467}
+{"elapsed_s": 33.088, "event": "tts_start", "text": "Uyku testi için bir gece hastanede kalmanız gerekiyor.", "utt": 3, "sound_start_s": 33.087, "duration_ms": 3900.9523809523807}
+{"elapsed_s": 34.161, "event": "cue_shown", "cue_id": 6, "cue_type": "interrupt", "label": "interruption", "text": "SÖZÜ KES", "shown_s": 34.161, "sentence": "Uyku testi için bir gece hastanede kalmanız gerekiyor.", "sentence_is_question": false}
+{"elapsed_s": 35.955, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 35776.0, "utt": 4, "onset_ms": 35488.0}
+{"elapsed_s": 35.955, "event": "decision", "utt": 4, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 36.63, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 36448.0, "utt": 4}
+{"elapsed_s": 36.63, "event": "speech_end", "utt": 4}
+{"elapsed_s": 37.007, "event": "tts_end", "text": "Uyku testi için bir gece hastanede kalmanız gerekiyor.", "played_ms": 3900.9523809523807, "completed": true}
+{"elapsed_s": 37.027, "event": "tts_start", "text": "Akşam saat dokuzda uyku laboratuvarında olmalısınız.", "utt": 3, "sound_start_s": 37.027, "duration_ms": 3761.632653061224}
+{"elapsed_s": 37.675, "event": "cue_resolved", "cue_id": 6, "cue_type": "interrupt", "label": "interruption", "status": "bound", "utt": 4, "onset_ms": 35488.0, "response_ms": 1497.4}
+{"elapsed_s": 40.151, "event": "cue_shown", "cue_id": 7, "cue_type": "backchannel", "label": "backchannel", "text": "GERİ BİLDİRİM VER", "shown_s": 40.151, "sentence": "Akşam saat dokuzda uyku laboratuvarında olmalısınız.", "sentence_is_question": false}
+{"elapsed_s": 40.807, "event": "tts_end", "text": "Akşam saat dokuzda uyku laboratuvarında olmalısınız.", "played_ms": 3761.632653061224, "completed": true}
+{"elapsed_s": 40.827, "event": "tts_start", "text": "Teste gelmeden önce kahve ve çay içmeyin.", "utt": 3, "sound_start_s": 40.827, "duration_ms": 3123.0839002267576}
+{"elapsed_s": 41.709, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 41536.0, "utt": 5, "onset_ms": 41248.0}
+{"elapsed_s": 41.709, "event": "decision", "utt": 5, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 42.413, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 42240.0, "utt": 5}
+{"elapsed_s": 42.413, "event": "speech_end", "utt": 5}
+{"elapsed_s": 43.655, "event": "cue_resolved", "cue_id": 7, "cue_type": "backchannel", "label": "backchannel", "status": "bound", "utt": 5, "onset_ms": 41248.0, "response_ms": 1268.9}
+{"elapsed_s": 43.967, "event": "tts_end", "text": "Teste gelmeden önce kahve ve çay içmeyin.", "played_ms": 3123.0839002267576, "completed": true}
+{"elapsed_s": 43.987, "event": "tts_start", "text": "Uyurken horladığınızı söyleyen oldu mu?", "utt": 3, "sound_start_s": 43.987, "duration_ms": 2809.614512471655}
+{"elapsed_s": 46.807, "event": "tts_end", "text": "Uyurken horladığınızı söyleyen oldu mu?", "played_ms": 2809.614512471655, "completed": true}
+{"elapsed_s": 46.827, "event": "tts_start", "text": "Bu bilgi testin değerlendirilmesinde önemli.", "utt": 3, "sound_start_s": 46.827, "duration_ms": 3134.6938775510203}
+{"elapsed_s": 47.129, "event": "cue_shown", "cue_id": 8, "cue_type": "answer", "label": "interruption", "text": "SORUYU CEVAPLA", "shown_s": 47.128, "sentence": "Bu bilgi testin değerlendirilmesinde önemli.", "sentence_is_question": false}
+{"elapsed_s": 48.95, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 48768.0, "utt": 6, "onset_ms": 48480.0}
+{"elapsed_s": 48.951, "event": "decision", "utt": 6, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 49.908, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 49728.0, "utt": 6}
+{"elapsed_s": 49.908, "event": "speech_end", "utt": 6}
+{"elapsed_s": 49.967, "event": "tts_end", "text": "Bu bilgi testin değerlendirilmesinde önemli.", "played_ms": 3134.6938775510203, "completed": true}
+{"elapsed_s": 49.967, "event": "turn_end", "interrupted": false, "played": 5, "reason": "completed"}
+{"elapsed_s": 49.967, "event": "turn_timeline", "utt": 3, "start_s": 33.072, "end_s": 49.967}
+{"elapsed_s": 50.587, "event": "tts_start", "text": "Göz muayenesinde gözünüze damla damlatılacak.", "utt": 4, "sound_start_s": 50.587, "duration_ms": 3297.233560090703}
+{"elapsed_s": 50.635, "event": "cue_resolved", "cue_id": 8, "cue_type": "answer", "label": "interruption", "status": "bound", "utt": 6, "onset_ms": 48480.0, "response_ms": 1524.0}
+{"elapsed_s": 53.107, "event": "cue_shown", "cue_id": 9, "cue_type": "other", "label": "other", "text": "ÖKSÜR ya da SES ÇIKAR", "shown_s": 53.107, "sentence": "Göz muayenesinde gözünüze damla damlatılacak.", "sentence_is_question": false}
+{"elapsed_s": 53.887, "event": "tts_end", "text": "Göz muayenesinde gözünüze damla damlatılacak.", "played_ms": 3297.233560090703, "completed": true}
+{"elapsed_s": 53.907, "event": "tts_start", "text": "Damladan sonra birkaç saat görüşünüz bulanık olabilir.", "utt": 4, "sound_start_s": 53.907, "duration_ms": 3726.802721088435}
+{"elapsed_s": 54.712, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 54528.0, "utt": 7, "onset_ms": 54240.0}
+{"elapsed_s": 54.712, "event": "decision", "utt": 7, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 55.953, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 55776.0, "utt": 7}
+{"elapsed_s": 55.953, "event": "speech_end", "utt": 7}
+{"elapsed_s": 56.613, "event": "cue_resolved", "cue_id": 9, "cue_type": "other", "label": "other", "status": "bound", "utt": 7, "onset_ms": 54240.0, "response_ms": 1306.7}
+{"elapsed_s": 57.647, "event": "tts_end", "text": "Damladan sonra birkaç saat görüşünüz bulanık olabilir.", "played_ms": 3726.802721088435, "completed": true}
+{"elapsed_s": 57.667, "event": "tts_start", "text": "Muayeneye kendiniz araç kullanarak mı geleceksiniz?", "utt": 4, "sound_start_s": 57.667, "duration_ms": 3622.312925170068}
+{"elapsed_s": 59.062, "event": "cue_shown", "cue_id": 10, "cue_type": "backchannel", "label": "backchannel", "text": "GERİ BİLDİRİM VER", "shown_s": 59.062, "sentence": "Muayeneye kendiniz araç kullanarak mı geleceksiniz?", "sentence_is_question": true}
+{"elapsed_s": 61.133, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 60960.0, "utt": 8, "onset_ms": 60672.0}
+{"elapsed_s": 61.134, "event": "decision", "utt": 8, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 61.307, "event": "tts_end", "text": "Muayeneye kendiniz araç kullanarak mı geleceksiniz?", "played_ms": 3622.312925170068, "completed": true}
+{"elapsed_s": 61.328, "event": "tts_start", "text": "Öyleyse dönüşte bir yakınınızın size eşlik etmesi daha güvenli olur.", "utt": 4, "sound_start_s": 61.327, "duration_ms": 4469.84126984127}
+{"elapsed_s": 61.874, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 61696.0, "utt": 8}
+{"elapsed_s": 61.874, "event": "speech_end", "utt": 8}
+{"elapsed_s": 62.571, "event": "cue_resolved", "cue_id": 10, "cue_type": "backchannel", "label": "backchannel", "status": "bound", "utt": 8, "onset_ms": 60672.0, "response_ms": 1779.9}
+{"elapsed_s": 65.051, "event": "cue_shown", "cue_id": 11, "cue_type": "backchannel", "label": "backchannel", "text": "GERİ BİLDİRİM VER", "shown_s": 65.051, "sentence": "Öyleyse dönüşte bir yakınınızın size eşlik etmesi daha güvenli olur.", "sentence_is_question": false}
+{"elapsed_s": 65.807, "event": "tts_end", "text": "Öyleyse dönüşte bir yakınınızın size eşlik etmesi daha güvenli olur.", "played_ms": 4469.84126984127, "completed": true}
+{"elapsed_s": 65.807, "event": "turn_end", "interrupted": false, "played": 4, "reason": "completed"}
+{"elapsed_s": 65.807, "event": "turn_timeline", "utt": 4, "start_s": 50.567, "end_s": 65.807}
+{"elapsed_s": 66.068, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 65888.0, "utt": 9, "onset_ms": 65600.0}
+{"elapsed_s": 66.068, "event": "decision", "utt": 9, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 66.428, "event": "tts_start", "text": "Hastaneye yatışınız için gerekli belgeler hazır.", "utt": 5, "sound_start_s": 66.427, "duration_ms": 3274.013605442177}
+{"elapsed_s": 66.808, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 66624.0, "utt": 9}
+{"elapsed_s": 66.808, "event": "speech_end", "utt": 9}
+{"elapsed_s": 68.573, "event": "cue_resolved", "cue_id": 11, "cue_type": "backchannel", "label": "backchannel", "status": "bound", "utt": 9, "onset_ms": 65600.0, "response_ms": 718.6}
+{"elapsed_s": 69.707, "event": "tts_end", "text": "Hastaneye yatışınız için gerekli belgeler hazır.", "played_ms": 3274.013605442177, "completed": true}
+{"elapsed_s": 69.727, "event": "tts_start", "text": "Servise gelirken kişisel bakım malzemelerinizi getirin.", "utt": 5, "sound_start_s": 69.727, "duration_ms": 3726.802721088435}
+{"elapsed_s": 72.038, "event": "cue_shown", "cue_id": 12, "cue_type": "backchannel", "label": "backchannel", "text": "GERİ BİLDİRİM VER", "shown_s": 72.038, "sentence": "Servise gelirken kişisel bakım malzemelerinizi getirin.", "sentence_is_question": false}
+{"elapsed_s": 73.467, "event": "tts_end", "text": "Servise gelirken kişisel bakım malzemelerinizi getirin.", "played_ms": 3726.802721088435, "completed": true}
+{"elapsed_s": 73.487, "event": "tts_start", "text": "Yanınızda refakatçi kalacak mı?", "utt": 5, "sound_start_s": 73.487, "duration_ms": 2426.485260770975}
+{"elapsed_s": 73.615, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 73440.0, "utt": 10, "onset_ms": 73152.0}
+{"elapsed_s": 73.615, "event": "decision", "utt": 10, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 74.289, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 74112.0, "utt": 10}
+{"elapsed_s": 74.289, "event": "speech_end", "utt": 10}
+{"elapsed_s": 75.552, "event": "cue_resolved", "cue_id": 12, "cue_type": "backchannel", "label": "backchannel", "status": "bound", "utt": 10, "onset_ms": 73152.0, "response_ms": 1284.3}
+{"elapsed_s": 75.927, "event": "tts_end", "text": "Yanınızda refakatçi kalacak mı?", "played_ms": 2426.485260770975, "completed": true}
+{"elapsed_s": 75.947, "event": "tts_start", "text": "Refakatçiler için servis girişinde kart veriliyor.", "utt": 5, "sound_start_s": 75.947, "duration_ms": 3424.943310657596}
+{"elapsed_s": 78.01, "event": "cue_shown", "cue_id": 13, "cue_type": "backchannel", "label": "backchannel", "text": "GERİ BİLDİRİM VER", "shown_s": 78.01, "sentence": "Refakatçiler için servis girişinde kart veriliyor.", "sentence_is_question": false}
+{"elapsed_s": 79.387, "event": "tts_end", "text": "Refakatçiler için servis girişinde kart veriliyor.", "played_ms": 3424.943310657596, "completed": true}
+{"elapsed_s": 79.387, "event": "turn_end", "interrupted": false, "played": 4, "reason": "completed"}
+{"elapsed_s": 79.387, "event": "turn_timeline", "utt": 5, "start_s": 66.408, "end_s": 79.387}
+{"elapsed_s": 79.63, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 79456.0, "utt": 11, "onset_ms": 79168.0}
+{"elapsed_s": 79.63, "event": "decision", "utt": 11, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 80.007, "event": "tts_start", "text": "Yaşlı bakım poliklinikte ilaçlarınızın hepsi birlikte gözden geçiriliyor.", "utt": 6, "sound_start_s": 80.007, "duration_ms": 4725.260770975056}
+{"elapsed_s": 80.428, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 80256.0, "utt": 11}
+{"elapsed_s": 80.428, "event": "speech_end", "utt": 11}
+{"elapsed_s": 81.532, "event": "cue_resolved", "cue_id": 13, "cue_type": "backchannel", "label": "backchannel", "status": "bound", "utt": 11, "onset_ms": 79168.0, "response_ms": 1331.1}
+{"elapsed_s": 83.992, "event": "cue_shown", "cue_id": 14, "cue_type": "other", "label": "other", "text": "ÖKSÜR ya da SES ÇIKAR", "shown_s": 83.991, "sentence": "Yaşlı bakım poliklinikte ilaçlarınızın hepsi birlikte gözden geçiriliyor.", "sentence_is_question": false}
+{"elapsed_s": 84.747, "event": "tts_end", "text": "Yaşlı bakım poliklinikte ilaçlarınızın hepsi birlikte gözden geçiriliyor.", "played_ms": 4725.260770975056, "completed": true}
+{"elapsed_s": 84.767, "event": "tts_start", "text": "Bazı ilaçlar birbiriyle etkileşebiliyor.", "utt": 6, "sound_start_s": 84.766, "duration_ms": 3099.8639455782313}
+{"elapsed_s": 86.712, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 86528.0, "utt": 12, "onset_ms": 86240.0}
+{"elapsed_s": 86.712, "event": "decision", "utt": 12, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 87.513, "event": "cue_resolved", "cue_id": 14, "cue_type": "other", "label": "other", "status": "bound", "utt": 12, "onset_ms": 86240.0, "response_ms": 2421.8}
+{"elapsed_s": 87.532, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 87360.0, "utt": 12}
+{"elapsed_s": 87.532, "event": "speech_end", "utt": 12}
+{"elapsed_s": 87.867, "event": "tts_end", "text": "Bazı ilaçlar birbiriyle etkileşebiliyor.", "played_ms": 3099.8639455782313, "completed": true}
+{"elapsed_s": 87.89, "event": "tts_start", "text": "Kaç farklı ilaç kullanıyorsunuz?", "utt": 6, "sound_start_s": 87.887, "duration_ms": 2565.8049886621316}
+{"elapsed_s": 89.949, "event": "cue_shown", "cue_id": 15, "cue_type": "other", "label": "other", "text": "ÖKSÜR ya da SES ÇIKAR", "shown_s": 89.949, "sentence": "Kaç farklı ilaç kullanıyorsunuz?", "sentence_is_question": true}
+{"elapsed_s": 90.467, "event": "tts_end", "text": "Kaç farklı ilaç kullanıyorsunuz?", "played_ms": 2565.8049886621316, "completed": true}
+{"elapsed_s": 90.488, "event": "tts_start", "text": "Muayeneye ilaçlarınızın kutularını getirmeniz en kolayı.", "utt": 6, "sound_start_s": 90.487, "duration_ms": 3633.922902494331}
+{"elapsed_s": 91.61, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 91424.0, "utt": 13, "onset_ms": 91136.0}
+{"elapsed_s": 91.61, "event": "decision", "utt": 13, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 92.792, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 92608.0, "utt": 13}
+{"elapsed_s": 92.793, "event": "speech_end", "utt": 13}
+{"elapsed_s": 93.454, "event": "cue_resolved", "cue_id": 15, "cue_type": "other", "label": "other", "status": "bound", "utt": 13, "onset_ms": 91136.0, "response_ms": 1358.4}
+{"elapsed_s": 94.127, "event": "tts_end", "text": "Muayeneye ilaçlarınızın kutularını getirmeniz en kolayı.", "played_ms": 3633.922902494331, "completed": true}
+{"elapsed_s": 94.127, "event": "turn_end", "interrupted": false, "played": 4, "reason": "completed"}
+{"elapsed_s": 94.127, "event": "turn_timeline", "utt": 6, "start_s": 79.991, "end_s": 94.127}
+{"elapsed_s": 94.747, "event": "tts_start", "text": "Muayene için kimliğinizi ve sigorta kartınızı getirmeniz gerekiyor.", "utt": 7, "sound_start_s": 94.746, "duration_ms": 4342.131519274377}
+{"elapsed_s": 96.445, "event": "cue_shown", "cue_id": 16, "cue_type": "interrupt", "label": "interruption", "text": "SÖZÜ KES", "shown_s": 96.445, "sentence": "Muayene için kimliğinizi ve sigorta kartınızı getirmeniz gerekiyor.", "sentence_is_question": false}
+{"elapsed_s": 98.09, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 97920.0, "utt": 14, "onset_ms": 97632.0}
+{"elapsed_s": 98.09, "event": "decision", "utt": 14, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 98.772, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 98592.0, "utt": 14}
+{"elapsed_s": 98.772, "event": "speech_end", "utt": 14}
+{"elapsed_s": 99.107, "event": "tts_end", "text": "Muayene için kimliğinizi ve sigorta kartınızı getirmeniz gerekiyor.", "played_ms": 4342.131519274377, "completed": true}
+{"elapsed_s": 99.127, "event": "tts_start", "text": "Daha önce bu hastanede kaydınız var mı?", "utt": 7, "sound_start_s": 99.126, "duration_ms": 2948.934240362812}
+{"elapsed_s": 99.956, "event": "cue_resolved", "cue_id": 16, "cue_type": "interrupt", "label": "interruption", "status": "bound", "utt": 14, "onset_ms": 97632.0, "response_ms": 1359.9}
+{"elapsed_s": 102.087, "event": "tts_end", "text": "Daha önce bu hastanede kaydınız var mı?", "played_ms": 2948.934240362812, "completed": true}
+{"elapsed_s": 102.107, "event": "tts_start", "text": "Kaydınız varsa doğrudan poliklinik bankosuna gidebilirsiniz.", "utt": 7, "sound_start_s": 102.107, "duration_ms": 4295.691609977324}
+{"elapsed_s": 103.669, "event": "cue_shown", "cue_id": 17, "cue_type": "interrupt", "label": "interruption", "text": "SÖZÜ KES", "shown_s": 103.668, "sentence": "Kaydınız varsa doğrudan poliklinik bankosuna gidebilirsiniz.", "sentence_is_question": false}
+{"elapsed_s": 104.853, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 104672.0, "utt": 15, "onset_ms": 104384.0}
+{"elapsed_s": 104.853, "event": "decision", "utt": 15, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 106.093, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 105920.0, "utt": 15}
+{"elapsed_s": 106.093, "event": "speech_end", "utt": 15}
+{"elapsed_s": 106.406, "event": "tts_end", "text": "Kaydınız varsa doğrudan poliklinik bankosuna gidebilirsiniz.", "played_ms": 4295.691609977324, "completed": true}
+{"elapsed_s": 106.427, "event": "tts_start", "text": "Yoksa önce hasta kabul biriminde kayıt yaptırmanız gerekecek.", "utt": 7, "sound_start_s": 106.426, "duration_ms": 4202.81179138322}
+{"elapsed_s": 107.175, "event": "cue_resolved", "cue_id": 17, "cue_type": "interrupt", "label": "interruption", "status": "bound", "utt": 15, "onset_ms": 104384.0, "response_ms": 883.6}
+{"elapsed_s": 109.642, "event": "cue_shown", "cue_id": 18, "cue_type": "other", "label": "other", "text": "ÖKSÜR ya da SES ÇIKAR", "shown_s": 109.642, "sentence": "Yoksa önce hasta kabul biriminde kayıt yaptırmanız gerekecek.", "sentence_is_question": false}
+{"elapsed_s": 110.647, "event": "tts_end", "text": "Yoksa önce hasta kabul biriminde kayıt yaptırmanız gerekecek.", "played_ms": 4202.81179138322, "completed": true}
+{"elapsed_s": 110.647, "event": "turn_end", "interrupted": false, "played": 4, "reason": "completed"}
+{"elapsed_s": 110.647, "event": "turn_timeline", "utt": 7, "start_s": 94.731, "end_s": 110.647}
+{"elapsed_s": 111.266, "event": "tts_start", "text": "İşitme testi sessiz bir odada yapılıyor.", "utt": 8, "sound_start_s": 111.266, "duration_ms": 3053.4240362811793}
+{"elapsed_s": 111.775, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 111584.0, "utt": 16, "onset_ms": 111296.0}
+{"elapsed_s": 111.775, "event": "decision", "utt": 16, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 113.074, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 112896.0, "utt": 16}
+{"elapsed_s": 113.074, "event": "speech_end", "utt": 16}
+{"elapsed_s": 113.154, "event": "cue_resolved", "cue_id": 18, "cue_type": "other", "label": "other", "status": "bound", "utt": 16, "onset_ms": 111296.0, "response_ms": 1822.8}
+{"elapsed_s": 114.327, "event": "tts_end", "text": "İşitme testi sessiz bir odada yapılıyor.", "played_ms": 3053.4240362811793, "completed": true}
+{"elapsed_s": 114.348, "event": "tts_start", "text": "Kulaklıktan farklı sesler duyacaksınız.", "utt": 8, "sound_start_s": 114.346, "duration_ms": 3123.0839002267576}
+{"elapsed_s": 116.362, "event": "cue_shown", "cue_id": 19, "cue_type": "other", "label": "other", "text": "ÖKSÜR ya da SES ÇIKAR", "shown_s": 116.362, "sentence": "Kulaklıktan farklı sesler duyacaksınız.", "sentence_is_question": false}
+{"elapsed_s": 117.487, "event": "tts_end", "text": "Kulaklıktan farklı sesler duyacaksınız.", "played_ms": 3123.0839002267576, "completed": true}
+{"elapsed_s": 117.508, "event": "tts_start", "text": "Her sesi duyduğunuzda düğmeye basmanız yeterli.", "utt": 8, "sound_start_s": 117.506, "duration_ms": 3355.283446712018}
+{"elapsed_s": 117.689, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 117504.0, "utt": 17, "onset_ms": 117216.0}
+{"elapsed_s": 117.689, "event": "decision", "utt": 17, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 118.733, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 118560.0, "utt": 17}
+{"elapsed_s": 118.734, "event": "speech_end", "utt": 17}
+{"elapsed_s": 119.873, "event": "cue_resolved", "cue_id": 19, "cue_type": "other", "label": "other", "status": "bound", "utt": 17, "onset_ms": 117216.0, "response_ms": 1024.3}
+{"elapsed_s": 120.866, "event": "tts_end", "text": "Her sesi duyduğunuzda düğmeye basmanız yeterli.", "played_ms": 3355.283446712018, "completed": true}
+{"elapsed_s": 120.887, "event": "tts_start", "text": "Son zamanlarda kulak çınlaması yaşadınız mı?", "utt": 8, "sound_start_s": 120.886, "duration_ms": 3123.0839002267576}
+{"elapsed_s": 122.319, "event": "cue_shown", "cue_id": 20, "cue_type": "interrupt", "label": "interruption", "text": "SÖZÜ KES", "shown_s": 122.319, "sentence": "Son zamanlarda kulak çınlaması yaşadınız mı?", "sentence_is_question": true}
+{"elapsed_s": 124.026, "event": "tts_end", "text": "Son zamanlarda kulak çınlaması yaşadınız mı?", "played_ms": 3123.0839002267576, "completed": true}
+{"elapsed_s": 124.047, "event": "tts_start", "text": "Yaşadıysanız bunu teste başlamadan önce söyleyin.", "utt": 8, "sound_start_s": 124.046, "duration_ms": 3541.043083900227}
+{"elapsed_s": 124.169, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 124000.0, "utt": 18, "onset_ms": 123712.0}
+{"elapsed_s": 124.169, "event": "decision", "utt": 18, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 125.214, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 125024.0, "utt": 18}
+{"elapsed_s": 125.214, "event": "speech_end", "utt": 18}
+{"elapsed_s": 125.831, "event": "cue_resolved", "cue_id": 20, "cue_type": "interrupt", "label": "interruption", "status": "bound", "utt": 18, "onset_ms": 123712.0, "response_ms": 1564.9}
+{"elapsed_s": 127.606, "event": "tts_end", "text": "Yaşadıysanız bunu teste başlamadan önce söyleyin.", "played_ms": 3541.043083900227, "completed": true}
+{"elapsed_s": 127.606, "event": "turn_end", "interrupted": false, "played": 5, "reason": "completed"}
+{"elapsed_s": 127.607, "event": "turn_timeline", "utt": 8, "start_s": 111.247, "end_s": 127.606}
+{"elapsed_s": 128.227, "event": "tts_start", "text": "Çocuk aşı takviminde bir sonraki aşı on sekizinci ayda.", "utt": 9, "sound_start_s": 128.226, "duration_ms": 3877.732426303855}
+{"elapsed_s": 130.921, "event": "cue_shown", "cue_id": 21, "cue_type": "interrupt", "label": "interruption", "text": "SÖZÜ KES", "shown_s": 130.921, "sentence": "Çocuk aşı takviminde bir sonraki aşı on sekizinci ayda.", "sentence_is_question": false}
+{"elapsed_s": 132.106, "event": "tts_end", "text": "Çocuk aşı takviminde bir sonraki aşı on sekizinci ayda.", "played_ms": 3877.732426303855, "completed": true}
+{"elapsed_s": 132.127, "event": "tts_start", "text": "Aşı aile sağlığı merkezinde yapılıyor.", "utt": 9, "sound_start_s": 132.126, "duration_ms": 2937.3242630385485}
+{"elapsed_s": 132.368, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 132192.0, "utt": 19, "onset_ms": 131904.0}
+{"elapsed_s": 132.368, "event": "decision", "utt": 19, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 133.174, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 132992.0, "utt": 19}
+{"elapsed_s": 133.174, "event": "speech_end", "utt": 19}
+{"elapsed_s": 134.43, "event": "cue_resolved", "cue_id": 21, "cue_type": "interrupt", "label": "interruption", "status": "bound", "utt": 19, "onset_ms": 131904.0, "response_ms": 1154.0}
+{"elapsed_s": 135.066, "event": "tts_end", "text": "Aşı aile sağlığı merkezinde yapılıyor.", "played_ms": 2937.3242630385485, "completed": true}
+{"elapsed_s": 135.087, "event": "tts_start", "text": "Çocuğunuzun aşı kartı yanınızda mı?", "utt": 9, "sound_start_s": 135.086, "duration_ms": 2600.6349206349205}
+{"elapsed_s": 136.866, "event": "cue_shown", "cue_id": 22, "cue_type": "backchannel", "label": "backchannel", "text": "GERİ BİLDİRİM VER", "shown_s": 136.866, "sentence": "Çocuğunuzun aşı kartı yanınızda mı?", "sentence_is_question": true}
+{"elapsed_s": 137.706, "event": "tts_end", "text": "Çocuğunuzun aşı kartı yanınızda mı?", "played_ms": 2600.6349206349205, "completed": true}
+{"elapsed_s": 137.727, "event": "tts_start", "text": "Kart yoksa kayıtlar sistemden de kontrol edilebilir.", "utt": 9, "sound_start_s": 137.726, "duration_ms": 3796.4625850340135}
+{"elapsed_s": 138.514, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 138336.0, "utt": 20, "onset_ms": 138048.0}
+{"elapsed_s": 138.514, "event": "decision", "utt": 20, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 139.21, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 139040.0, "utt": 20}
+{"elapsed_s": 139.21, "event": "speech_end", "utt": 20}
+{"elapsed_s": 140.373, "event": "cue_resolved", "cue_id": 22, "cue_type": "backchannel", "label": "backchannel", "status": "bound", "utt": 20, "onset_ms": 138048.0, "response_ms": 1351.5}
+{"elapsed_s": 141.526, "event": "tts_end", "text": "Kart yoksa kayıtlar sistemden de kontrol edilebilir.", "played_ms": 3796.4625850340135, "completed": true}
+{"elapsed_s": 141.527, "event": "turn_end", "interrupted": false, "played": 4, "reason": "completed"}
+{"elapsed_s": 141.527, "event": "turn_timeline", "utt": 9, "start_s": 128.208, "end_s": 141.527}
+{"elapsed_s": 142.147, "event": "tts_start", "text": "Sağlık raporunuz için heyet muayenesi gerekiyor.", "utt": 10, "sound_start_s": 142.146, "duration_ms": 3274.013605442177}
+{"elapsed_s": 143.913, "event": "cue_shown", "cue_id": 23, "cue_type": "backchannel", "label": "backchannel", "text": "GERİ BİLDİRİM VER", "shown_s": 143.913, "sentence": "Sağlık raporunuz için heyet muayenesi gerekiyor.", "sentence_is_question": false}
+{"elapsed_s": 145.291, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 145120.0, "utt": 21, "onset_ms": 144832.0}
+{"elapsed_s": 145.292, "event": "decision", "utt": 21, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 145.426, "event": "tts_end", "text": "Sağlık raporunuz için heyet muayenesi gerekiyor.", "played_ms": 3274.013605442177, "completed": true}
+{"elapsed_s": 145.447, "event": "tts_start", "text": "Heyet her çarşamba sabahı toplanıyor.", "utt": 10, "sound_start_s": 145.446, "duration_ms": 2658.6848072562357}
+{"elapsed_s": 146.068, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 145888.0, "utt": 21}
+{"elapsed_s": 146.068, "event": "speech_end", "utt": 21}
+{"elapsed_s": 147.433, "event": "cue_resolved", "cue_id": 23, "cue_type": "backchannel", "label": "backchannel", "status": "bound", "utt": 21, "onset_ms": 144832.0, "response_ms": 1086.5}
+{"elapsed_s": 148.106, "event": "tts_end", "text": "Heyet her çarşamba sabahı toplanıyor.", "played_ms": 2658.6848072562357, "completed": true}
+{"elapsed_s": 148.127, "event": "tts_start", "text": "Önceki tetkik sonuçlarınızın hepsi elinizde mi?", "utt": 10, "sound_start_s": 148.126, "duration_ms": 3297.233560090703}
+{"elapsed_s": 149.856, "event": "cue_shown", "cue_id": 24, "cue_type": "other", "label": "other", "text": "ÖKSÜR ya da SES ÇIKAR", "shown_s": 149.856, "sentence": "Önceki tetkik sonuçlarınızın hepsi elinizde mi?", "sentence_is_question": true}
+{"elapsed_s": 151.426, "event": "tts_end", "text": "Önceki tetkik sonuçlarınızın hepsi elinizde mi?", "played_ms": 3297.233560090703, "completed": true}
+{"elapsed_s": 151.447, "event": "tts_start", "text": "Eksik olanları muayeneden önce tamamlamanız gerekiyor.", "utt": 10, "sound_start_s": 151.446, "duration_ms": 3575.873015873016}
+{"elapsed_s": 153.114, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 152928.0, "utt": 22, "onset_ms": 152640.0}
+{"elapsed_s": 153.114, "event": "decision", "utt": 22, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 153.377, "event": "cue_resolved", "cue_id": 24, "cue_type": "other", "label": "other", "status": "bound", "utt": 22, "onset_ms": 152640.0, "response_ms": 2951.2}
+{"elapsed_s": 153.709, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 153536.0, "utt": 22}
+{"elapsed_s": 153.71, "event": "speech_end", "utt": 22}
+{"elapsed_s": 155.026, "event": "tts_end", "text": "Eksik olanları muayeneden önce tamamlamanız gerekiyor.", "played_ms": 3575.873015873016, "completed": true}
+{"elapsed_s": 155.047, "event": "tts_start", "text": "Raporunuz muayeneden birkaç gün sonra hazır olur.", "utt": 10, "sound_start_s": 155.046, "duration_ms": 3599.092970521542}
+{"elapsed_s": 157.039, "event": "cue_shown", "cue_id": 25, "cue_type": "interrupt", "label": "interruption", "text": "SÖZÜ KES", "shown_s": 157.039, "sentence": "Raporunuz muayeneden birkaç gün sonra hazır olur.", "sentence_is_question": false}
+{"elapsed_s": 158.646, "event": "tts_end", "text": "Raporunuz muayeneden birkaç gün sonra hazır olur.", "played_ms": 3599.092970521542, "completed": true}
+{"elapsed_s": 158.646, "event": "turn_end", "interrupted": false, "played": 5, "reason": "completed"}
+{"elapsed_s": 158.647, "event": "turn_timeline", "utt": 10, "start_s": 142.13, "end_s": 158.646}
+{"elapsed_s": 158.773, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 158592.0, "utt": 23, "onset_ms": 158304.0}
+{"elapsed_s": 158.773, "event": "decision", "utt": 23, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 159.267, "event": "tts_start", "text": "Kemik yoğunluğu ölçümü ağrısız bir işlem.", "utt": 11, "sound_start_s": 159.266, "duration_ms": 2890.884353741497}
+{"elapsed_s": 159.368, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 159200.0, "utt": 23}
+{"elapsed_s": 159.368, "event": "speech_end", "utt": 23}
+{"elapsed_s": 160.552, "event": "cue_resolved", "cue_id": 25, "cue_type": "interrupt", "label": "interruption", "status": "bound", "utt": 23, "onset_ms": 158304.0, "response_ms": 1434.1}
+{"elapsed_s": 162.166, "event": "tts_end", "text": "Kemik yoğunluğu ölçümü ağrısız bir işlem.", "played_ms": 2890.884353741497, "completed": true}
+{"elapsed_s": 162.186, "event": "tts_start", "text": "Ölçüm sırasında yaklaşık on dakika sırt üstü yatacaksınız.", "utt": 11, "sound_start_s": 162.186, "duration_ms": 4307.3015873015875}
+{"elapsed_s": 164.717, "event": "cue_shown", "cue_id": 26, "cue_type": "backchannel", "label": "backchannel", "text": "GERİ BİLDİRİM VER", "shown_s": 164.717, "sentence": "Ölçüm sırasında yaklaşık on dakika sırt üstü yatacaksınız.", "sentence_is_question": false}
+{"elapsed_s": 166.506, "event": "tts_end", "text": "Ölçüm sırasında yaklaşık on dakika sırt üstü yatacaksınız.", "played_ms": 4307.3015873015875, "completed": true}
+{"elapsed_s": 166.527, "event": "tts_start", "text": "Son günlerde kalsiyum takviyesi aldınız mı?", "utt": 11, "sound_start_s": 166.526, "duration_ms": 3169.5238095238096}
+{"elapsed_s": 168.227, "event": "cue_resolved", "cue_id": 26, "cue_type": "backchannel", "label": "backchannel", "status": "no_response"}
+{"elapsed_s": 169.706, "event": "tts_end", "text": "Son günlerde kalsiyum takviyesi aldınız mı?", "played_ms": 3169.5238095238096, "completed": true}
+{"elapsed_s": 169.727, "event": "tts_start", "text": "Aldıysanız ölçümden bir gün önce ara vermeniz gerekiyor.", "utt": 11, "sound_start_s": 169.726, "duration_ms": 4005.442176870749}
+{"elapsed_s": 172.109, "event": "cue_shown", "cue_id": 27, "cue_type": "interrupt", "label": "interruption", "text": "SÖZÜ KES", "shown_s": 172.109, "sentence": "Aldıysanız ölçümden bir gün önce ara vermeniz gerekiyor.", "sentence_is_question": false}
+{"elapsed_s": 173.746, "event": "tts_end", "text": "Aldıysanız ölçümden bir gün önce ara vermeniz gerekiyor.", "played_ms": 4005.442176870749, "completed": true}
+{"elapsed_s": 173.746, "event": "turn_end", "interrupted": false, "played": 4, "reason": "completed"}
+{"elapsed_s": 173.746, "event": "turn_timeline", "utt": 11, "start_s": 159.251, "end_s": 173.746}
+{"elapsed_s": 174.229, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 174048.0, "utt": 24, "onset_ms": 173760.0}
+{"elapsed_s": 174.366, "event": "tts_start", "text": "Kan tahlili için randevunuz yarın sabah sekizde.", "utt": 12, "sound_start_s": 174.366, "duration_ms": 3471.3832199546487}
+{"elapsed_s": 174.991, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 174816.0, "utt": 24}
+{"elapsed_s": 174.991, "event": "speech_end", "utt": 24}
+{"elapsed_s": 175.63, "event": "cue_resolved", "cue_id": 27, "cue_type": "interrupt", "label": "interruption", "status": "not_speaking"}
+{"elapsed_s": 177.846, "event": "tts_end", "text": "Kan tahlili için randevunuz yarın sabah sekizde.", "played_ms": 3471.3832199546487, "completed": true}
+{"elapsed_s": 177.867, "event": "tts_start", "text": "Tahlilden önce en az on iki saat aç kalmanız gerekiyor.", "utt": 12, "sound_start_s": 177.866, "duration_ms": 3808.0725623582766}
+{"elapsed_s": 179.816, "event": "cue_shown", "cue_id": 28, "cue_type": "interrupt", "label": "interruption", "text": "SÖZÜ KES", "shown_s": 179.816, "sentence": "Tahlilden önce en az on iki saat aç kalmanız gerekiyor.", "sentence_is_question": false}
+{"elapsed_s": 181.686, "event": "tts_end", "text": "Tahlilden önce en az on iki saat aç kalmanız gerekiyor.", "played_ms": 3808.0725623582766, "completed": true}
+{"elapsed_s": 181.707, "event": "tts_start", "text": "Su içmenizde bir sakınca yok.", "utt": 12, "sound_start_s": 181.706, "duration_ms": 2554.1950113378684}
+{"elapsed_s": 181.87, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 181696.0, "utt": 25, "onset_ms": 181408.0}
+{"elapsed_s": 181.87, "event": "decision", "utt": 25, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 183.053, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 182880.0, "utt": 25}
+{"elapsed_s": 183.053, "event": "speech_end", "utt": 25}
+{"elapsed_s": 183.329, "event": "cue_resolved", "cue_id": 28, "cue_type": "interrupt", "label": "interruption", "status": "bound", "utt": 25, "onset_ms": 181408.0, "response_ms": 1764.8}
+{"elapsed_s": 184.266, "event": "tts_end", "text": "Su içmenizde bir sakınca yok.", "played_ms": 2554.1950113378684, "completed": true}
+{"elapsed_s": 184.287, "event": "tts_start", "text": "Sabah ilaçlarınızı her zamanki gibi alıyor musunuz?", "utt": 12, "sound_start_s": 184.286, "duration_ms": 3738.412698412699}
+{"elapsed_s": 186.164, "event": "cue_shown", "cue_id": 29, "cue_type": "backchannel", "label": "backchannel", "text": "GERİ BİLDİRİM VER", "shown_s": 186.163, "sentence": "Sabah ilaçlarınızı her zamanki gibi alıyor musunuz?", "sentence_is_question": true}
+{"elapsed_s": 188.026, "event": "tts_end", "text": "Sabah ilaçlarınızı her zamanki gibi alıyor musunuz?", "played_ms": 3738.412698412699, "completed": true}
+{"elapsed_s": 188.047, "event": "tts_start", "text": "Alıyorsanız tahlilden sonra almanız daha doğru olur.", "utt": 12, "sound_start_s": 188.046, "duration_ms": 3622.312925170068}
+{"elapsed_s": 188.088, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 187904.0, "utt": 26, "onset_ms": 187616.0}
+{"elapsed_s": 188.089, "event": "decision", "utt": 26, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 189.213, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 189024.0, "utt": 26}
+{"elapsed_s": 189.214, "event": "speech_end", "utt": 26}
+{"elapsed_s": 189.671, "event": "cue_resolved", "cue_id": 29, "cue_type": "backchannel", "label": "backchannel", "status": "bound", "utt": 26, "onset_ms": 187616.0, "response_ms": 1622.3}
+{"elapsed_s": 191.686, "event": "tts_end", "text": "Alıyorsanız tahlilden sonra almanız daha doğru olur.", "played_ms": 3622.312925170068, "completed": true}
+{"elapsed_s": 191.687, "event": "turn_end", "interrupted": false, "played": 5, "reason": "completed"}
+{"elapsed_s": 191.687, "event": "turn_timeline", "utt": 12, "start_s": 174.352, "end_s": 191.687}
+{"elapsed_s": 192.307, "event": "tts_start", "text": "Kolonoskopiden bir gün önce sıvı diyete geçmeniz gerekiyor.", "utt": 13, "sound_start_s": 192.306, "duration_ms": 4167.981859410431}
+{"elapsed_s": 194.77, "event": "cue_shown", "cue_id": 30, "cue_type": "interrupt", "label": "interruption", "text": "SÖZÜ KES", "shown_s": 194.77, "sentence": "Kolonoskopiden bir gün önce sıvı diyete geçmeniz gerekiyor.", "sentence_is_question": false}
+{"elapsed_s": 196.486, "event": "tts_end", "text": "Kolonoskopiden bir gün önce sıvı diyete geçmeniz gerekiyor.", "played_ms": 4167.981859410431, "completed": true}
+{"elapsed_s": 196.507, "event": "tts_start", "text": "Bağırsak temizliği için size bir ilaç verilecek.", "utt": 13, "sound_start_s": 196.506, "duration_ms": 3401.7233560090704}
+{"elapsed_s": 196.629, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 196448.0, "utt": 27, "onset_ms": 196160.0}
+{"elapsed_s": 196.63, "event": "decision", "utt": 27, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 197.333, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 197152.0, "utt": 27}
+{"elapsed_s": 197.333, "event": "speech_end", "utt": 27}
+{"elapsed_s": 198.293, "event": "cue_resolved", "cue_id": 30, "cue_type": "interrupt", "label": "interruption", "status": "bound", "utt": 27, "onset_ms": 196160.0, "response_ms": 1560.2}
+{"elapsed_s": 199.926, "event": "tts_end", "text": "Bağırsak temizliği için size bir ilaç verilecek.", "played_ms": 3401.7233560090704, "completed": true}
+{"elapsed_s": 199.947, "event": "tts_start", "text": "İlacı akşam saat altıda içmeye başlayın.", "utt": 13, "sound_start_s": 199.946, "duration_ms": 2983.764172335601}
+{"elapsed_s": 200.929, "event": "cue_shown", "cue_id": 31, "cue_type": "interrupt", "label": "interruption", "text": "SÖZÜ KES", "shown_s": 200.928, "sentence": "İlacı akşam saat altıda içmeye başlayın.", "sentence_is_question": false}
+{"elapsed_s": 202.608, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 202432.0, "utt": 28, "onset_ms": 202144.0}
+{"elapsed_s": 202.608, "event": "decision", "utt": 28, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 202.946, "event": "tts_end", "text": "İlacı akşam saat altıda içmeye başlayın.", "played_ms": 2983.764172335601, "completed": true}
+{"elapsed_s": 202.967, "event": "tts_start", "text": "İşlem sırasında sakinleştirici ilaç istiyor musunuz?", "utt": 13, "sound_start_s": 202.966, "duration_ms": 3842.902494331066}
+{"elapsed_s": 203.21, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 203040.0, "utt": 28}
+{"elapsed_s": 203.21, "event": "speech_end", "utt": 28}
+{"elapsed_s": 204.452, "event": "cue_resolved", "cue_id": 31, "cue_type": "interrupt", "label": "interruption", "status": "bound", "utt": 28, "onset_ms": 202144.0, "response_ms": 1386.8}
+{"elapsed_s": 206.826, "event": "tts_end", "text": "İşlem sırasında sakinleştirici ilaç istiyor musunuz?", "played_ms": 3842.902494331066, "completed": true}
+{"elapsed_s": 206.847, "event": "tts_start", "text": "İsterseniz işlem sonrası bir saat gözlemde kalmanız gerekecek.", "utt": 13, "sound_start_s": 206.846, "duration_ms": 4562.721088435374}
+{"elapsed_s": 207.147, "event": "cue_shown", "cue_id": 32, "cue_type": "answer", "label": "interruption", "text": "SORUYU CEVAPLA", "shown_s": 207.147, "sentence": "İsterseniz işlem sonrası bir saat gözlemde kalmanız gerekecek.", "sentence_is_question": false}
+{"elapsed_s": 209.552, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 209376.0, "utt": 29, "onset_ms": 209088.0}
+{"elapsed_s": 209.553, "event": "decision", "utt": 29, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 210.488, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 210304.0, "utt": 29}
+{"elapsed_s": 210.489, "event": "speech_end", "utt": 29}
+{"elapsed_s": 210.672, "event": "cue_resolved", "cue_id": 32, "cue_type": "answer", "label": "interruption", "status": "bound", "utt": 29, "onset_ms": 209088.0, "response_ms": 2108.8}
+{"elapsed_s": 211.426, "event": "tts_end", "text": "İsterseniz işlem sonrası bir saat gözlemde kalmanız gerekecek.", "played_ms": 4562.721088435374, "completed": true}
+{"elapsed_s": 211.426, "event": "turn_end", "interrupted": false, "played": 5, "reason": "completed"}
+{"elapsed_s": 211.426, "event": "turn_timeline", "utt": 13, "start_s": 192.29, "end_s": 211.426}
+{"elapsed_s": 212.047, "event": "tts_start", "text": "Reçeteniz elektronik olarak sisteme işlendi.", "utt": 14, "sound_start_s": 212.046, "duration_ms": 3459.7732426303855}
+{"elapsed_s": 214.006, "event": "cue_shown", "cue_id": 33, "cue_type": "other", "label": "other", "text": "ÖKSÜR ya da SES ÇIKAR", "shown_s": 214.006, "sentence": "Reçeteniz elektronik olarak sisteme işlendi.", "sentence_is_question": false}
+{"elapsed_s": 215.506, "event": "tts_end", "text": "Reçeteniz elektronik olarak sisteme işlendi.", "played_ms": 3459.7732426303855, "completed": true}
+{"elapsed_s": 215.526, "event": "tts_start", "text": "Herhangi bir eczaneden ilacınızı alabilirsiniz.", "utt": 14, "sound_start_s": 215.526, "duration_ms": 3494.603174603175}
+{"elapsed_s": 216.308, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 216128.0, "utt": 30, "onset_ms": 215840.0}
+{"elapsed_s": 216.308, "event": "decision", "utt": 30, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 217.513, "event": "cue_resolved", "cue_id": 33, "cue_type": "other", "label": "other", "status": "bound", "utt": 30, "onset_ms": 215840.0, "response_ms": 2003.0}
+{"elapsed_s": 217.911, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 217728.0, "utt": 30}
+{"elapsed_s": 217.911, "event": "speech_end", "utt": 30}
+{"elapsed_s": 219.026, "event": "tts_end", "text": "Herhangi bir eczaneden ilacınızı alabilirsiniz.", "played_ms": 3494.603174603175, "completed": true}
+{"elapsed_s": 219.047, "event": "tts_start", "text": "Eczacı size kimlik numaranızı soracak.", "utt": 14, "sound_start_s": 219.046, "duration_ms": 2890.884353741497}
+{"elapsed_s": 220.518, "event": "cue_shown", "cue_id": 34, "cue_type": "backchannel", "label": "backchannel", "text": "GERİ BİLDİRİM VER", "shown_s": 220.518, "sentence": "Eczacı size kimlik numaranızı soracak.", "sentence_is_question": false}
+{"elapsed_s": 221.946, "event": "tts_end", "text": "Eczacı size kimlik numaranızı soracak.", "played_ms": 2890.884353741497, "completed": true}
+{"elapsed_s": 221.967, "event": "tts_start", "text": "İlacın kullanımı hakkında başka bir sorunuz var mı?", "utt": 14, "sound_start_s": 221.966, "duration_ms": 3401.7233560090704}
+{"elapsed_s": 222.49, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 222304.0, "utt": 31, "onset_ms": 222016.0}
+{"elapsed_s": 222.491, "event": "decision", "utt": 31, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 224.03, "event": "cue_resolved", "cue_id": 34, "cue_type": "backchannel", "label": "backchannel", "status": "bound", "utt": 31, "onset_ms": 222016.0, "response_ms": 1669.3}
+{"elapsed_s": 224.095, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 223904.0, "utt": 31}
+{"elapsed_s": 224.095, "event": "speech_end", "utt": 31}
+{"elapsed_s": 225.386, "event": "tts_end", "text": "İlacın kullanımı hakkında başka bir sorunuz var mı?", "played_ms": 3401.7233560090704, "completed": true}
+{"elapsed_s": 225.407, "event": "tts_start", "text": "Merak ettiğiniz bir şey olursa eczacınıza da danışabilirsiniz.", "utt": 14, "sound_start_s": 225.406, "duration_ms": 4446.621315192743}
+{"elapsed_s": 229.866, "event": "tts_end", "text": "Merak ettiğiniz bir şey olursa eczacınıza da danışabilirsiniz.", "played_ms": 4446.621315192743, "completed": true}
+{"elapsed_s": 229.866, "event": "turn_end", "interrupted": false, "played": 5, "reason": "completed"}
+{"elapsed_s": 229.866, "event": "turn_timeline", "utt": 14, "start_s": 212.031, "end_s": 229.866}
+{"elapsed_s": 230.486, "event": "tts_start", "text": "Diyabet eğitimi her salı öğleden sonra veriliyor.", "utt": 15, "sound_start_s": 230.486, "duration_ms": 3355.283446712018}
+{"elapsed_s": 232.673, "event": "cue_shown", "cue_id": 35, "cue_type": "other", "label": "other", "text": "ÖKSÜR ya da SES ÇIKAR", "shown_s": 232.673, "sentence": "Diyabet eğitimi her salı öğleden sonra veriliyor.", "sentence_is_question": false}
+{"elapsed_s": 233.846, "event": "tts_end", "text": "Diyabet eğitimi her salı öğleden sonra veriliyor.", "played_ms": 3355.283446712018, "completed": true}
+{"elapsed_s": 233.867, "event": "tts_start", "text": "Eğitimde beslenme ve şeker ölçümü anlatılıyor.", "utt": 15, "sound_start_s": 233.866, "duration_ms": 3424.943310657596}
+{"elapsed_s": 236.189, "event": "cue_resolved", "cue_id": 35, "cue_type": "other", "label": "other", "status": "no_response"}
+{"elapsed_s": 237.306, "event": "tts_end", "text": "Eğitimde beslenme ve şeker ölçümü anlatılıyor.", "played_ms": 3424.943310657596, "completed": true}
+{"elapsed_s": 237.327, "event": "tts_start", "text": "Yanınızda bir yakınınızı da getirmek ister misiniz?", "utt": 15, "sound_start_s": 237.326, "duration_ms": 3390.1133786848072}
+{"elapsed_s": 240.726, "event": "tts_end", "text": "Yanınızda bir yakınınızı da getirmek ister misiniz?", "played_ms": 3390.1133786848072, "completed": true}
+{"elapsed_s": 240.747, "event": "tts_start", "text": "Yakınların katılması tedaviye uyumu kolaylaştırıyor.", "utt": 15, "sound_start_s": 240.746, "duration_ms": 3517.8231292517007}
+{"elapsed_s": 241.05, "event": "cue_shown", "cue_id": 36, "cue_type": "answer", "label": "interruption", "text": "SORUYU CEVAPLA", "shown_s": 241.05, "sentence": "Yakınların katılması tedaviye uyumu kolaylaştırıyor.", "sentence_is_question": false}
+{"elapsed_s": 243.795, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 243616.0, "utt": 32, "onset_ms": 243328.0}
+{"elapsed_s": 243.795, "event": "decision", "utt": 32, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 244.266, "event": "tts_end", "text": "Yakınların katılması tedaviye uyumu kolaylaştırıyor.", "played_ms": 3517.8231292517007, "completed": true}
+{"elapsed_s": 244.266, "event": "turn_end", "interrupted": false, "played": 4, "reason": "completed"}
+{"elapsed_s": 244.266, "event": "turn_timeline", "utt": 15, "start_s": 230.467, "end_s": 244.266}
+{"elapsed_s": 244.573, "event": "cue_resolved", "cue_id": 36, "cue_type": "answer", "label": "interruption", "status": "bound", "utt": 32, "onset_ms": 243328.0, "response_ms": 2448.0}
+{"elapsed_s": 244.789, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 244608.0, "utt": 32}
+{"elapsed_s": 244.789, "event": "speech_end", "utt": 32}
+{"elapsed_s": 244.887, "event": "tts_start", "text": "Migren ataklarınızı bir günlükte takip etmeniz faydalı olur.", "utt": 16, "sound_start_s": 244.886, "duration_ms": 4167.981859410431}
+{"elapsed_s": 249.066, "event": "tts_end", "text": "Migren ataklarınızı bir günlükte takip etmeniz faydalı olur.", "played_ms": 4167.981859410431, "completed": true}
+{"elapsed_s": 249.087, "event": "tts_start", "text": "Atakların ne zaman başladığını ve ne kadar sürdüğünü yazın.", "utt": 16, "sound_start_s": 249.086, "duration_ms": 3773.2426303854877}
+{"elapsed_s": 252.866, "event": "tts_end", "text": "Atakların ne zaman başladığını ve ne kadar sürdüğünü yazın.", "played_ms": 3773.2426303854877, "completed": true}
+{"elapsed_s": 252.886, "event": "tts_start", "text": "Atakları tetikleyen bir şey fark ettiniz mi?", "utt": 16, "sound_start_s": 252.886, "duration_ms": 3088.2539682539687}
+{"elapsed_s": 255.986, "event": "tts_end", "text": "Atakları tetikleyen bir şey fark ettiniz mi?", "played_ms": 3088.2539682539687, "completed": true}
+{"elapsed_s": 256.007, "event": "tts_start", "text": "Uykusuzluk ve öğün atlamak sık görülen tetikleyicilerdir.", "utt": 16, "sound_start_s": 256.006, "duration_ms": 4028.662131519274}
+{"elapsed_s": 256.31, "event": "cue_shown", "cue_id": 37, "cue_type": "answer", "label": "interruption", "text": "SORUYU CEVAPLA", "shown_s": 256.31, "sentence": "Uykusuzluk ve öğün atlamak sık görülen tetikleyicilerdir.", "sentence_is_question": false}
+{"elapsed_s": 259.352, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 259168.0, "utt": 33, "onset_ms": 258880.0}
+{"elapsed_s": 259.352, "event": "decision", "utt": 33, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 259.832, "event": "cue_resolved", "cue_id": 37, "cue_type": "answer", "label": "interruption", "status": "bound", "utt": 33, "onset_ms": 258880.0, "response_ms": 2742.9}
+{"elapsed_s": 260.046, "event": "tts_end", "text": "Uykusuzluk ve öğün atlamak sık görülen tetikleyicilerdir.", "played_ms": 4028.662131519274, "completed": true}
+{"elapsed_s": 260.067, "event": "tts_start", "text": "Bir sonraki muayenede günlüğü birlikte inceleyeceğiz.", "utt": 16, "sound_start_s": 260.066, "duration_ms": 3633.922902494331}
+{"elapsed_s": 260.252, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 260064.0, "utt": 33}
+{"elapsed_s": 260.252, "event": "speech_end", "utt": 33}
+{"elapsed_s": 263.706, "event": "tts_end", "text": "Bir sonraki muayenede günlüğü birlikte inceleyeceğiz.", "played_ms": 3633.922902494331, "completed": true}
+{"elapsed_s": 263.706, "event": "turn_end", "interrupted": false, "played": 5, "reason": "completed"}
+{"elapsed_s": 263.706, "event": "turn_timeline", "utt": 16, "start_s": 244.871, "end_s": 263.706}
+{"elapsed_s": 264.327, "event": "tts_start", "text": "Doktorunuz size günde iki kez antibiyotik yazdı.", "utt": 17, "sound_start_s": 264.326, "duration_ms": 3413.3333333333335}
+{"elapsed_s": 267.746, "event": "tts_end", "text": "Doktorunuz size günde iki kez antibiyotik yazdı.", "played_ms": 3413.3333333333335, "completed": true}
+{"elapsed_s": 267.767, "event": "tts_start", "text": "İlacı sabah ve akşam tok karnına almalısınız.", "utt": 17, "sound_start_s": 267.766, "duration_ms": 3308.843537414966}
+{"elapsed_s": 271.086, "event": "tts_end", "text": "İlacı sabah ve akşam tok karnına almalısınız.", "played_ms": 3308.843537414966, "completed": true}
+{"elapsed_s": 271.107, "event": "tts_start", "text": "Kendinizi iyi hissetseniz bile tedaviyi yarıda bırakmayın.", "utt": 17, "sound_start_s": 271.106, "duration_ms": 3715.1927437641725}
+{"elapsed_s": 274.826, "event": "tts_end", "text": "Kendinizi iyi hissetseniz bile tedaviyi yarıda bırakmayın.", "played_ms": 3715.1927437641725, "completed": true}
+{"elapsed_s": 274.847, "event": "tts_start", "text": "Daha önce bir ilaca alerjiniz oldu mu?", "utt": 17, "sound_start_s": 274.846, "duration_ms": 2902.4943310657595}
+{"elapsed_s": 277.766, "event": "tts_end", "text": "Daha önce bir ilaca alerjiniz oldu mu?", "played_ms": 2902.4943310657595, "completed": true}
+{"elapsed_s": 277.787, "event": "tts_start", "text": "Olduysa bunu mutlaka eczacıya da söyleyin.", "utt": 17, "sound_start_s": 277.786, "duration_ms": 2983.764172335601}
+{"elapsed_s": 278.09, "event": "cue_shown", "cue_id": 38, "cue_type": "answer", "label": "interruption", "text": "SORUYU CEVAPLA", "shown_s": 278.09, "sentence": "Olduysa bunu mutlaka eczacıya da söyleyin.", "sentence_is_question": false}
+{"elapsed_s": 279.829, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 279648.0, "utt": 34, "onset_ms": 279360.0}
+{"elapsed_s": 279.829, "event": "decision", "utt": 34, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 280.649, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 280480.0, "utt": 34}
+{"elapsed_s": 280.649, "event": "speech_end", "utt": 34}
+{"elapsed_s": 280.786, "event": "tts_end", "text": "Olduysa bunu mutlaka eczacıya da söyleyin.", "played_ms": 2983.764172335601, "completed": true}
+{"elapsed_s": 280.786, "event": "turn_end", "interrupted": false, "played": 5, "reason": "completed"}
+{"elapsed_s": 280.786, "event": "turn_timeline", "utt": 17, "start_s": 264.311, "end_s": 280.786}
+{"elapsed_s": 281.407, "event": "tts_start", "text": "Çocuğunuzun ateşi otuz sekiz buçuğun üzerine çıkarsa ateş düşürücü verebilirsiniz.", "utt": 18, "sound_start_s": 281.406, "duration_ms": 5433.469387755103}
+{"elapsed_s": 281.594, "event": "cue_resolved", "cue_id": 38, "cue_type": "answer", "label": "interruption", "status": "bound", "utt": 34, "onset_ms": 279360.0, "response_ms": 1440.1}
+{"elapsed_s": 286.846, "event": "tts_end", "text": "Çocuğunuzun ateşi otuz sekiz buçuğun üzerine çıkarsa ateş düşürücü verebilirsiniz.", "played_ms": 5433.469387755103, "completed": true}
+{"elapsed_s": 286.866, "event": "tts_start", "text": "Dozu çocuğun kilosuna göre ayarlamak gerekiyor.", "utt": 18, "sound_start_s": 286.866, "duration_ms": 3215.9637188208617}
+{"elapsed_s": 290.086, "event": "tts_end", "text": "Dozu çocuğun kilosuna göre ayarlamak gerekiyor.", "played_ms": 3215.9637188208617, "completed": true}
+{"elapsed_s": 290.107, "event": "tts_start", "text": "Çocuğunuz şu an kaç kilo?", "utt": 18, "sound_start_s": 290.106, "duration_ms": 2113.0158730158732}
+{"elapsed_s": 292.226, "event": "tts_end", "text": "Çocuğunuz şu an kaç kilo?", "played_ms": 2113.0158730158732, "completed": true}
+{"elapsed_s": 292.247, "event": "tts_start", "text": "Kilosunu bilirseniz size doğru dozu söyleyebilirim.", "utt": 18, "sound_start_s": 292.246, "duration_ms": 3274.013605442177}
+{"elapsed_s": 292.551, "event": "cue_shown", "cue_id": 39, "cue_type": "answer", "label": "interruption", "text": "SORUYU CEVAPLA", "shown_s": 292.551, "sentence": "Kilosunu bilirseniz size doğru dozu söyleyebilirim.", "sentence_is_question": false}
+{"elapsed_s": 294.334, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 294144.0, "utt": 35, "onset_ms": 293856.0}
+{"elapsed_s": 294.334, "event": "decision", "utt": 35, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 295.451, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 295264.0, "utt": 35}
+{"elapsed_s": 295.452, "event": "speech_end", "utt": 35}
+{"elapsed_s": 295.526, "event": "tts_end", "text": "Kilosunu bilirseniz size doğru dozu söyleyebilirim.", "played_ms": 3274.013605442177, "completed": true}
+{"elapsed_s": 295.526, "event": "turn_end", "interrupted": false, "played": 4, "reason": "completed"}
+{"elapsed_s": 295.526, "event": "turn_timeline", "utt": 18, "start_s": 281.391, "end_s": 295.526}
+{"elapsed_s": 296.056, "event": "cue_resolved", "cue_id": 39, "cue_type": "answer", "label": "interruption", "status": "bound", "utt": 35, "onset_ms": 293856.0, "response_ms": 1472.9}
+{"elapsed_s": 296.147, "event": "tts_start", "text": "Tiroit ilacınızı sabah aç karnına almalısınız.", "utt": 19, "sound_start_s": 296.146, "duration_ms": 3332.063492063492}
+{"elapsed_s": 299.486, "event": "tts_end", "text": "Tiroit ilacınızı sabah aç karnına almalısınız.", "played_ms": 3332.063492063492, "completed": true}
+{"elapsed_s": 299.507, "event": "tts_start", "text": "İlacı aldıktan sonra yarım saat bir şey yemeyin.", "utt": 19, "sound_start_s": 299.506, "duration_ms": 3424.943310657596}
+{"elapsed_s": 302.946, "event": "tts_end", "text": "İlacı aldıktan sonra yarım saat bir şey yemeyin.", "played_ms": 3424.943310657596, "completed": true}
+{"elapsed_s": 302.967, "event": "tts_start", "text": "İlacı kahvaltıdan ne kadar önce alıyorsunuz?", "utt": 19, "sound_start_s": 302.966, "duration_ms": 3227.573696145125}
+{"elapsed_s": 306.206, "event": "tts_end", "text": "İlacı kahvaltıdan ne kadar önce alıyorsunuz?", "played_ms": 3227.573696145125, "completed": true}
+{"elapsed_s": 306.226, "event": "tts_start", "text": "Kan değerleriniz altı hafta sonra yeniden kontrol edilecek.", "utt": 19, "sound_start_s": 306.226, "duration_ms": 4017.052154195011}
+{"elapsed_s": 306.531, "event": "cue_shown", "cue_id": 40, "cue_type": "answer", "label": "interruption", "text": "SORUYU CEVAPLA", "shown_s": 306.531, "sentence": "Kan değerleriniz altı hafta sonra yeniden kontrol edilecek.", "sentence_is_question": false}
+{"elapsed_s": 308.433, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 308256.0, "utt": 36, "onset_ms": 307968.0}
+{"elapsed_s": 308.433, "event": "decision", "utt": 36, "decision": "IGNORE", "source": "never", "phase": "speak"}
+{"elapsed_s": 309.971, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 309792.0, "utt": 36}
+{"elapsed_s": 309.971, "event": "speech_end", "utt": 36}
+{"elapsed_s": 310.051, "event": "cue_resolved", "cue_id": 40, "cue_type": "answer", "label": "interruption", "status": "bound", "utt": 36, "onset_ms": 307968.0, "response_ms": 1605.5}
+{"elapsed_s": 310.246, "event": "tts_end", "text": "Kan değerleriniz altı hafta sonra yeniden kontrol edilecek.", "played_ms": 4017.052154195011, "completed": true}
+{"elapsed_s": 310.246, "event": "turn_end", "interrupted": false, "played": 4, "reason": "completed"}
+{"elapsed_s": 310.246, "event": "turn_timeline", "utt": 19, "start_s": 296.131, "end_s": 310.246}
+{"elapsed_s": 311.213, "event": "session_end", "mode": "collect", "cue_results": {"no_response": 4, "bound": 35, "not_speaking": 1}, "samples_by_cue": {"answer": 8, "backchannel": 11, "interrupt": 9, "other": 7}}
