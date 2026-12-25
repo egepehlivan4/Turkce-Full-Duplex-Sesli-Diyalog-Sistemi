@@ -123,6 +123,70 @@ def read_git_commit(repo_dir: Path) -> str | None:
     return None
 
 
+def log_session_start(logger, recorder, strategy_name: str, mic, speaker, vad, chunk_samples, **extra) -> None:
+    """Tekrar oynatma (tools/replay_session.py) ve analiz için oturumun
+    ayarları ve ses/log hizası; ilk mikrofon chunk'ından SONRA çağrılmalı
+    (mikrofonun WAV içindeki ofseti ancak o zaman bilinir). Eski loglarda bu
+    alanlar yoktur; araçlar varsayılanlara düşer."""
+    offset = recorder.mic_offset_samples()
+    logger.log(
+        "session_start",
+        strategy=strategy_name,
+        # Stream gecikmeleri: onset (mikrofon callback zamanı) ile asistan
+        # sesi (hoparlör callback zamanı) karşılaştırması bunları içermez.
+        input_latency_s=getattr(mic, "latency_s", None),
+        output_latency_s=getattr(speaker, "latency_s", None),
+        sample_rate=mic.sample_rate,
+        chunk_samples=chunk_samples,
+        decision_windows_ms=list(SETTINGS.decision_windows_ms),
+        barge_in_decision_window_ms=SETTINGS.barge_in_decision_window_ms,
+        barge_in_decision_lead_ms=SETTINGS.barge_in_decision_lead_ms,
+        decision_asr_at_ms=list(SETTINGS.decision_asr_at_ms),
+        decision_asr_preroll_ms=SETTINGS.decision_asr_preroll_ms,
+        barge_in_min_duration_ms=SETTINGS.barge_in_min_duration_ms,
+        vad={
+            "threshold": getattr(vad, "threshold", SETTINGS.vad_threshold),
+            "min_speech_ms": getattr(vad, "min_speech_ms", SETTINGS.vad_min_speech_ms),
+            "min_silence_ms": getattr(vad, "min_silence_ms", SETTINGS.vad_min_silence_ms),
+        },
+        asr={
+            "final_model": SETTINGS.asr_model_size,
+            "partial_model": SETTINGS.asr_partial_model,
+            "device": SETTINGS.asr_device,
+            "compute_type": SETTINGS.asr_compute_type,
+            "language": SETTINGS.asr_language,
+            "partial_interval_ms": SETTINGS.asr_partial_interval_ms,
+            "preroll_ms": SETTINGS.asr_preroll_ms,
+        },
+        git_commit=read_git_commit(SETTINGS.base_dir),
+        # Ses/log hizası: mikrofonun ilk örneği WAV sol kanalında bu
+        # indekste; WAV'ın 0. örneği log zamanında wav_epoch_offset_s'de.
+        mic_wav_offset_samples=offset,
+        mic_wav_offset_s=offset / recorder.sample_rate if offset is not None else None,
+        wav_epoch_offset_s=round(recorder.session_start - logger.start, 6),
+        **extra,
+    )
+
+
+def wait_sound_start(speaker, play_call_time: float, logger=None) -> float:
+    """play() çağrıldıktan sonra sesin ses callback thread'inde FİİLEN
+    başladığı anı (last_sound_at) bekler -- hem yanıt gecikmesi ölçümü hem
+    de oturum kaydındaki hizalama için kullanılır."""
+    deadline = play_call_time + 0.5
+    while (speaker.last_sound_at is None or speaker.last_sound_at < play_call_time) and time.perf_counter() < deadline:
+        time.sleep(0.001)
+    sound_at = speaker.last_sound_at
+    if sound_at is not None and sound_at >= play_call_time:
+        return sound_at
+    # 0.5 sn'de ses başlamadı: last_sound_at (varsa) ÖNCEKİ bir cümleye ait;
+    # onu kullanmak cümleyi geçmişe yerleştirir ve bu turdaki onset'leri
+    # yanlışlıkla SPEAK saydırır. Sesin en erken başlayabileceği an: şimdi.
+    now = time.perf_counter()
+    if logger is not None:
+        logger.log("sound_start_timeout", waited_ms=(now - play_call_time) * 1000)
+    return now
+
+
 def _resample(audio: np.ndarray, orig_sr: int, target_sr: int) -> np.ndarray:
     """Basit lineer interpolasyonla yeniden örnekleme (ek bağımlılık
     gerektirmez; modules/asr.py ve modules/audio_io.py'deki kopyalarla
@@ -493,46 +557,10 @@ class Controller:
             self._shutdown()
 
     def _log_session_start(self, chunk_samples: int | None) -> None:
-        """Tekrar oynatma (tools/replay_session.py) ve analiz için oturumun
-        ayarları ve ses/log hizası. Eski loglarda bu alanlar yoktur; araçlar
-        varsayılanlara düşer."""
+        """bkz. log_session_start (tools/collect_session.py ile ortak)."""
         self._session_start_logged = True
-        offset = self.recorder.mic_offset_samples()
-        self.logger.log(
-            "session_start",
-            strategy=self.strategy.name,
-            # Stream gecikmeleri: onset (mikrofon callback zamanı) ile asistan
-            # sesi (hoparlör callback zamanı) karşılaştırması bunları içermez.
-            input_latency_s=getattr(self.mic, "latency_s", None),
-            output_latency_s=getattr(self.speaker, "latency_s", None),
-            sample_rate=self.mic.sample_rate,
-            chunk_samples=chunk_samples,
-            decision_windows_ms=list(SETTINGS.decision_windows_ms),
-            barge_in_decision_window_ms=SETTINGS.barge_in_decision_window_ms,
-            barge_in_decision_lead_ms=SETTINGS.barge_in_decision_lead_ms,
-            decision_asr_at_ms=list(SETTINGS.decision_asr_at_ms),
-            decision_asr_preroll_ms=SETTINGS.decision_asr_preroll_ms,
-            barge_in_min_duration_ms=SETTINGS.barge_in_min_duration_ms,
-            vad={
-                "threshold": getattr(self.vad, "threshold", SETTINGS.vad_threshold),
-                "min_speech_ms": getattr(self.vad, "min_speech_ms", SETTINGS.vad_min_speech_ms),
-                "min_silence_ms": getattr(self.vad, "min_silence_ms", SETTINGS.vad_min_silence_ms),
-            },
-            asr={
-                "final_model": SETTINGS.asr_model_size,
-                "partial_model": SETTINGS.asr_partial_model,
-                "device": SETTINGS.asr_device,
-                "compute_type": SETTINGS.asr_compute_type,
-                "language": SETTINGS.asr_language,
-                "partial_interval_ms": SETTINGS.asr_partial_interval_ms,
-                "preroll_ms": SETTINGS.asr_preroll_ms,
-            },
-            git_commit=read_git_commit(SETTINGS.base_dir),
-            # Ses/log hizası: mikrofonun ilk örneği WAV sol kanalında bu
-            # indekste; WAV'ın 0. örneği log zamanında wav_epoch_offset_s'de.
-            mic_wav_offset_samples=offset,
-            mic_wav_offset_s=offset / self.recorder.sample_rate if offset is not None else None,
-            wav_epoch_offset_s=round(self.recorder.session_start - self.logger.start, 6),
+        log_session_start(
+            self.logger, self.recorder, self.strategy.name, self.mic, self.speaker, self.vad, chunk_samples
         )
 
     def _chunk_arrival_time(self) -> float:
@@ -1220,24 +1248,8 @@ class Controller:
                     self._set_state(LISTEN)
 
     def _poll_actual_sound_start(self, play_call_time: float) -> float:
-        """play() çağrıldıktan sonra sesin ses callback thread'inde
-        FİİLEN başladığı anı (last_sound_at) bekler -- hem yanıt
-        gecikmesi ölçümü hem de oturum kaydındaki hizalama için
-        kullanılır."""
-        deadline = play_call_time + 0.5
-        while (
-            self.speaker.last_sound_at is None or self.speaker.last_sound_at < play_call_time
-        ) and time.perf_counter() < deadline:
-            time.sleep(0.001)
-        sound_at = self.speaker.last_sound_at
-        if sound_at is not None and sound_at >= play_call_time:
-            return sound_at
-        # 0.5 sn'de ses başlamadı: last_sound_at (varsa) ÖNCEKİ bir cümleye ait;
-        # onu kullanmak cümleyi geçmişe yerleştirir ve bu turdaki onset'leri
-        # yanlışlıkla SPEAK saydırır. Sesin en erken başlayabileceği an: şimdi.
-        now = time.perf_counter()
-        self.logger.log("sound_start_timeout", waited_ms=(now - play_call_time) * 1000)
-        return now
+        """bkz. wait_sound_start (tools/collect_session.py ile ortak)."""
+        return wait_sound_start(self.speaker, play_call_time, self.logger)
 
     # --- kapanış -------------------------------------------------------
 

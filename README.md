@@ -343,6 +343,35 @@ python tools/evaluate.py --labeler ege
   uyuşan etiketler kullanılır ve Cohen kappa (`evaluation_kappa.csv`)
   hesaplanır.
 
+### Yönergeli kayıt: `tools/collect_session.py`
+
+LLM yok: asistan `data/prompts/klinik_metinler.txt` içindeki 42 hazır klinik
+metni (3-5 cümle, bilgi + soru karışık) TTS ile kesintisiz okur. Rastgele
+anlarda ekranda büyük bir yönerge çıkar; yalnızca NE YAPILACAĞI yazılır:
+
+| Yönerge | Etiket | Not |
+|---|---|---|
+| GERİ BİLDİRİM VER | backchannel | bilgi ve soru cümlelerinde |
+| SÖZÜ KES | interruption | bilgi ve soru cümlelerinde |
+| SORUYU CEVAPLA | interruption | yalnızca soru cümlesinin hemen ardından, asistan devam ederken |
+| ÖKSÜR ya da SES ÇIKAR | other | |
+
+- Kayıt stratejisi `never`: asistan hiç susmaz (örnekler truncated olmaz).
+- Yönergeden sonraki 3 sn içinde başlayan ilk ses o yönergeye bağlanır;
+  ses çıkmayan (`no_response`), yönerge anında zaten konuşulan (`overlap`)
+  ve asistan o an çalmıyorken (`not_speaking`) yönergeler ayrı sayılır.
+- `x` + Enter son örneği geçersiz sayar, `q` + Enter bitirir.
+- 40 yönerge ~6 dk (yönergeler arası en az 6 sn); `--seed` metin sırasını ve
+  yönerge planını tekrarlanabilir yapar.
+- Çıktı: `results/sessions/<oturum>.jsonl` + `.wav` (replay ile çalışır;
+  `cue_shown` / `cue_resolved` / `cue_invalidated` olayları) ve
+  `results/labels/<oturum>_yonerge.csv` (etiketleyici `yonerge`, ek sütunlar
+  `cue_id`, `cue_type`).
+
+```bash
+python tools/collect_session.py --seed 1      # kulaklık takılı
+```
+
 ## 6. Testler ve ölçüm araçları
 
 | Script | Ne ölçer | Çalıştırma | Çıktı |
