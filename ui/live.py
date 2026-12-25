@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from config import SETTINGS
+from ui.levels import LiveLevels
 from ui.runtime import UiApp
 from ui.server import ApiError
 
@@ -193,11 +194,16 @@ class LiveApp(UiApp):
             return {"oturum": self.controller.session_id, "yontem": method}
 
     def _run(self, controller) -> None:
+        # Ses seviyesi göstergesi: ayrı thread, kayıttaki sesi kilitsiz okur.
+        meter = LiveLevels(controller.recorder, controller.logger.start, self.bus.publish)
+        meter.start()
         try:
             controller.run()
         except Exception as exc:  # oturum hatası sayfada görünsün
             self.session_error = message("hata", "Oturum hata ile bitti.", str(exc))
             self.bus.publish({"event": "ui_error", "metin": str(exc)})
+        finally:
+            meter.stop()
 
     def stop(self, body: dict | None = None) -> dict:
         controller, thread = self.controller, self._thread

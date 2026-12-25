@@ -96,6 +96,11 @@ class TestLiveSessions(_LiveCase):
         events = []
         while not sub.queue.empty():
             events.append(sub.queue.get_nowait()[1])
+        meters = [e for e in events if e["event"] == "ui_seviye"]
+        self.assertTrue(meters, "canlı ses seviyesi yayınlanmadı")
+        self.assertEqual(meters[0]["k0"], 0)
+        self.assertTrue(all(len(m["mic"]) == len(m["hop"]) for m in meters))
+        self.assertTrue(all(-45 <= v <= -35 for m in meters for v in m["mic"]))  # LoopMic 0,01 = -40 dB
         starts = [e["strategy"] for e in events if e["event"] == "session_start"]
         self.assertEqual(starts, ["vad_only", "duration"])
         self.assertEqual([e["event"] for e in events].count("session_end"), 2)

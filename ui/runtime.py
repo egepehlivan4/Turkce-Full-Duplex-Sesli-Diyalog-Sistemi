@@ -4,7 +4,8 @@ modeller) ve oynatma (kayıttan) modları bunu genişletir."""
 from pathlib import Path
 
 from config import SETTINGS
-from ui import compare, sessions
+from ui import compare, levels, sessions
+from ui.server import ApiError
 
 SESSIONS_DIR = SETTINGS.base_dir / "results" / "sessions"
 
@@ -24,6 +25,7 @@ class UiApp:
             "/api/karsilastirmalar": lambda q: {"karsilastirmalar": compare.list_comparisons(self.compare_dir),
                                                 "degerlendirme": compare.evaluation(self.eval_file)},
             "/api/karsilastirma": lambda q: compare.comparison(q.get("id", ""), self.compare_dir),
+            "/api/seviye": self.levels,
         }
         self.post_routes = {}
 
@@ -40,6 +42,13 @@ class UiApp:
         except Exception:
             return None
         return path if path.is_file() else None
+
+    def levels(self, query: dict) -> dict:
+        """Kayıtlı oturumun ses seviyesi (WAV'ın iki kanalı, 20 ms RMS, dB)."""
+        path = self.audio_path(query.get("oturum", ""))
+        if path is None:
+            raise ApiError(404, "ses kaydı yok")
+        return levels.wav_levels(path)
 
     def close(self) -> None:
         pass

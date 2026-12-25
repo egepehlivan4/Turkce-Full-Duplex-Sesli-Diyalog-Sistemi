@@ -24,11 +24,14 @@ class EventBus:
         self._history = deque(maxlen=history)  # yeni bağlanan sayfa bu oturumu baştan görsün
         self._seq = 0
 
-    def publish(self, record: dict) -> None:
+    def publish(self, record: dict, keep: bool = True) -> None:
+        """keep=False: geçmişe yazılmaz (ör. ses seviyesi; sık gelir ve sonradan
+        bağlanan sayfa için gerekli değil, oturum olaylarını geçmişten itmesin)."""
         with self._lock:
             self._seq += 1
             item = (self._seq, record)
-            self._history.append(item)
+            if keep:
+                self._history.append(item)
             subs = tuple(self._subs)
         for sub in subs:
             try:
