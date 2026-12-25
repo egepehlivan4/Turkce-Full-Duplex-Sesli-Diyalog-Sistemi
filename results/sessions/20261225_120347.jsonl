@@ -1,0 +1,291 @@
+{"elapsed_s": 9.872, "event": "session_start", "strategy": "duration"}
+{"elapsed_s": 11.843, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 1920.0, "utt": 1, "onset_ms": 1632.0}
+{"elapsed_s": 13.482, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 3552.0, "utt": 1}
+{"elapsed_s": 13.482, "event": "speech_end", "utt": 1}
+{"elapsed_s": 13.482, "event": "state_change", "frm": "LISTEN", "to": "THINKING"}
+{"elapsed_s": 14.786, "event": "asr_final", "text": "Cumartesi açık mısınız?", "no_speech_prob": 0.06298812478780746, "avg_logprob": -0.34761047959327696, "utt": 1}
+{"elapsed_s": 14.787, "event": "llm_start"}
+{"elapsed_s": 16.528, "event": "llm_sentence", "text": "Evet, Cumartesi saat 10:00-14:00 arasında randevu alabilirsiniz."}
+{"elapsed_s": 16.797, "event": "response_latency", "ms": 3314.607165986672}
+{"elapsed_s": 16.797, "event": "state_change", "frm": "THINKING", "to": "SPEAK"}
+{"elapsed_s": 16.797, "event": "tts_start", "text": "Evet, Cumartesi saat 10:00-14:00 arasında randevu alabilirsiniz."}
+{"elapsed_s": 22.737, "event": "tts_end", "text": "Evet, Cumartesi saat 10:00-14:00 arasında randevu alabilirsiniz."}
+{"elapsed_s": 22.738, "event": "llm_sentence", "text": "Hangi gün ve saat dilimini tercih edersiniz?"}
+{"elapsed_s": 22.838, "event": "tts_start", "text": "Hangi gün ve saat dilimini tercih edersiniz?"}
+{"elapsed_s": 26.117, "event": "tts_end", "text": "Hangi gün ve saat dilimini tercih edersiniz?"}
+{"elapsed_s": 26.117, "event": "turn_end", "interrupted": false, "played": 2, "reason": "completed"}
+{"elapsed_s": 26.117, "event": "state_change", "frm": "SPEAK", "to": "LISTEN"}
+{"elapsed_s": 26.846, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 16864.0, "utt": 2, "onset_ms": 16576.0}
+{"elapsed_s": 28.347, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 18368.0, "utt": 2}
+{"elapsed_s": 28.347, "event": "speech_end", "utt": 2}
+{"elapsed_s": 28.347, "event": "state_change", "frm": "LISTEN", "to": "THINKING"}
+{"elapsed_s": 29.882, "event": "asr_final", "text": "jandevu nasıl olabilirim", "no_speech_prob": 0.18773004412651062, "avg_logprob": -0.6672286748886108, "utt": 2}
+{"elapsed_s": 29.882, "event": "llm_start"}
+{"elapsed_s": 30.899, "event": "llm_sentence", "text": "Lütfen adınızı ve soyadınızı, ayrıca tercih ettiğiniz gün ve saat dilimini belirtin."}
+{"elapsed_s": 31.098, "event": "response_latency", "ms": 2749.900332884863}
+{"elapsed_s": 31.098, "event": "state_change", "frm": "THINKING", "to": "SPEAK"}
+{"elapsed_s": 31.098, "event": "tts_start", "text": "Lütfen adınızı ve soyadınızı, ayrıca tercih ettiğiniz gün ve saat dilimini belirtin."}
+{"elapsed_s": 33.144, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 23168.0, "utt": 3, "onset_ms": 22880.0}
+{"elapsed_s": 33.144, "event": "barge_in_decision", "hook": "on_user_speech_start", "decision": "WAIT", "state": "SPEAK", "phase": "speak", "utt": 3}
+{"elapsed_s": 33.146, "event": "decision_window", "utt": 3, "decision": "IGNORE", "selected": false, "applied": false, "compute_ms": 0.9154169820249081, "latency_ms": 300.8521250449121, "window_ms": 300.0, "onset_ms": 22880.0, "end_ms": 23180.0, "trigger": "window", "audio_ms": 300.0, "n_vad": 9, "mean_prob": 0.984, "voiced_ms": 288.0, "asr_text": null, "asr_at_ms": null, "asr_late": true, "asr_reason": "late", "context": {"prev_sentence": "Hangi gün ve saat dilimini tercih edersiniz?", "current_spoken": "Lütfen adınızı ve soyadınızı,", "spoken_words": 4, "ms_since_sentence_start": 2045.8, "prev_is_question": true, "current_is_question": false}}
+{"elapsed_s": 33.346, "event": "decision_window", "utt": 3, "decision": "IGNORE", "selected": false, "applied": false, "compute_ms": 0.17224997282028198, "latency_ms": 501.01416604593396, "window_ms": 500.0, "onset_ms": 22880.0, "end_ms": 23380.0, "trigger": "window", "audio_ms": 500.0, "n_vad": 15, "mean_prob": 0.968, "voiced_ms": 480.0, "asr_text": null, "asr_at_ms": null, "asr_late": true, "asr_reason": "late", "context": {"prev_sentence": "Hangi gün ve saat dilimini tercih edersiniz?", "current_spoken": "Lütfen adınızı ve soyadınızı,", "spoken_words": 4, "ms_since_sentence_start": 2249.0, "prev_is_question": true, "current_is_question": false}}
+{"elapsed_s": 33.426, "event": "asr_busy", "utt": 3, "at_ms": 550.0}
+{"elapsed_s": 33.607, "event": "decision_window", "utt": 3, "decision": "IGNORE", "selected": true, "applied": true, "compute_ms": 0.06025005131959915, "latency_ms": 762.0652909390628, "window_ms": 750.0, "onset_ms": 22880.0, "end_ms": 23630.0, "trigger": "window", "audio_ms": 750.0, "n_vad": 23, "mean_prob": 0.681, "voiced_ms": 512.0, "asr_text": "Evet.", "asr_at_ms": 300.0, "asr_late": false, "asr_reason": null, "context": {"prev_sentence": "Hangi gün ve saat dilimini tercih edersiniz?", "current_spoken": "Lütfen adınızı ve soyadınızı, ayrıca", "spoken_words": 5, "ms_since_sentence_start": 2500.2, "prev_is_question": true, "current_is_question": false}}
+{"elapsed_s": 33.607, "event": "decision", "utt": 3, "decision": "IGNORE", "source": "window", "window_ms": 750.0, "state": "SPEAK", "phase": "speak", "decision_latency_ms": 762.174875009805, "compute_ms": 0.06025005131959915, "asr_late": false, "voiced_ms": 512.0}
+{"elapsed_s": 33.905, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 23936.0, "utt": 3}
+{"elapsed_s": 33.906, "event": "speech_end", "utt": 3}
+{"elapsed_s": 33.906, "event": "decision_asr", "utt": 3, "at_ms": 300.0, "start_s": 33.145, "end_s": 33.587, "transcribe_ms": 442.01395800337195, "text": "Evet.", "no_speech_prob": 0.3285023868083954, "avg_logprob": -1.0190580368041993, "busy": false, "error": null, "windows_in_time": {"300": false, "500": false, "750": true}}
+{"elapsed_s": 33.906, "event": "decision_asr", "utt": 3, "at_ms": 550.0, "start_s": 33.405, "end_s": 33.405, "transcribe_ms": 0.005834037438035011, "text": null, "no_speech_prob": null, "avg_logprob": null, "busy": true, "error": null, "windows_in_time": {"750": false}}
+{"elapsed_s": 36.637, "event": "tts_end", "text": "Lütfen adınızı ve soyadınızı, ayrıca tercih ettiğiniz gün ve saat dilimini belirtin."}
+{"elapsed_s": 36.637, "event": "turn_end", "interrupted": false, "played": 1, "reason": "completed"}
+{"elapsed_s": 36.637, "event": "state_change", "frm": "SPEAK", "to": "LISTEN"}
+{"elapsed_s": 37.722, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 27744.0, "utt": 4, "onset_ms": 27456.0}
+{"elapsed_s": 39.761, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 29792.0, "utt": 4}
+{"elapsed_s": 39.761, "event": "speech_end", "utt": 4}
+{"elapsed_s": 39.761, "event": "state_change", "frm": "LISTEN", "to": "THINKING"}
+{"elapsed_s": 40.858, "event": "asr_final", "text": "Haftacı saat kaçtı açılıyorsunuz.", "no_speech_prob": 0.04174209386110306, "avg_logprob": -0.5632828198946439, "utt": 4}
+{"elapsed_s": 40.858, "event": "llm_start"}
+{"elapsed_s": 41.839, "event": "llm_sentence", "text": "Haftaiçi saat 09:00-18:00 arasında randevu alabilirsiniz."}
+{"elapsed_s": 42.017, "event": "response_latency", "ms": 2255.7490000035614}
+{"elapsed_s": 42.017, "event": "state_change", "frm": "THINKING", "to": "SPEAK"}
+{"elapsed_s": 42.017, "event": "tts_start", "text": "Haftaiçi saat 09:00-18:00 arasında randevu alabilirsiniz."}
+{"elapsed_s": 43.404, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 33440.0, "utt": 5, "onset_ms": 33152.0}
+{"elapsed_s": 43.404, "event": "barge_in_decision", "hook": "on_user_speech_start", "decision": "WAIT", "state": "SPEAK", "phase": "speak", "utt": 5}
+{"elapsed_s": 43.425, "event": "decision_window", "utt": 5, "decision": "IGNORE", "selected": false, "applied": false, "compute_ms": 0.2814170438796282, "latency_ms": 306.4136249013245, "window_ms": 300.0, "onset_ms": 33152.0, "end_ms": 33452.0, "trigger": "window", "audio_ms": 300.0, "n_vad": 9, "mean_prob": 0.913, "voiced_ms": 288.0, "asr_text": null, "asr_at_ms": null, "asr_late": true, "asr_reason": "late", "context": {"prev_sentence": "Lütfen adınızı ve soyadınızı, ayrıca tercih ettiğiniz gün ve saat dilimini belirtin.", "current_spoken": "Haftaiçi", "spoken_words": 1, "ms_since_sentence_start": 1399.9, "prev_is_question": false, "current_is_question": false}}
+{"elapsed_s": 43.621, "event": "decision_window", "utt": 5, "decision": "IGNORE", "selected": false, "applied": false, "compute_ms": 0.08529191836714745, "latency_ms": 501.66275002993643, "window_ms": 500.0, "onset_ms": 33152.0, "end_ms": 33652.0, "trigger": "window", "audio_ms": 500.0, "n_vad": 15, "mean_prob": 0.903, "voiced_ms": 480.0, "asr_text": null, "asr_at_ms": null, "asr_late": true, "asr_reason": "late", "context": {"prev_sentence": "Lütfen adınızı ve soyadınızı, ayrıca tercih ettiğiniz gün ve saat dilimini belirtin.", "current_spoken": "Haftaiçi", "spoken_words": 1, "ms_since_sentence_start": 1595.8, "prev_is_question": false, "current_is_question": false}}
+{"elapsed_s": 43.701, "event": "asr_busy", "utt": 5, "at_ms": 550.0}
+{"elapsed_s": 43.882, "event": "decision_window", "utt": 5, "decision": "IGNORE", "selected": true, "applied": true, "compute_ms": 0.058499863371253014, "latency_ms": 763.1597078870982, "window_ms": 750.0, "onset_ms": 33152.0, "end_ms": 33902.0, "trigger": "window", "audio_ms": 750.0, "n_vad": 23, "mean_prob": 0.608, "voiced_ms": 480.0, "asr_text": "Evet.", "asr_at_ms": 300.0, "asr_late": false, "asr_reason": null, "context": {"prev_sentence": "Lütfen adınızı ve soyadınızı, ayrıca tercih ettiğiniz gün ve saat dilimini belirtin.", "current_spoken": "Haftaiçi", "spoken_words": 1, "ms_since_sentence_start": 1847.0, "prev_is_question": false, "current_is_question": false}}
+{"elapsed_s": 43.882, "event": "decision", "utt": 5, "decision": "IGNORE", "source": "window", "window_ms": 750.0, "state": "SPEAK", "phase": "speak", "decision_latency_ms": 763.2539579644799, "compute_ms": 0.058499863371253014, "asr_late": false, "voiced_ms": 480.0}
+{"elapsed_s": 44.144, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 34176.0, "utt": 5}
+{"elapsed_s": 44.144, "event": "speech_end", "utt": 5}
+{"elapsed_s": 44.144, "event": "decision_asr", "utt": 5, "at_ms": 300.0, "start_s": 43.425, "end_s": 43.846, "transcribe_ms": 421.1343328934163, "text": "Evet.", "no_speech_prob": 0.29850009083747864, "avg_logprob": -1.0131610870361327, "busy": false, "error": null, "windows_in_time": {"300": false, "500": false, "750": true}}
+{"elapsed_s": 44.144, "event": "decision_asr", "utt": 5, "at_ms": 550.0, "start_s": 43.686, "end_s": 43.686, "transcribe_ms": 0.004624947905540466, "text": null, "no_speech_prob": null, "avg_logprob": null, "busy": true, "error": null, "windows_in_time": {"750": false}}
+{"elapsed_s": 47.737, "event": "tts_end", "text": "Haftaiçi saat 09:00-18:00 arasında randevu alabilirsiniz."}
+{"elapsed_s": 47.737, "event": "turn_end", "interrupted": false, "played": 1, "reason": "completed"}
+{"elapsed_s": 47.737, "event": "state_change", "frm": "SPEAK", "to": "LISTEN"}
+{"elapsed_s": 48.288, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 38304.0, "utt": 6, "onset_ms": 38016.0}
+{"elapsed_s": 49.745, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 39776.0, "utt": 6}
+{"elapsed_s": 49.745, "event": "speech_end", "utt": 6}
+{"elapsed_s": 49.745, "event": "state_change", "frm": "LISTEN", "to": "THINKING"}
+{"elapsed_s": 50.928, "event": "asr_final", "text": "muayene kadar sürüyor.", "no_speech_prob": 0.02317562699317932, "avg_logprob": -0.43566093742847445, "utt": 6}
+{"elapsed_s": 50.928, "event": "llm_start"}
+{"elapsed_s": 51.669, "event": "llm_sentence", "text": "Evet, muayeneler yaklaşık 30 dakika sürer."}
+{"elapsed_s": 51.777, "event": "response_latency", "ms": 2031.3862077891827}
+{"elapsed_s": 51.777, "event": "state_change", "frm": "THINKING", "to": "SPEAK"}
+{"elapsed_s": 51.777, "event": "tts_start", "text": "Evet, muayeneler yaklaşık 30 dakika sürer."}
+{"elapsed_s": 54.005, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 44032.0, "utt": 7, "onset_ms": 43744.0}
+{"elapsed_s": 54.005, "event": "barge_in_decision", "hook": "on_user_speech_start", "decision": "WAIT", "state": "SPEAK", "phase": "speak", "utt": 7}
+{"elapsed_s": 54.027, "event": "decision_window", "utt": 7, "decision": "IGNORE", "selected": false, "applied": false, "compute_ms": 0.3576250746846199, "latency_ms": 321.9662911724299, "window_ms": 300.0, "onset_ms": 43744.0, "end_ms": 44044.0, "trigger": "window", "audio_ms": 300.0, "n_vad": 9, "mean_prob": 0.855, "voiced_ms": 288.0, "asr_text": null, "asr_at_ms": null, "asr_late": true, "asr_reason": "late", "context": {"prev_sentence": "Haftaiçi saat 09:00-18:00 arasında randevu alabilirsiniz.", "current_spoken": "Evet, muayeneler yaklaşık 30", "spoken_words": 4, "ms_since_sentence_start": 2233.3, "prev_is_question": false, "current_is_question": false}}
+{"elapsed_s": 54.222, "event": "decision_window", "utt": 7, "decision": "IGNORE", "selected": false, "applied": false, "compute_ms": 0.06987503729760647, "latency_ms": 517.0488331932575, "window_ms": 500.0, "onset_ms": 43744.0, "end_ms": 44244.0, "trigger": "window", "audio_ms": 500.0, "n_vad": 15, "mean_prob": 0.906, "voiced_ms": 480.0, "asr_text": "Evet.", "asr_at_ms": 300.0, "asr_late": false, "asr_reason": null, "context": {"prev_sentence": "Haftaiçi saat 09:00-18:00 arasında randevu alabilirsiniz.", "current_spoken": "Evet, muayeneler yaklaşık 30", "spoken_words": 4, "ms_since_sentence_start": 2429.2, "prev_is_question": false, "current_is_question": false}}
+{"elapsed_s": 54.461, "event": "decision_window", "utt": 7, "decision": "INTERRUPT", "selected": true, "applied": true, "compute_ms": 0.07724994793534279, "latency_ms": 756.2999161891639, "window_ms": 750.0, "onset_ms": 43744.0, "end_ms": 44494.0, "trigger": "window", "audio_ms": 750.0, "n_vad": 23, "mean_prob": 0.783, "voiced_ms": 640.0, "asr_text": "Evet.", "asr_at_ms": 550.0, "asr_late": false, "asr_reason": null, "context": {"prev_sentence": "Haftaiçi saat 09:00-18:00 arasında randevu alabilirsiniz.", "current_spoken": "Evet, muayeneler yaklaşık 30 dakika", "spoken_words": 5, "ms_since_sentence_start": 2678.6, "prev_is_question": false, "current_is_question": false}}
+{"elapsed_s": 54.461, "event": "decision", "utt": 7, "decision": "INTERRUPT", "source": "window", "window_ms": 750.0, "state": "SPEAK", "phase": "speak", "decision_latency_ms": 756.4222500659525, "compute_ms": 0.07724994793534279, "asr_late": false, "voiced_ms": 640.0}
+{"elapsed_s": 54.462, "event": "state_change", "frm": "SPEAK", "to": "LISTEN"}
+{"elapsed_s": 54.462, "event": "tts_end", "text": "Evet, muayeneler yaklaşık 30 dakika sürer."}
+{"elapsed_s": 54.462, "event": "turn_end", "interrupted": true, "played": 1, "reason": "user"}
+{"elapsed_s": 54.477, "event": "interrupt", "cutoff_ms": 15.105375088751316, "state": "SPEAK", "phase": "speak"}
+{"elapsed_s": 54.905, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 44928.0, "utt": 7}
+{"elapsed_s": 54.905, "event": "speech_end", "utt": 7}
+{"elapsed_s": 54.906, "event": "decision_asr", "utt": 7, "at_ms": 300.0, "start_s": 54.026, "end_s": 54.168, "transcribe_ms": 141.93554199300706, "text": "Evet.", "no_speech_prob": 0.39548459649086, "avg_logprob": -0.7904376983642578, "busy": false, "error": null, "windows_in_time": {"300": false, "500": true, "750": true}}
+{"elapsed_s": 54.906, "event": "decision_asr", "utt": 7, "at_ms": 550.0, "start_s": 54.266, "end_s": 54.386, "transcribe_ms": 120.72595814242959, "text": "Evet.", "no_speech_prob": 0.141437828540802, "avg_logprob": -0.6044448852539063, "busy": false, "error": null, "windows_in_time": {"750": true}}
+{"elapsed_s": 54.906, "event": "state_change", "frm": "LISTEN", "to": "THINKING"}
+{"elapsed_s": 55.906, "event": "asr_final", "text": "Evet.", "no_speech_prob": 0.1910201609134674, "avg_logprob": -0.46584453582763674, "utt": 7}
+{"elapsed_s": 55.906, "event": "llm_start"}
+{"elapsed_s": 56.546, "event": "llm_sentence", "text": "Harika, randevunuzu ayarlayalım."}
+{"elapsed_s": 56.657, "event": "response_latency", "ms": 1750.8645839989185}
+{"elapsed_s": 56.657, "event": "state_change", "frm": "THINKING", "to": "SPEAK"}
+{"elapsed_s": 56.657, "event": "tts_start", "text": "Harika, randevunuzu ayarlayalım."}
+{"elapsed_s": 59.097, "event": "tts_end", "text": "Harika, randevunuzu ayarlayalım."}
+{"elapsed_s": 59.099, "event": "llm_sentence", "text": "Adınızı ve soyadınızı lütfen belirtin."}
+{"elapsed_s": 59.217, "event": "tts_start", "text": "Adınızı ve soyadınızı lütfen belirtin."}
+{"elapsed_s": 61.977, "event": "tts_end", "text": "Adınızı ve soyadınızı lütfen belirtin."}
+{"elapsed_s": 61.977, "event": "turn_end", "interrupted": false, "played": 2, "reason": "completed"}
+{"elapsed_s": 61.977, "event": "state_change", "frm": "SPEAK", "to": "LISTEN"}
+{"elapsed_s": 62.487, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 52512.0, "utt": 8, "onset_ms": 52224.0}
+{"elapsed_s": 64.127, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 54144.0, "utt": 8}
+{"elapsed_s": 64.128, "event": "speech_end", "utt": 8}
+{"elapsed_s": 64.128, "event": "state_change", "frm": "LISTEN", "to": "THINKING"}
+{"elapsed_s": 65.928, "event": "asr_final", "text": "randevumu nasıl iptal ederim", "no_speech_prob": 0.20837029814720154, "avg_logprob": -0.5380435685316721, "utt": 8}
+{"elapsed_s": 65.928, "event": "llm_start"}
+{"elapsed_s": 66.749, "event": "llm_sentence", "text": "Lütfen iptal etmek istediğiniz randevunun tarih ve saatini belirtin."}
+{"elapsed_s": 66.897, "event": "response_latency", "ms": 2768.9109998755157}
+{"elapsed_s": 66.897, "event": "state_change", "frm": "THINKING", "to": "SPEAK"}
+{"elapsed_s": 66.897, "event": "tts_start", "text": "Lütfen iptal etmek istediğiniz randevunun tarih ve saatini belirtin."}
+{"elapsed_s": 68.525, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 58560.0, "utt": 9, "onset_ms": 58272.0}
+{"elapsed_s": 68.525, "event": "barge_in_decision", "hook": "on_user_speech_start", "decision": "WAIT", "state": "SPEAK", "phase": "speak", "utt": 9}
+{"elapsed_s": 68.547, "event": "decision_window", "utt": 9, "decision": "IGNORE", "selected": false, "applied": false, "compute_ms": 0.30550011433660984, "latency_ms": 313.97158303298056, "window_ms": 300.0, "onset_ms": 58272.0, "end_ms": 58572.0, "trigger": "window", "audio_ms": 300.0, "n_vad": 9, "mean_prob": 0.93, "voiced_ms": 288.0, "asr_text": null, "asr_at_ms": null, "asr_late": true, "asr_reason": "late", "context": {"prev_sentence": "Adınızı ve soyadınızı lütfen belirtin.", "current_spoken": "Lütfen iptal etmek", "spoken_words": 3, "ms_since_sentence_start": 1641.0, "prev_is_question": false, "current_is_question": false}}
+{"elapsed_s": 68.742, "event": "decision_window", "utt": 9, "decision": "IGNORE", "selected": false, "applied": false, "compute_ms": 0.07695797830820084, "latency_ms": 508.8929580524564, "window_ms": 500.0, "onset_ms": 58272.0, "end_ms": 58772.0, "trigger": "window", "audio_ms": 500.0, "n_vad": 15, "mean_prob": 0.893, "voiced_ms": 480.0, "asr_text": "Tamam.", "asr_at_ms": 300.0, "asr_late": false, "asr_reason": null, "context": {"prev_sentence": "Adınızı ve soyadınızı lütfen belirtin.", "current_spoken": "Lütfen iptal etmek", "spoken_words": 3, "ms_since_sentence_start": 1836.9, "prev_is_question": false, "current_is_question": false}}
+{"elapsed_s": 69.003, "event": "decision_window", "utt": 9, "decision": "INTERRUPT", "selected": true, "applied": true, "compute_ms": 0.07637497037649155, "latency_ms": 770.264457911253, "window_ms": 750.0, "onset_ms": 58272.0, "end_ms": 59022.0, "trigger": "window", "audio_ms": 750.0, "n_vad": 23, "mean_prob": 0.776, "voiced_ms": 736.0, "asr_text": "Tamam.", "asr_at_ms": 550.0, "asr_late": false, "asr_reason": null, "context": {"prev_sentence": "Adınızı ve soyadınızı lütfen belirtin.", "current_spoken": "Lütfen iptal etmek istediğiniz", "spoken_words": 4, "ms_since_sentence_start": 2088.2, "prev_is_question": false, "current_is_question": false}}
+{"elapsed_s": 69.003, "event": "decision", "utt": 9, "decision": "INTERRUPT", "source": "window", "window_ms": 750.0, "state": "SPEAK", "phase": "speak", "decision_latency_ms": 770.3882500063628, "compute_ms": 0.07637497037649155, "asr_late": false, "voiced_ms": 736.0}
+{"elapsed_s": 69.003, "event": "state_change", "frm": "SPEAK", "to": "LISTEN"}
+{"elapsed_s": 69.003, "event": "tts_end", "text": "Lütfen iptal etmek istediğiniz randevunun tarih ve saatini belirtin."}
+{"elapsed_s": 69.003, "event": "turn_end", "interrupted": true, "played": 1, "reason": "user"}
+{"elapsed_s": 69.017, "event": "interrupt", "cutoff_ms": 13.421708950772882, "state": "SPEAK", "phase": "speak"}
+{"elapsed_s": 69.562, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 59584.0, "utt": 9}
+{"elapsed_s": 69.562, "event": "speech_end", "utt": 9}
+{"elapsed_s": 69.563, "event": "decision_asr", "utt": 9, "at_ms": 300.0, "start_s": 68.546, "end_s": 68.693, "transcribe_ms": 147.20033295452595, "text": "Tamam.", "no_speech_prob": 0.15532690286636353, "avg_logprob": -0.8392210960388183, "busy": false, "error": null, "windows_in_time": {"300": false, "500": true, "750": true}}
+{"elapsed_s": 69.563, "event": "decision_asr", "utt": 9, "at_ms": 550.0, "start_s": 68.807, "end_s": 68.935, "transcribe_ms": 127.58483388461173, "text": "Tamam.", "no_speech_prob": 0.07090224325656891, "avg_logprob": -0.6981659889221191, "busy": false, "error": null, "windows_in_time": {"750": true}}
+{"elapsed_s": 69.563, "event": "state_change", "frm": "LISTEN", "to": "THINKING"}
+{"elapsed_s": 70.604, "event": "asr_final", "text": "Tamam.", "no_speech_prob": 0.0759531632065773, "avg_logprob": -0.619359016418457, "utt": 9}
+{"elapsed_s": 70.605, "event": "llm_start"}
+{"elapsed_s": 70.803, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 60832.0, "utt": 10, "onset_ms": 60544.0}
+{"elapsed_s": 70.803, "event": "barge_in_decision", "hook": "pre_audio", "decision": "INTERRUPT", "state": "THINKING", "phase": "thinking", "utt": 10}
+{"elapsed_s": 70.803, "event": "decision", "utt": 10, "decision": "INTERRUPT", "source": "pre_audio", "window_ms": null, "state": "THINKING", "phase": "thinking", "decision_latency_ms": 292.84916701726615, "compute_ms": null}
+{"elapsed_s": 70.803, "event": "state_change", "frm": "THINKING", "to": "LISTEN"}
+{"elapsed_s": 70.817, "event": "interrupt", "cutoff_ms": 13.171208091080189, "state": "THINKING", "phase": "thinking"}
+{"elapsed_s": 70.925, "event": "turn_end", "interrupted": true, "played": 0, "reason": "user"}
+{"elapsed_s": 71.986, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 62016.0, "utt": 10}
+{"elapsed_s": 71.986, "event": "speech_end", "utt": 10}
+{"elapsed_s": 71.986, "event": "state_change", "frm": "LISTEN", "to": "THINKING"}
+{"elapsed_s": 73.18, "event": "asr_final", "text": "Rendevun nasıl olabilir?", "no_speech_prob": 0.030008872970938683, "avg_logprob": -0.5574248850345611, "utt": 10}
+{"elapsed_s": 73.18, "event": "llm_start"}
+{"elapsed_s": 74.146, "event": "llm_sentence", "text": "Lütfen adınızı ve soyadınızı, ayrıca tercih ettiğiniz gün ve saat dilimini belirtin."}
+{"elapsed_s": 74.338, "event": "response_latency", "ms": 2349.9995418824255}
+{"elapsed_s": 74.338, "event": "state_change", "frm": "THINKING", "to": "SPEAK"}
+{"elapsed_s": 74.338, "event": "tts_start", "text": "Lütfen adınızı ve soyadınızı, ayrıca tercih ettiğiniz gün ve saat dilimini belirtin."}
+{"elapsed_s": 76.347, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 66368.0, "utt": 11, "onset_ms": 66080.0}
+{"elapsed_s": 76.348, "event": "barge_in_decision", "hook": "on_user_speech_start", "decision": "WAIT", "state": "SPEAK", "phase": "speak", "utt": 11}
+{"elapsed_s": 76.349, "event": "decision_window", "utt": 11, "decision": "IGNORE", "selected": false, "applied": false, "compute_ms": 0.39233407005667686, "latency_ms": 307.62499989941716, "window_ms": 300.0, "onset_ms": 66080.0, "end_ms": 66380.0, "trigger": "window", "audio_ms": 300.0, "n_vad": 9, "mean_prob": 0.992, "voiced_ms": 288.0, "asr_text": null, "asr_at_ms": null, "asr_late": true, "asr_reason": "late", "context": {"prev_sentence": "Adınızı ve soyadınızı lütfen belirtin.", "current_spoken": "Lütfen adınızı ve soyadınızı,", "spoken_words": 4, "ms_since_sentence_start": 2009.5, "prev_is_question": false, "current_is_question": false}}
+{"elapsed_s": 76.542, "event": "decision_window", "utt": 11, "decision": "IGNORE", "selected": false, "applied": false, "compute_ms": 0.0691248569637537, "latency_ms": 500.8180420845747, "window_ms": 500.0, "onset_ms": 66080.0, "end_ms": 66580.0, "trigger": "window", "audio_ms": 500.0, "n_vad": 15, "mean_prob": 0.988, "voiced_ms": 480.0, "asr_text": "Doğru.", "asr_at_ms": 300.0, "asr_late": false, "asr_reason": null, "context": {"prev_sentence": "Adınızı ve soyadınızı lütfen belirtin.", "current_spoken": "Lütfen adınızı ve soyadınızı,", "spoken_words": 4, "ms_since_sentence_start": 2205.4, "prev_is_question": false, "current_is_question": false}}
+{"elapsed_s": 76.803, "event": "decision_window", "utt": 11, "decision": "INTERRUPT", "selected": true, "applied": true, "compute_ms": 0.10229181498289108, "latency_ms": 762.1039170771837, "window_ms": 750.0, "onset_ms": 66080.0, "end_ms": 66830.0, "trigger": "window", "audio_ms": 750.0, "n_vad": 23, "mean_prob": 0.992, "voiced_ms": 736.0, "asr_text": "Dur, adren.", "asr_at_ms": 550.0, "asr_late": false, "asr_reason": null, "context": {"prev_sentence": "Adınızı ve soyadınızı lütfen belirtin.", "current_spoken": "Lütfen adınızı ve soyadınızı, ayrıca", "spoken_words": 5, "ms_since_sentence_start": 2456.6, "prev_is_question": false, "current_is_question": false}}
+{"elapsed_s": 76.803, "event": "decision", "utt": 11, "decision": "INTERRUPT", "source": "window", "window_ms": 750.0, "state": "SPEAK", "phase": "speak", "decision_latency_ms": 762.2386668808758, "compute_ms": 0.10229181498289108, "asr_late": false, "voiced_ms": 736.0}
+{"elapsed_s": 76.804, "event": "state_change", "frm": "SPEAK", "to": "LISTEN"}
+{"elapsed_s": 76.804, "event": "tts_end", "text": "Lütfen adınızı ve soyadınızı, ayrıca tercih ettiğiniz gün ve saat dilimini belirtin."}
+{"elapsed_s": 76.804, "event": "turn_end", "interrupted": true, "played": 1, "reason": "user"}
+{"elapsed_s": 76.817, "event": "interrupt", "cutoff_ms": 12.971583055332303, "state": "SPEAK", "phase": "speak"}
+{"elapsed_s": 78.067, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 68096.0, "utt": 11}
+{"elapsed_s": 78.067, "event": "speech_end", "utt": 11}
+{"elapsed_s": 78.067, "event": "decision_asr", "utt": 11, "at_ms": 300.0, "start_s": 76.348, "end_s": 76.519, "transcribe_ms": 171.0229169111699, "text": "Doğru.", "no_speech_prob": 0.19793598353862762, "avg_logprob": -0.6979489496776036, "busy": false, "error": null, "windows_in_time": {"300": false, "500": true, "750": true}}
+{"elapsed_s": 78.067, "event": "decision_asr", "utt": 11, "at_ms": 550.0, "start_s": 76.6, "end_s": 76.727, "transcribe_ms": 127.07129097543657, "text": "Dur, adren.", "no_speech_prob": 0.14308089017868042, "avg_logprob": -0.984675720334053, "busy": false, "error": null, "windows_in_time": {"750": true}}
+{"elapsed_s": 78.067, "event": "state_change", "frm": "LISTEN", "to": "THINKING"}
+{"elapsed_s": 79.176, "event": "asr_final", "text": "Dur adresiniz neresi?", "no_speech_prob": 0.017829855903983116, "avg_logprob": -0.21920732476494528, "utt": 11}
+{"elapsed_s": 79.176, "event": "llm_start"}
+{"elapsed_s": 79.868, "event": "llm_sentence", "text": "Adresimiz Örnek Mahallesi, Ankara'dır."}
+{"elapsed_s": 79.977, "event": "response_latency", "ms": 1909.3115001451224}
+{"elapsed_s": 79.977, "event": "state_change", "frm": "THINKING", "to": "SPEAK"}
+{"elapsed_s": 79.977, "event": "tts_start", "text": "Adresimiz Örnek Mahallesi, Ankara'dır."}
+{"elapsed_s": 82.916, "event": "tts_end", "text": "Adresimiz Örnek Mahallesi, Ankara'dır."}
+{"elapsed_s": 82.917, "event": "turn_end", "interrupted": false, "played": 1, "reason": "completed"}
+{"elapsed_s": 82.917, "event": "state_change", "frm": "SPEAK", "to": "LISTEN"}
+{"elapsed_s": 84.126, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 74144.0, "utt": 12, "onset_ms": 73856.0}
+{"elapsed_s": 86.164, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 76192.0, "utt": 12}
+{"elapsed_s": 86.164, "event": "speech_end", "utt": 12}
+{"elapsed_s": 86.164, "event": "state_change", "frm": "LISTEN", "to": "THINKING"}
+{"elapsed_s": 87.313, "event": "asr_final", "text": "Haftaya çalışma saatleriniz nedir?", "no_speech_prob": 0.026122504845261574, "avg_logprob": -0.34824694054467337, "utt": 12}
+{"elapsed_s": 87.313, "event": "llm_start"}
+{"elapsed_s": 88.626, "event": "llm_sentence", "text": "Haftaiçi (pazartesi-cuma) 09:00-18:00 saatleri arasında çalışırız."}
+{"elapsed_s": 88.837, "event": "response_latency", "ms": 2672.273959033191}
+{"elapsed_s": 88.837, "event": "state_change", "frm": "THINKING", "to": "SPEAK"}
+{"elapsed_s": 88.837, "event": "tts_start", "text": "Haftaiçi (pazartesi-cuma) 09:00-18:00 saatleri arasında çalışırız."}
+{"elapsed_s": 90.163, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 80192.0, "utt": 13, "onset_ms": 79904.0}
+{"elapsed_s": 90.164, "event": "barge_in_decision", "hook": "on_user_speech_start", "decision": "WAIT", "state": "SPEAK", "phase": "speak", "utt": 13}
+{"elapsed_s": 90.185, "event": "decision_window", "utt": 13, "decision": "IGNORE", "selected": false, "applied": false, "compute_ms": 0.3982910420745611, "latency_ms": 314.44875011220574, "window_ms": 300.0, "onset_ms": 79904.0, "end_ms": 80204.0, "trigger": "window", "audio_ms": 300.0, "n_vad": 9, "mean_prob": 0.972, "voiced_ms": 288.0, "asr_text": null, "asr_at_ms": null, "asr_late": true, "asr_reason": "late", "context": {"prev_sentence": "Adresimiz Örnek Mahallesi, Ankara'dır.", "current_spoken": "Haftaiçi", "spoken_words": 1, "ms_since_sentence_start": 1331.1, "prev_is_question": false, "current_is_question": false}}
+{"elapsed_s": 90.387, "event": "decision_window", "utt": 13, "decision": "IGNORE", "selected": false, "applied": false, "compute_ms": 0.09312503971159458, "latency_ms": 517.2286659944803, "window_ms": 500.0, "onset_ms": 79904.0, "end_ms": 80404.0, "trigger": "window", "audio_ms": 500.0, "n_vad": 15, "mean_prob": 0.98, "voiced_ms": 480.0, "asr_text": null, "asr_at_ms": null, "asr_late": true, "asr_reason": "late", "context": {"prev_sentence": "Adresimiz Örnek Mahallesi, Ankara'dır.", "current_spoken": "Haftaiçi", "spoken_words": 1, "ms_since_sentence_start": 1534.2, "prev_is_question": false, "current_is_question": false}}
+{"elapsed_s": 90.445, "event": "asr_busy", "utt": 13, "at_ms": 550.0}
+{"elapsed_s": 90.627, "event": "decision_window", "utt": 13, "decision": "INTERRUPT", "selected": true, "applied": true, "compute_ms": 0.16487506218254566, "latency_ms": 756.573999999091, "window_ms": 750.0, "onset_ms": 79904.0, "end_ms": 80654.0, "trigger": "window", "audio_ms": 750.0, "n_vad": 23, "mean_prob": 0.987, "voiced_ms": 736.0, "asr_text": "Bilek.", "asr_at_ms": 300.0, "asr_late": false, "asr_reason": null, "context": {"prev_sentence": "Adresimiz Örnek Mahallesi, Ankara'dır.", "current_spoken": "Haftaiçi", "spoken_words": 1, "ms_since_sentence_start": 1783.8, "prev_is_question": false, "current_is_question": false}}
+{"elapsed_s": 90.627, "event": "decision", "utt": 13, "decision": "INTERRUPT", "source": "window", "window_ms": 750.0, "state": "SPEAK", "phase": "speak", "decision_latency_ms": 757.2468330617994, "compute_ms": 0.16487506218254566, "asr_late": false, "voiced_ms": 736.0}
+{"elapsed_s": 90.628, "event": "state_change", "frm": "SPEAK", "to": "LISTEN"}
+{"elapsed_s": 90.628, "event": "tts_end", "text": "Haftaiçi (pazartesi-cuma) 09:00-18:00 saatleri arasında çalışırız."}
+{"elapsed_s": 90.628, "event": "turn_end", "interrupted": true, "played": 1, "reason": "user"}
+{"elapsed_s": 90.638, "event": "interrupt", "cutoff_ms": 9.041958022862673, "state": "SPEAK", "phase": "speak"}
+{"elapsed_s": 92.463, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 82496.0, "utt": 13}
+{"elapsed_s": 92.464, "event": "speech_end", "utt": 13}
+{"elapsed_s": 92.464, "event": "decision_asr", "utt": 13, "at_ms": 300.0, "start_s": 90.184, "end_s": 90.442, "transcribe_ms": 257.9614999704063, "text": "Bilek.", "no_speech_prob": 0.24519698321819305, "avg_logprob": -0.9082976409367153, "busy": false, "error": null, "windows_in_time": {"300": false, "500": false, "750": true}}
+{"elapsed_s": 92.464, "event": "decision_asr", "utt": 13, "at_ms": 550.0, "start_s": 90.423, "end_s": 90.423, "transcribe_ms": 0.0008749775588512421, "text": null, "no_speech_prob": null, "avg_logprob": null, "busy": true, "error": null, "windows_in_time": {"750": false}}
+{"elapsed_s": 92.464, "event": "state_change", "frm": "LISTEN", "to": "THINKING"}
+{"elapsed_s": 93.554, "event": "asr_final", "text": "Bir dakika Cumartesi açık mısınız?", "no_speech_prob": 0.029419848695397377, "avg_logprob": -0.4572848379611969, "utt": 13}
+{"elapsed_s": 93.554, "event": "llm_start"}
+{"elapsed_s": 94.599, "event": "llm_sentence", "text": "Evet, Cumartesi saat 10:00-14:00 arasında randevu alabilirsiniz."}
+{"elapsed_s": 94.837, "event": "response_latency", "ms": 2372.6057501044124}
+{"elapsed_s": 94.837, "event": "state_change", "frm": "THINKING", "to": "SPEAK"}
+{"elapsed_s": 94.837, "event": "tts_start", "text": "Evet, Cumartesi saat 10:00-14:00 arasında randevu alabilirsiniz."}
+{"elapsed_s": 100.776, "event": "tts_end", "text": "Evet, Cumartesi saat 10:00-14:00 arasında randevu alabilirsiniz."}
+{"elapsed_s": 100.777, "event": "llm_sentence", "text": "Hangi gün ve saat dilimini tercih edersiniz?"}
+{"elapsed_s": 100.878, "event": "tts_start", "text": "Hangi gün ve saat dilimini tercih edersiniz?"}
+{"elapsed_s": 104.196, "event": "tts_end", "text": "Hangi gün ve saat dilimini tercih edersiniz?"}
+{"elapsed_s": 104.197, "event": "turn_end", "interrupted": false, "played": 2, "reason": "completed"}
+{"elapsed_s": 104.197, "event": "state_change", "frm": "SPEAK", "to": "LISTEN"}
+{"elapsed_s": 105.481, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 95520.0, "utt": 14, "onset_ms": 95232.0}
+{"elapsed_s": 107.222, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 97248.0, "utt": 14}
+{"elapsed_s": 107.222, "event": "speech_end", "utt": 14}
+{"elapsed_s": 107.222, "event": "state_change", "frm": "LISTEN", "to": "THINKING"}
+{"elapsed_s": 108.48, "event": "asr_final", "text": "Randevumu nasıl değiştirebilirim?", "no_speech_prob": 0.05395409092307091, "avg_logprob": -0.3086796360356467, "utt": 14}
+{"elapsed_s": 108.48, "event": "llm_start"}
+{"elapsed_s": 109.3, "event": "llm_sentence", "text": "Lütfen değiştirmek istediğiniz randevunun tarih ve saatini belirtin."}
+{"elapsed_s": 109.477, "event": "response_latency", "ms": 2254.046249901876}
+{"elapsed_s": 109.477, "event": "state_change", "frm": "THINKING", "to": "SPEAK"}
+{"elapsed_s": 109.477, "event": "tts_start", "text": "Lütfen değiştirmek istediğiniz randevunun tarih ve saatini belirtin."}
+{"elapsed_s": 110.967, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 100992.0, "utt": 15, "onset_ms": 100704.0}
+{"elapsed_s": 110.967, "event": "barge_in_decision", "hook": "on_user_speech_start", "decision": "WAIT", "state": "SPEAK", "phase": "speak", "utt": 15}
+{"elapsed_s": 110.981, "event": "decision_window", "utt": 15, "decision": "IGNORE", "selected": false, "applied": false, "compute_ms": 0.27733389288187027, "latency_ms": 314.615499926731, "window_ms": 300.0, "onset_ms": 100704.0, "end_ms": 101004.0, "trigger": "window", "audio_ms": 300.0, "n_vad": 9, "mean_prob": 0.984, "voiced_ms": 288.0, "asr_text": null, "asr_at_ms": null, "asr_late": true, "asr_reason": "late", "context": {"prev_sentence": "Hangi gün ve saat dilimini tercih edersiniz?", "current_spoken": "Lütfen değiştirmek", "spoken_words": 2, "ms_since_sentence_start": 1487.5, "prev_is_question": true, "current_is_question": false}}
+{"elapsed_s": 111.183, "event": "decision_window", "utt": 15, "decision": "IGNORE", "selected": false, "applied": false, "compute_ms": 0.07366691716015339, "latency_ms": 517.0263340696692, "window_ms": 500.0, "onset_ms": 100704.0, "end_ms": 101204.0, "trigger": "window", "audio_ms": 500.0, "n_vad": 15, "mean_prob": 0.885, "voiced_ms": 448.0, "asr_text": "Yok.", "asr_at_ms": 300.0, "asr_late": false, "asr_reason": null, "context": {"prev_sentence": "Hangi gün ve saat dilimini tercih edersiniz?", "current_spoken": "Lütfen değiştirmek", "spoken_words": 2, "ms_since_sentence_start": 1690.6, "prev_is_question": true, "current_is_question": false}}
+{"elapsed_s": 111.423, "event": "decision_window", "utt": 15, "decision": "INTERRUPT", "selected": true, "applied": true, "compute_ms": 0.08233310654759407, "latency_ms": 756.4270000439137, "window_ms": 750.0, "onset_ms": 100704.0, "end_ms": 101454.0, "trigger": "window", "audio_ms": 750.0, "n_vad": 23, "mean_prob": 0.882, "voiced_ms": 736.0, "asr_text": "Yok.", "asr_at_ms": 550.0, "asr_late": false, "asr_reason": null, "context": {"prev_sentence": "Hangi gün ve saat dilimini tercih edersiniz?", "current_spoken": "Lütfen değiştirmek istediğiniz", "spoken_words": 3, "ms_since_sentence_start": 1940.1, "prev_is_question": true, "current_is_question": false}}
+{"elapsed_s": 111.423, "event": "decision", "utt": 15, "decision": "INTERRUPT", "source": "window", "window_ms": 750.0, "state": "SPEAK", "phase": "speak", "decision_latency_ms": 756.5546249970794, "compute_ms": 0.08233310654759407, "asr_late": false, "voiced_ms": 736.0}
+{"elapsed_s": 111.423, "event": "state_change", "frm": "SPEAK", "to": "LISTEN"}
+{"elapsed_s": 111.423, "event": "tts_end", "text": "Lütfen değiştirmek istediğiniz randevunun tarih ve saatini belirtin."}
+{"elapsed_s": 111.423, "event": "turn_end", "interrupted": true, "played": 1, "reason": "user"}
+{"elapsed_s": 111.437, "event": "interrupt", "cutoff_ms": 13.593166135251522, "state": "SPEAK", "phase": "speak"}
+{"elapsed_s": 113.042, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 103072.0, "utt": 15}
+{"elapsed_s": 113.042, "event": "speech_end", "utt": 15}
+{"elapsed_s": 113.042, "event": "decision_asr", "utt": 15, "at_ms": 300.0, "start_s": 110.981, "end_s": 111.123, "transcribe_ms": 142.24499999545515, "text": "Yok.", "no_speech_prob": 0.2632465064525604, "avg_logprob": -0.6409843444824219, "busy": false, "error": null, "windows_in_time": {"300": false, "500": true, "750": true}}
+{"elapsed_s": 113.042, "event": "decision_asr", "utt": 15, "at_ms": 550.0, "start_s": 111.227, "end_s": 111.349, "transcribe_ms": 121.8506668228656, "text": "Yok.", "no_speech_prob": 0.12403764575719833, "avg_logprob": -0.9714715003967285, "busy": false, "error": null, "windows_in_time": {"750": true}}
+{"elapsed_s": 113.042, "event": "state_change", "frm": "LISTEN", "to": "THINKING"}
+{"elapsed_s": 114.131, "event": "asr_final", "text": "Yok, ben iptal etmek istiyorum.", "no_speech_prob": 0.0568440742790699, "avg_logprob": -0.30922507991393405, "utt": 15}
+{"elapsed_s": 114.131, "event": "llm_start"}
+{"elapsed_s": 115.563, "event": "llm_sentence", "text": "Lütfen iptal etmek istediğiniz randevunun tarih ve saatini belirtin."}
+{"elapsed_s": 115.817, "event": "response_latency", "ms": 2774.16537492536}
+{"elapsed_s": 115.817, "event": "state_change", "frm": "THINKING", "to": "SPEAK"}
+{"elapsed_s": 115.817, "event": "tts_start", "text": "Lütfen iptal etmek istediğiniz randevunun tarih ve saatini belirtin."}
+{"elapsed_s": 120.417, "event": "tts_end", "text": "Lütfen iptal etmek istediğiniz randevunun tarih ve saatini belirtin."}
+{"elapsed_s": 120.417, "event": "turn_end", "interrupted": false, "played": 1, "reason": "completed"}
+{"elapsed_s": 120.417, "event": "state_change", "frm": "SPEAK", "to": "LISTEN"}
+{"elapsed_s": 121.401, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 111424.0, "utt": 16, "onset_ms": 111136.0}
+{"elapsed_s": 122.685, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 112704.0, "utt": 16}
+{"elapsed_s": 122.685, "event": "speech_end", "utt": 16}
+{"elapsed_s": 122.686, "event": "state_change", "frm": "LISTEN", "to": "THINKING"}
+{"elapsed_s": 123.745, "event": "asr_final", "text": "Üzende bu nasıl olabilirim?", "no_speech_prob": 0.029014134779572487, "avg_logprob": -0.45896513895554975, "utt": 16}
+{"elapsed_s": 123.745, "event": "llm_start"}
+{"elapsed_s": 124.447, "event": "llm_sentence", "text": "Anlaşıldı, iptal işlemini gerçekleştirelim."}
+{"elapsed_s": 124.577, "event": "response_latency", "ms": 1890.8044591080397}
+{"elapsed_s": 124.577, "event": "state_change", "frm": "THINKING", "to": "SPEAK"}
+{"elapsed_s": 124.577, "event": "tts_start", "text": "Anlaşıldı, iptal işlemini gerçekleştirelim."}
+{"elapsed_s": 127.401, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 117440.0, "utt": 17, "onset_ms": 117152.0}
+{"elapsed_s": 127.402, "event": "barge_in_decision", "hook": "on_user_speech_start", "decision": "WAIT", "state": "SPEAK", "phase": "speak", "utt": 17}
+{"elapsed_s": 127.424, "event": "decision_window", "utt": 17, "decision": "IGNORE", "selected": false, "applied": false, "compute_ms": 0.3753751516342163, "latency_ms": 306.57820776104927, "window_ms": 300.0, "onset_ms": 117152.0, "end_ms": 117452.0, "trigger": "window", "audio_ms": 300.0, "n_vad": 9, "mean_prob": 0.993, "voiced_ms": 288.0, "asr_text": null, "asr_at_ms": null, "asr_late": true, "asr_reason": "late", "context": {"prev_sentence": "Lütfen iptal etmek istediğiniz randevunun tarih ve saatini belirtin.", "current_spoken": "Anlaşıldı, iptal işlemini", "spoken_words": 3, "ms_since_sentence_start": 2838.0, "prev_is_question": false, "current_is_question": false}}
+{"elapsed_s": 127.626, "event": "decision_window", "utt": 17, "decision": "IGNORE", "selected": false, "applied": false, "compute_ms": 0.130500178784132, "latency_ms": 509.0201669372618, "window_ms": 500.0, "onset_ms": 117152.0, "end_ms": 117652.0, "trigger": "window", "audio_ms": 500.0, "n_vad": 15, "mean_prob": 0.781, "voiced_ms": 384.0, "asr_text": null, "asr_at_ms": null, "asr_late": true, "asr_reason": "late", "context": {"prev_sentence": "Lütfen iptal etmek istediğiniz randevunun tarih ve saatini belirtin.", "current_spoken": "Anlaşıldı, iptal işlemini", "spoken_words": 3, "ms_since_sentence_start": 3041.2, "prev_is_question": false, "current_is_question": false}}
+{"elapsed_s": 127.656, "event": "tts_end", "text": "Anlaşıldı, iptal işlemini gerçekleştirelim."}
+{"elapsed_s": 127.657, "event": "llm_sentence", "text": "Randevunuzu iptal ediyorum."}
+{"elapsed_s": 127.709, "event": "asr_busy", "utt": 17, "at_ms": 550.0}
+{"elapsed_s": 127.737, "event": "tts_start", "text": "Randevunuzu iptal ediyorum."}
+{"elapsed_s": 127.88, "event": "decision_window", "utt": 17, "decision": "IGNORE", "selected": true, "applied": true, "compute_ms": 0.07116701453924179, "latency_ms": 763.2032497785985, "window_ms": 750.0, "onset_ms": 117152.0, "end_ms": 117902.0, "trigger": "window", "audio_ms": 750.0, "n_vad": 23, "mean_prob": 0.511, "voiced_ms": 384.0, "asr_text": null, "asr_at_ms": null, "asr_late": true, "asr_reason": "late", "context": {"prev_sentence": "Anlaşıldı, iptal işlemini gerçekleştirelim.", "current_spoken": "", "spoken_words": 0, "ms_since_sentence_start": 125.2, "prev_is_question": false, "current_is_question": false}}
+{"elapsed_s": 127.88, "event": "decision", "utt": 17, "decision": "IGNORE", "source": "window", "window_ms": 750.0, "state": "SPEAK", "phase": "speak", "decision_latency_ms": 763.309707865119, "compute_ms": 0.07116701453924179, "asr_late": true, "voiced_ms": 384.0}
+{"elapsed_s": 128.047, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 118080.0, "utt": 17}
+{"elapsed_s": 128.048, "event": "speech_end", "utt": 17}
+{"elapsed_s": 128.048, "event": "decision_asr", "utt": 17, "at_ms": 300.0, "start_s": 127.423, "end_s": 127.874, "transcribe_ms": 450.5927499849349, "text": "Turgut.", "no_speech_prob": 0.16495446860790253, "avg_logprob": -1.0775962216513497, "busy": false, "error": null, "windows_in_time": {"300": false, "500": false, "750": false}}
+{"elapsed_s": 128.048, "event": "decision_asr", "utt": 17, "at_ms": 550.0, "start_s": 127.684, "end_s": 127.684, "transcribe_ms": 0.0023329630494117737, "text": null, "no_speech_prob": null, "avg_logprob": null, "busy": true, "error": null, "windows_in_time": {"750": false}}
+{"elapsed_s": 129.876, "event": "tts_end", "text": "Randevunuzu iptal ediyorum."}
+{"elapsed_s": 129.877, "event": "turn_end", "interrupted": false, "played": 2, "reason": "completed"}
+{"elapsed_s": 129.877, "event": "state_change", "frm": "SPEAK", "to": "LISTEN"}
+{"elapsed_s": 131.407, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 121440.0, "utt": 18, "onset_ms": 121152.0}
+{"elapsed_s": 132.923, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 122944.0, "utt": 18}
+{"elapsed_s": 132.924, "event": "speech_end", "utt": 18}
+{"elapsed_s": 132.924, "event": "state_change", "frm": "LISTEN", "to": "THINKING"}
+{"elapsed_s": 134.382, "event": "vad_event", "kind": "SPEECH_START", "audio_ms": 124416.0, "utt": 19, "onset_ms": 124128.0}
+{"elapsed_s": 134.382, "event": "barge_in_decision", "hook": "pre_audio", "decision": "INTERRUPT", "state": "THINKING", "phase": "thinking", "utt": 19}
+{"elapsed_s": 134.382, "event": "decision", "utt": 19, "decision": "INTERRUPT", "source": "pre_audio", "window_ms": null, "state": "THINKING", "phase": "thinking", "decision_latency_ms": 288.62729109823704, "compute_ms": null}
+{"elapsed_s": 134.382, "event": "state_change", "frm": "THINKING", "to": "LISTEN"}
+{"elapsed_s": 134.397, "event": "interrupt", "cutoff_ms": 14.290125109255314, "state": "THINKING", "phase": "thinking"}
+{"elapsed_s": 134.476, "event": "asr_final", "text": "Jendevu almak istiyorum.", "no_speech_prob": 0.04254114627838135, "avg_logprob": -0.5327328443527222, "utt": 18}
+{"elapsed_s": 134.476, "event": "turn_end", "interrupted": true, "played": 0, "reason": "user"}
+{"elapsed_s": 135.725, "event": "vad_event", "kind": "SPEECH_END", "audio_ms": 125760.0, "utt": 19}
+{"elapsed_s": 135.725, "event": "speech_end", "utt": 19}
+{"elapsed_s": 135.725, "event": "state_change", "frm": "LISTEN", "to": "THINKING"}
+{"elapsed_s": 136.79, "event": "asr_final", "text": "Salı gün saat işte.", "no_speech_prob": 0.028095262125134468, "avg_logprob": -0.5529476801554362, "utt": 19}
+{"elapsed_s": 136.79, "event": "llm_start"}
+{"elapsed_s": 137.928, "event": "llm_sentence", "text": "Lütfen adınızı ve soyadınızı belirtin, ardından salı günü için tercih ettiğiniz saat dilimini söyleyin."}
+{"elapsed_s": 138.137, "event": "response_latency", "ms": 2411.5307081956416}
+{"elapsed_s": 138.137, "event": "state_change", "frm": "THINKING", "to": "SPEAK"}
+{"elapsed_s": 138.137, "event": "tts_start", "text": "Lütfen adınızı ve soyadınızı belirtin, ardından salı günü için tercih ettiğiniz saat dilimini söyleyin."}
+{"elapsed_s": 144.576, "event": "tts_end", "text": "Lütfen adınızı ve soyadınızı belirtin, ardından salı günü için tercih ettiğiniz saat dilimini söyleyin."}
+{"elapsed_s": 144.577, "event": "turn_end", "interrupted": false, "played": 1, "reason": "completed"}
+{"elapsed_s": 144.577, "event": "state_change", "frm": "SPEAK", "to": "LISTEN"}
+{"elapsed_s": 147.453, "event": "session_end", "turns": 16, "interrupts": 7, "interrupts_speak": 5, "interrupts_thinking": 2, "decisions": {"IGNORE/window": 3, "INTERRUPT/window": 5, "INTERRUPT/pre_audio": 2}, "assistant_finished": 0, "decision_latency_median_ms": 759.7108540358022, "decision_latency_p95_ms": 770.3882500063628, "compute_median_ms": 0.07681245915591717, "asr_in_time": {"300": [0, 8], "500": [4, 8], "750": [7, 8]}}
