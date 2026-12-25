@@ -189,7 +189,7 @@ def _load() -> Settings:
         barge_in_decision_lead_ms=_get_int("BARGE_IN_DECISION_LEAD_MS", 30),
         # Geçici varsayılan; doğrulama kümesinde ayarlanacak.
         barge_in_min_duration_ms=_get_int("BARGE_IN_MIN_DURATION_MS", 600),
-        barge_in_model_dir=_get_path("BARGE_IN_MODEL_DIR", BASE_DIR / "results" / "models" / "demo1"),
+        barge_in_model_dir=_get_path("BARGE_IN_MODEL_DIR", BASE_DIR / "results" / "models" / "demo2"),
         barge_in_model_variant=_get_str("BARGE_IN_MODEL_VARIANT", "full"),
         decision_asr_at_ms=_get_int_list("DECISION_ASR_AT_MS", [300, 520]),
         decision_asr_preroll_ms=_get_int("DECISION_ASR_PREROLL_MS", 200),
