@@ -23,7 +23,8 @@ from urllib.parse import parse_qs, urlparse
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 STATIC_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
-                ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml"}
+                ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml",
+                ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8"}  # yazı tipi + lisansı (ui/static/fonts)
 MAX_BODY = 64 * 1024
 SSE_KEEPALIVE_S = 0.5
 
