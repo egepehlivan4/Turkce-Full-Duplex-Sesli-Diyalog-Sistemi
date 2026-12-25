@@ -152,6 +152,17 @@ class TestDecisionLead(unittest.TestCase):
         self.assertEqual(engine.due_windows(), [300.0, 500.0, 750.0])  # 750 -> 720 <= 768
 
 
+class TestVoicedIncludesOnsetWindow(unittest.TestCase):
+    def test_first_window_starting_at_onset_is_counted(self):
+        """onset = eşiği aşan ilk pencerenin BAŞI; o pencere (onset..onset+32)
+        voiced_ms'e dahil: tek sesli pencere -> 32 ms, 13 pencere -> 416 ms."""
+        for n_voiced, expected in ((1, 32.0), (13, 416.0)):
+            engine = DecisionEngine(SR)
+            _feed(engine, [0.0] * 10 + [0.9] * n_voiced + [0.0] * 30)
+            engine.begin(utt=1, onset_ms=320.0)
+            self.assertEqual(engine.snapshot(750).voiced_ms, expected)
+
+
 class TestAsrReason(unittest.TestCase):
     """asr_late yalnızca PLANLANMIŞ bir deneme yetişmediyse; hiç
     planlanmadıysa asr_reason=not_scheduled ve asr_late=false."""
