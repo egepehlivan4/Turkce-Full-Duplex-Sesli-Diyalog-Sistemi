@@ -71,7 +71,7 @@
     yontemSec.disabled = calisiyor || oynat;
     if (oynat && d.oturum) yontemSec.value = d.oturum.yontem;
     if (d.model) notEl.textContent = `Model: ${d.model.klasor} · demo: tek konuşmacı${d.model.not ? " · " + d.model.not : ""}`;
-    else notEl.textContent = "Y3/Y5 modeli yüklenmedi";
+    else notEl.textContent = "Sınıflandırıcı modeli yok";
 
     const mesajlar = [];
     if (d.yukleniyor) mesajlar.push(SDS.el("div", { sinif: "mesaj", role: "status" }, SDS.el("strong", { metin: "Hazırlanıyor: " }), d.yukleniyor));
@@ -81,8 +81,11 @@
       if (m.baslik.startsWith("Dil modeline")) kutu.append(" ", SDS.el("button", { metin: "Yeniden dene", onclick: yenidenDene }));
       mesajlar.push(kutu);
     }
-    const secili = (d.yontemler || []).find((y) => y.id === yontemSec.value);
-    if (secili && secili.hata) mesajlar.push(SDS.mesaj("hata", secili.hata.baslik, secili.hata.metin));
+    const modelsiz = (d.yontemler || []).filter((y) => y.hata);
+    if (modelsiz.length) {  // seçili yöntem ne olursa olsun görünür
+      const kodlar = modelsiz.map((y) => SDS.yontem(y.id).kod).join(", ");
+      mesajlar.push(SDS.mesaj("uyari", `${kodlar} için model yok; bu yöntemler seçilemez.`, modelsiz[0].hata.metin));
+    }
     mesajKutu.replaceChildren(...mesajlar);
     mesajKutu.hidden = mesajlar.length === 0;
   }
