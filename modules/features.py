@@ -70,6 +70,20 @@ CONTEXT = (
     "ctx_ms_since_sentence_start",
 )
 FEATURE_SETS = {"y3": ACOUSTIC + ASR, "y5": ACOUSTIC + ASR + CONTEXT}
+# --drop-features ile çıkarılabilen gruplar (ör. "energy": modelin yalnızca
+# ses seviyesini ezberleyip ezberlemediğini görmek için).
+DROP_GROUPS = {"energy": ("energy_mean_db", "energy_max_db", "energy_slope_db_s")}
+
+
+def variant_features(feature_set: str, variant: str = "full") -> tuple:
+    """"full" ya da "no_<grup>" (DROP_GROUPS) için özellik listesi."""
+    names = FEATURE_SETS[feature_set]
+    if variant == "full":
+        return names
+    group = variant[3:] if variant.startswith("no_") else None
+    if group not in DROP_GROUPS:
+        raise ValueError(f"bilinmeyen özellik varyantı: {variant!r} (full ya da no_<{'|'.join(DROP_GROUPS)}>)")
+    return tuple(n for n in names if n not in DROP_GROUPS[group])
 
 # İlk kelimelerde aranır (tek kelime ya da iki kelimelik ifade).
 LEXICON = {

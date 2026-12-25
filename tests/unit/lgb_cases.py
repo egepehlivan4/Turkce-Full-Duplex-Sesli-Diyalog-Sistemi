@@ -70,7 +70,7 @@ class TestTrainAndLoad(unittest.TestCase):
             meta, out = _quiet(tc.train, samples, Counter(), a, seed=0, rounds=30)
             _quiet(tc.train, samples, Counter(), b, seed=0, rounds=30)
             self.assertIn("UYARI: SONUÇLAR GÜVENİLİR DEĞİL", out)  # 96 konuşma < 100
-            self.assertEqual(len(meta["models"]), 6)
+            self.assertEqual(len(meta["models"]), 12)  # 2 küme x 2 alt küme x 3 pencere
             self.assertEqual(meta["data"]["n_utterances"], 96)
             self.assertTrue(any("< 100" in w for w in meta["warnings"]))
             def without_timing(path):
@@ -80,13 +80,17 @@ class TestTrainAndLoad(unittest.TestCase):
             self.assertEqual(without_timing(a / "oof.csv"), without_timing(b / "oof.csv"))  # sabit seed
             with open(a / "oof.csv", encoding="utf-8") as f:
                 oof = list(csv.DictReader(f))
-            self.assertEqual(len(oof), len(samples) * 2)
-            inter = [r for r in oof if r["label"] == "interruption" and r["set"] == "y3" and r["window_ms"] == "750.0"]
+            no_answer = [x for x in samples if x["cue_type"] != "answer"]
+            self.assertEqual(len(oof), 2 * (len(samples) + len(no_answer)))
+            self.assertEqual({r["subset"] for r in oof}, {"all", "no_answer"})
+            inter = [r for r in oof if r["label"] == "interruption" and r["set"] == "y3" and r["window_ms"] == "750.0"
+                     and r["subset"] == "all"]
             self.assertGreaterEqual(sum(r["decision"] == "INTERRUPT" for r in inter) / len(inter), 0.7)
             loaded_meta, models = tc.load_models(a)
-            self.assertEqual(set(models), {(s, w) for s in tc.SETS for w in (300.0, 500.0, 750.0)})
+            self.assertEqual(set(models), {tc.model_key(s, "full", sub, w) for s in tc.SETS
+                                           for sub in tc.SUBSETS for w in (300.0, 500.0, 750.0)})
             x = np.array([[samples[0][n] for n in ft.FEATURE_SETS["y5"]]])
-            self.assertEqual(models[("y5", 300.0)].predict(x).shape, (1, 3))
+            self.assertEqual(models["y5_full_all_w300"].predict(x).shape, (1, 3))
             self.assertEqual(len(tc.read_dataset(a / "dataset.csv")), len(samples))
 
             meta_path = a / "meta.json"
@@ -113,14 +117,22 @@ class TestCompare(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             model_dir = Path(tmp) / "m"
-            _quiet(tc.train, synthetic_samples(), Counter(), model_dir, seed=0, rounds=30)
+            _quiet(tc.train, synthetic_samples(), Counter(), model_dir, seed=0, rounds=30,
+                   variants=("full", "no_energy"))
             result, out = _quiet(cm.main, [str(model_dir), "--out", str(Path(tmp) / "cmp")])
             self.assertIn("Tek konuşmacı, yönergeli veri: yalnızca hat denemesi", out)
             report = (Path(tmp) / "cmp" / "m.md").read_text(encoding="utf-8")
             self.assertTrue(report.startswith("# Tek konuşmacı, yönergeli veri: yalnızca hat denemesi"))
             self.assertIn("voiced_ms", report)  # en önemli özellikler
-            methods = {(r["method"], r["window_ms"]) for r in result["rows"]}
-            self.assertEqual(methods, {(m, w) for m in ("Y1", "Y2", "Y3", "Y5") for w in (300.0, 500.0, 750.0)})
+            methods = {(r["method"], r["window_ms"], r["variant"], r["subset"]) for r in result["rows"]}
+            self.assertEqual(methods, {(m, w, v, sub) for m in cm.METHODS for w in (300.0, 500.0, 750.0)
+                                       for v in ("full", "no_energy") for sub in ("all", "no_answer")})
+            self.assertIn("SORUYU CEVAPLA hariç", report)
+            self.assertIn("energy özellikleri olmadan", report)
+            meta, _ = tc.load_models(model_dir)
+            for info in meta["models"].values():
+                if info["variant"] == "no_energy":
+                    self.assertFalse(any(f.startswith("energy_") for f in info["features"]))
 
 
 if __name__ == "__main__":

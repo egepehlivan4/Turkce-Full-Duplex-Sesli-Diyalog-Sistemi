@@ -398,6 +398,14 @@ sınıf, her pencere (300/500/750) için ayrı model, sabit seed, küçük ağa�
   Eğitimde tek oturum kalırsa eşik örneklem içi (`threshold_source: in_sample`).
 - 100'den az örnek ya da 3'ten az oturum: çalışır, belirgin UYARI basar ve
   `meta.json`'a yazar.
+- Oturum seçimi: `--exclude <oturum> ...`; 10'dan az geçerli örneği olan
+  oturumlar varsayılan olarak dışarıda kalır ve adı yazılır
+  (`--min-session-samples`).
+- Alt kümeler: her model `all` ve `no_answer` (SORUYU CEVAPLA yönergeleri hem
+  eğitimden hem testten çıkarılmış) için ayrı eğitilir.
+- `--drop-features energy`: enerji özellikleri olmadan ek varyant
+  (`no_energy`); gerçek kayıtta söz kesmeler geri bildirimden ~15 dB yüksek,
+  model yalnızca ses seviyesini ezberleyebilir.
 - Çıktı `results/models/<ad>/`: `meta.json` (özellik listesi, FEATURE_VERSION,
   `features.py` kaynak özeti, ayarlar, veri özeti, eşikler, özellik önemleri),
   `y3_w300.txt` ..., `dataset.csv`, `build.json`, `oof.csv`. Yüklerken
@@ -426,6 +434,11 @@ Başlık: **"Tek konuşmacı, yönergeli veri: yalnızca hat denemesi"**. Aynı
   oturumlarında seçilir (yakalama >= %85 olan en yüksek eşik);
 - Y3-Y5: geri bildirimlerde kesin McNemar testi ve en önemli özellikler
   (gain).
+- Her tablo iki kez: tümü ve SORUYU CEVAPLA hariç; `--drop-features energy`
+  ile eğitildiyse enerjili ve enerjisiz ayrı.
+- Y2 iki satır: "öğrenilen" (LOSO eşik) ve "sabit" (600 ms, canlı Y2).
+- Ek tablo: soru bağlamındaki (karar anında `ctx_prev_is_question` ya da
+  `ctx_current_is_question` = 1) geri bildirimlerde Y3 ve Y5'in yanlış susması.
 
 Çıktı `results/compare/<ad>.md` ve `.csv`. Model kodla uyuşmuyorsa açık hata.
 

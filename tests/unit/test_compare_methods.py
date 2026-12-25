@@ -52,6 +52,12 @@ class TestCompare(unittest.TestCase):
         self.assertEqual({(r["method"], r["window_ms"]) for r in rows}, {(m, w) for m in cm.METHODS for w in (300.0, 500.0, 750.0)})
         by = {(r["method"], r["window_ms"]): r for r in rows}
         self.assertEqual({r["n"] for r in rows if r["window_ms"] == 300.0}, {35})  # aynı örnekler
+        self.assertEqual(by[("Y2 sabit", 300.0)]["catch_x"], 0)  # 600 ms, W300'de ulaşılamaz
+        self.assertEqual(by[("Y2 sabit", 750.0)]["y2_thresholds_ms"], [600.0])
+        q = [s for s in samples if s["window_ms"] == 300.0 and s["label"] == "backchannel" and s["utt"] != 1
+             and cm.question_context(s)]
+        self.assertEqual((by[("Y3", 300.0)]["q_false_stop_x"], by[("Y3", 300.0)]["q_false_stop_n"]), (len(q), len(q)))
+        self.assertEqual(by[("Y5", 300.0)]["q_false_stop_x"], 0)
         self.assertEqual((by[("Y1", 300.0)]["false_stop_x"], by[("Y1", 300.0)]["false_stop_n"]), (11, 11))
         self.assertEqual(by[("Y3", 300.0)]["false_stop_x"], 11)
         self.assertEqual(by[("Y5", 300.0)]["false_stop_x"], 0)
@@ -64,9 +70,26 @@ class TestCompare(unittest.TestCase):
         self.assertAlmostEqual(t["p"], cm.mcnemar_exact(11, 0))
         meta = {"data": {"n_utterances": 36, "sessions": {"s0": 12}, "labels": {}, "cue_types": {}}, "target_catch": 0.85,
                 "warnings": ["yalnızca 36 örnek (< 100)"], "models": {}}
-        report = cm.render(meta, rows, tests, {})
+        report = cm.render(meta, [("full", "all", rows, tests)])
         self.assertTrue(report.startswith("# " + cm.HEADER))
         self.assertIn("**UYARI:** yalnızca 36 örnek", report)
+        self.assertIn("Soru bağlamındaki geri bildirimlerde yanlış susma", report)
+        self.assertIn("Y2 sabit (eşik 600 ms)", report)
+
+    def test_no_answer_subset_and_variant_select_rows(self):
+        samples = synthetic_samples(n_sessions=3, per_class=4)
+        oof = []
+        for variant in ("full", "no_energy"):
+            for subset, keep in (("all", lambda s: True), ("no_answer", lambda s: s["cue_type"] != "answer")):
+                part = [s for s in samples if keep(s)]
+                oof += [dict(r, variant=variant, subset=subset)
+                        for r in _oof(part, lambda name, s: "INTERRUPT" if variant == "full" else "IGNORE")]
+        rows, _ = cm.compare(samples, oof, 0.85, "no_energy", "no_answer")
+        answer = sum(s["cue_type"] == "answer" for s in samples if s["window_ms"] == 300.0)
+        self.assertGreater(answer, 0)
+        self.assertEqual({r["n"] for r in rows if r["window_ms"] == 300.0}, {36 - answer})
+        self.assertEqual({r["catch_x"] for r in rows if r["method"] in ("Y3", "Y5")}, {0})  # no_energy tahminleri
+        self.assertEqual({(r["variant"], r["subset"]) for r in rows}, {("no_energy", "no_answer")})
 
 
 if __name__ == "__main__":
