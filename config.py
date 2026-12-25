@@ -125,6 +125,9 @@ class Settings:
     # Karar pencereleri (onset_ms'ten itibaren ms) ve kararın UYGULANDIĞI pencere.
     decision_windows_ms: tuple
     barge_in_decision_window_ms: int
+    # Pencere W, ses zamanı onset+W-lead'e ulaşınca değerlendirilir (kararın
+    # W'den önce hazır olması için); loglarda window_ms nominal W kalır.
+    barge_in_decision_lead_ms: int
     # Y2 (duration): voiced_ms bu değere ulaşırsa INTERRUPT.
     barge_in_min_duration_ms: int
     # Karar için tiny ASR: onset'ten itibaren hangi anlara kadarki sesle
@@ -179,6 +182,7 @@ def _load() -> Settings:
         barge_in_strategy=_get_str("BARGE_IN_STRATEGY", "vad_only"),
         decision_windows_ms=_get_int_list("DECISION_WINDOWS_MS", [300, 500, 750]),
         barge_in_decision_window_ms=_get_int("BARGE_IN_DECISION_WINDOW_MS", 750),
+        barge_in_decision_lead_ms=_get_int("BARGE_IN_DECISION_LEAD_MS", 30),
         # Geçici varsayılan; doğrulama kümesinde ayarlanacak.
         barge_in_min_duration_ms=_get_int("BARGE_IN_MIN_DURATION_MS", 600),
         decision_asr_at_ms=_get_int_list("DECISION_ASR_AT_MS", [300, 550]),

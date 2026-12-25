@@ -318,7 +318,12 @@ class Controller:
             windows_ms=SETTINGS.decision_windows_ms,
             vad_threshold=getattr(self.vad, "threshold", SETTINGS.vad_threshold),
             asr_at_ms=SETTINGS.decision_asr_at_ms,
+            lead_ms=SETTINGS.barge_in_decision_lead_ms,
         )
+        if not 0 <= SETTINGS.barge_in_decision_lead_ms < min(SETTINGS.decision_windows_ms):
+            raise ValueError(
+                f"BARGE_IN_DECISION_LEAD_MS={SETTINGS.barge_in_decision_lead_ms} 0 ile en küçük pencere arasında olmalı"
+            )
         self.decision_asr_preroll_ms = float(SETTINGS.decision_asr_preroll_ms)
         # Karar ASR denemeleri: ayrı thread'lerde çalışır, sonuçları bu
         # kuyruktan ana thread toplar (karar motoru tek thread'de kalsın).
@@ -503,7 +508,8 @@ class Controller:
         # ve karar pencerelerini izlemeye başla.
         self._utt_mode = UTT_PENDING
         if onset_ms is not None:
-            self.engine.begin(self._utt_id, onset_ms)
+            start_ms = getattr(event, "timestamp_ms", None) if event is not None else None
+            self.engine.begin(self._utt_id, onset_ms, start_ms=start_ms)
         decision = self.strategy.on_user_speech_start()
         self.logger.log(
             "barge_in_decision",
@@ -689,10 +695,8 @@ class Controller:
         self.logger.log("assistant_finished", utt=self._utt_id, revoked_decision=revoked_decision)
 
     def _evaluate_window(self, window_ms: float, trigger: str) -> None:
-        if trigger == TRIGGER_SPEECH_END:
-            end_ms = self.engine.audio_ms
-        else:
-            end_ms = self.engine.onset_ms + window_ms
+        # Snapshot ile aynı kesim anı (lead ve SPEECH_START tabanı dahil).
+        end_ms = min(self.engine.cut_ms(window_ms), self.engine.audio_ms)
         t_wall = self.engine.audio_to_wall(end_ms)
         if t_wall is None:
             t_wall = time.perf_counter()
