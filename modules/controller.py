@@ -378,7 +378,15 @@ class Controller:
 
     def run(self) -> None:
         self.mic.start()
-        self.logger.log("session_start", strategy=self.strategy.name)
+        # Stream gecikmeleri: onset (mikrofon callback zamanı) ile asistan sesi
+        # (hoparlör callback zamanı) karşılaştırması bunları içermez; sonradan
+        # düzeltmek için loglanır (sınıflandırma değişmedi).
+        self.logger.log(
+            "session_start",
+            strategy=self.strategy.name,
+            input_latency_s=getattr(self.mic, "latency_s", None),
+            output_latency_s=getattr(self.speaker, "latency_s", None),
+        )
         self._ui(f"[{self.state}]")
 
         try:

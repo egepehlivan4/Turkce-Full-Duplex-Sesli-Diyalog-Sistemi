@@ -23,6 +23,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import SETTINGS
 
 
+def _stream_latency_s(stream) -> float | None:
+    """sounddevice stream'inin bildirdiği gecikme (sn); stream yoksa ya da
+    sayı değilse None. Onset/ses sınırını sonradan düzeltebilmek için loglanır."""
+    latency = getattr(stream, "latency", None) if stream is not None else None
+    return float(latency) if isinstance(latency, (int, float)) else None
+
+
 class MicStream:
     """sounddevice.InputStream ile sürekli mikrofon okuma.
 
@@ -65,6 +72,11 @@ class MicStream:
                 with self._overflow_lock:
                     self.overflow_count += 1
         self._queue.put((indata.copy(), time.perf_counter()))
+
+    @property
+    def latency_s(self) -> float | None:
+        """Giriş stream'inin bildirdiği gecikme (sn); start()'tan önce None."""
+        return _stream_latency_s(self._stream)
 
     def start(self) -> None:
         self._stream = sd.InputStream(
@@ -160,6 +172,11 @@ class SpeakerOut:
             callback=self._callback,
         )
         self._stream.start()
+
+    @property
+    def latency_s(self) -> float | None:
+        """Çıkış stream'inin bildirdiği gecikme (sn)."""
+        return _stream_latency_s(self._stream)
 
     @property
     def queued_chunks(self) -> int:

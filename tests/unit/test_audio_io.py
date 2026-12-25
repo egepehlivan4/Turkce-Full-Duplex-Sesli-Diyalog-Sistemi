@@ -82,5 +82,21 @@ class TestSpeakerPlayedMs(unittest.TestCase):
         self.assertEqual(self.speaker.playback_position(), (sid, 20.0))
 
 
+class TestStreamLatency(unittest.TestCase):
+    """Giriş/çıkış stream'inin bildirdiği gecikme (sn) okunabilir."""
+
+    def test_mic_and_speaker_report_stream_latency(self):
+        from modules.audio_io import MicStream
+
+        mic = MicStream()
+        self.assertIsNone(mic.latency_s)  # stream açılmadan
+        mic.start()
+        mic._stream.latency = 0.0123
+        self.assertEqual(mic.latency_s, 0.0123)
+        speaker = SpeakerOut(sample_rate=SR, chunk_ms=20)
+        speaker._stream.latency = 0.0456
+        self.assertEqual(speaker.latency_s, 0.0456)
+
+
 if __name__ == "__main__":
     unittest.main()
