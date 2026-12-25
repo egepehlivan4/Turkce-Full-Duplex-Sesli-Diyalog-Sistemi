@@ -354,8 +354,9 @@ def apply_rows(train: list, test: list, model_dir: Path, target: float, fixed_ms
                          y2_thresholds_ms=[round(thr, 1)]))
         rows.append(dict(method_row("Y2 sabit", w, part, fixed, [s["cut_ms"] for s in part]), y2_thresholds_ms=[fixed_ms]))
         for i, s in enumerate(part):
-            per_sample.setdefault((s["session"], s["utt"]), {"sample": s})[w] = {
-                "Y1": "INTERRUPT", "Y2 öğrenilen": learned[i], "Y2 sabit": fixed[i]}
+            entry = per_sample.setdefault((s["session"], s["utt"]), {})
+            entry["sample"] = s  # en büyük pencerenin örneği kalır (tablo W750 metnini gösterir)
+            entry[w] = {"Y1": "INTERRUPT", "Y2 öğrenilen": learned[i], "Y2 sabit": fixed[i]}
         if judge is not None and w == Y4_WINDOW_MS:
             row, details = y4_rows(part, w, judge)
             rows.append(row)
@@ -410,8 +411,23 @@ def main_apply(args) -> dict:
     print(report)
     name = f"{Path(args.model_dir).name}__{Path(args.apply).name}"
     path = write_outputs(args.out, name, report, rows)
+    write_rows_per_sample(args.out / f"{name}_samples.csv", per_sample)
     print(f"rapor: {path}")
     return {"rows": rows, "per_sample": per_sample, "report": report}
+
+
+def write_rows_per_sample(path: Path, per_sample: dict) -> None:
+    """Örnek x pencere başına tüm kararlar (hata çözümlemesi için)."""
+    out = []
+    for (session, utt), entry in sorted(per_sample.items()):
+        for w in sorted(k for k in entry if k != "sample"):
+            s = entry["sample"]
+            out.append({"session": session, "utt": utt, "window_ms": w, "label": s["label"],
+                        "asr_text": s.get("asr_text", ""), "voiced_ms": s["voiced_ms"],
+                        "energy_max_db": s.get("energy_max_db"), **entry[w]})
+    fields = ["session", "utt", "window_ms", "label", "asr_text", "voiced_ms", "energy_max_db", "Y1", "Y2 öğrenilen",
+              "Y2 sabit", "Y3", "Y3_p", "Y3_thr", "Y4", "y4_raw", "y4_response_ms", "Y5", "Y5_p", "Y5_thr"]
+    tc.write_rows(path, out, fields)
 
 
 def load_meta_checked(model_dir: Path) -> tuple:

@@ -444,6 +444,23 @@ default yöne; yoğun satırda |x| <= 1e-35f değerleri 0 (1e-35f float32
 sabiti). Testte LightGBM ile fark 0 (4 ayar, her biri 4400+ satır; eşiklerin
 tam kendisi ve bir ulp yanı dahil). `load_model_dir()` meta kontrolünü yapar.
 
+### Demo modeli (`demo1`): yalnızca demo, başarı ölçüsü değildir
+
+Tek yönergeli oturumdan (20261225_215525) eğitilir. Tek oturumla çapraz
+doğrulama yapılamadığı için başarı oranı yazılmaz; eşikler örneklem içidir.
+`meta.json` (`note`) ve `BILGI.md` bunu söyler. Başka oturumlarda (eğitimde
+KULLANILMAMIŞ) denemek için:
+
+```bash
+python tools/train_classifier.py 20261225_215525 --labeler yonerge --name demo1 --demo
+python tools/train_classifier.py 20261225_120347 20261225_171548 --labeler ege --dataset-only \
+    --out results/datasets --name ege_eski --min-session-samples 1
+python tools/compare_methods.py results/models/demo1 --apply results/datasets/ege_eski --y4
+```
+
+`--apply` test oturumları eğitimde de varsa hata verir; çıktı
+`results/compare/demo1__ege_eski.md`, `.csv` ve örnek başına `_samples.csv`.
+
 ### Y3/Y5 canlıda: `BARGE_IN_STRATEGY=acoustic|context`
 
 - Model `BARGE_IN_MODEL_DIR`'den (`tree_model` JSON'u; lightgbm import
