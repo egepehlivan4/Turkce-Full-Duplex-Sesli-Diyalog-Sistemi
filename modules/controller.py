@@ -573,7 +573,7 @@ class Controller:
     # --- karar için ASR ---------------------------------------------------
 
     def _schedule_decision_asr(self) -> None:
-        """Sesi gelmiş karar ASR anları (onset+300, onset+550 ...) için
+        """Sesi gelmiş karar ASR anları (onset+300, onset+520 ...) için
         tiny'yi ayrı thread'de başlatır; ana döngüyü bloklamaz."""
         onset = self.engine.onset_ms
         utt = self.engine.utt

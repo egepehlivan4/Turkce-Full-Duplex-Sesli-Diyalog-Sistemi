@@ -125,8 +125,8 @@ class TestDurationInController(_Case):
         self.assertLess(d["decision_latency_ms"], 1200.0, "yavaş ASR kararı bekletti")
         self.assertEqual(len(self.events(records, "interrupt")), 1)
         self.assertEqual(self.events(records, "interrupt")[0]["phase"], PHASE_SPEAK)
-        # 550'deki deneme, 300'deki (2 sn süren) tiny sürerken meşgul.
-        self.assertEqual([r["at_ms"] for r in self.events(records, "asr_busy")], [550.0])
+        # 520'deki deneme, 300'deki (2 sn süren) tiny sürerken meşgul.
+        self.assertEqual([r["at_ms"] for r in self.events(records, "asr_busy")], [520.0])
         # Karar verilen konuşma "ASR yetişti" sayımına girer (hiçbiri yetişmedi).
         # 300 penceresi SPEECH_START'ta (onset+288) kesilir: 300'deki tiny ona ait değil.
         self.assertEqual(self.events(records, "session_end")[0]["asr_in_time"], {"500": [0, 1], "750": [0, 1]})
@@ -250,7 +250,7 @@ class TestDecisionAsrLoggedOnShutdown(_Case):
         records = self.speak_then_run(h, probs)
         self.assertEqual([r for r in self.events(records, "vad_event") if r["kind"] == "SPEECH_END"], [])
         attempts = self.events(records, "decision_asr")
-        self.assertEqual(sorted(r["at_ms"] for r in attempts), [300.0, 550.0], "kapanışta decision_asr yazılmadı")
+        self.assertEqual(sorted(r["at_ms"] for r in attempts), [300.0, 520.0], "kapanışta decision_asr yazılmadı")
         names = [r["event"] for r in records]
         self.assertLess(max(i for i, n in enumerate(names) if n == "decision_asr"), names.index("session_end"))
 

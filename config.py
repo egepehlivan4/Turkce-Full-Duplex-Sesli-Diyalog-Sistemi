@@ -185,7 +185,7 @@ def _load() -> Settings:
         barge_in_decision_lead_ms=_get_int("BARGE_IN_DECISION_LEAD_MS", 30),
         # Geçici varsayılan; doğrulama kümesinde ayarlanacak.
         barge_in_min_duration_ms=_get_int("BARGE_IN_MIN_DURATION_MS", 600),
-        decision_asr_at_ms=_get_int_list("DECISION_ASR_AT_MS", [300, 550]),
+        decision_asr_at_ms=_get_int_list("DECISION_ASR_AT_MS", [300, 520]),
         decision_asr_preroll_ms=_get_int("DECISION_ASR_PREROLL_MS", 200),
     )
 

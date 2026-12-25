@@ -93,6 +93,32 @@ class TestSnapshot(unittest.TestCase):
         self.assertIsNone(engine.audio_to_wall(200.0))
 
 
+class TestDecisionConfigDefaults(unittest.TestCase):
+    """Ortam değişkeni yokken karar ayarlarının varsayılanları."""
+
+    def test_defaults(self):
+        import os
+        from unittest import mock
+
+        import config
+
+        names = (
+            "DECISION_ASR_AT_MS",
+            "BARGE_IN_MIN_DURATION_MS",
+            "BARGE_IN_DECISION_WINDOW_MS",
+            "BARGE_IN_DECISION_LEAD_MS",
+            "DECISION_WINDOWS_MS",
+        )
+        env = {k: v for k, v in os.environ.items() if k not in names}
+        with mock.patch.dict(os.environ, env, clear=True):
+            settings = config._load()
+        self.assertEqual(settings.decision_asr_at_ms, (300, 520))
+        self.assertEqual(settings.barge_in_min_duration_ms, 600)
+        self.assertEqual(settings.barge_in_decision_window_ms, 750)
+        self.assertEqual(settings.barge_in_decision_lead_ms, 30)
+        self.assertEqual(settings.decision_windows_ms, (300, 500, 750))
+
+
 class TestDecisionLead(unittest.TestCase):
     """Pencere W, ses zamanı onset+W-lead'e ulaşınca değerlendirilir ve
     snapshot o ana kadarki sesi içerir; SPEECH_START'tan önceye düşen
