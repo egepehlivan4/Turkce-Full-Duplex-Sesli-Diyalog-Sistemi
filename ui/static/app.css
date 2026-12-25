@@ -130,3 +130,10 @@ th { font-weight: 650; color: var(--soluk); font-size: 0.9rem; }
 @media (max-width: 1100px) {
   .alt-izgara, .iki-sutun { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* karşılaştırma: doğru/yanlış hem simge (✓/✗) hem zemin */
+.karar-tablosu th[scope], .karar-tablosu tbody th { white-space: nowrap; }
+.karar-tablosu td { text-align: center; white-space: nowrap; }
+.karar-tablosu td.dogru { background: #eef4fb; }
+.karar-tablosu td.yanlis { background: #fbf1e6; font-weight: 650; }
+.karar-tablosu .etiket-satiri td { font-weight: 650; }
