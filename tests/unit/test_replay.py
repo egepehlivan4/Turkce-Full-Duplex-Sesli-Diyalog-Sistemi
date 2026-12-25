@@ -209,9 +209,21 @@ class TestAlignment(_Case):
 
     def test_wrong_offset_warns(self):
         stem, _ = self.session(start_extra={"mic_wav_offset_samples": OFFSET - 1600})  # 100 ms kayık
-        _, out = self.run_main([str(stem)])
+        rows, out = self.run_main([str(stem)])
         self.assertIn("UYARI", out)
-        self.assertIn("onset farkı", out)
+        self.assertIn("32 ms içinde", out)
+        self.assertTrue(all(r["live_utt"] is None for r in rows))  # 100 ms fark: eşleşme yok
+
+
+class TestOneToOneMatching(unittest.TestCase):
+    def test_each_live_utt_matched_once_within_32_ms(self):
+        live = [{"utt": 1, "onset_ms": 1000.0}, {"utt": 2, "onset_ms": 1060.0}]
+        used = set()
+        self.assertEqual(rs.match_live(live, 1010.0, used)["utt"], 1)
+        self.assertIsNone(rs.match_live(live, 1005.0, used))  # 1 kullanıldı, 2 55 ms uzakta
+        self.assertEqual(rs.match_live(live, 1092.0, used)["utt"], 2)  # tam 32 ms: eşleşir
+        self.assertIsNone(rs.match_live([live[1]], 1093.0, set()))  # 33 ms: eşleşmez
+        self.assertEqual(used, {1, 2})
 
 
 class TestOverrides(_Case):

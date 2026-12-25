@@ -132,13 +132,21 @@ def _bool(value) -> bool:
 def evaluate(replay_rows: list, labels: dict) -> list:
     """Ayar başına [tümü, truncated hariç] metrik satırları."""
     groups = defaultdict(list)
+    sessions_by_config = defaultdict(set)  # ayar -> tekrar edilen oturumlar
+    seen_by_config = defaultdict(set)  # ayar -> SPEAK satırı olan (oturum, canlı utt)
     for row in replay_rows:
+        config = tuple(row[k] for k in CONFIG_KEYS)
+        sessions_by_config[config].add(row["session"])
         if row.get("phase") != "speak" or not row.get("live_utt"):
             continue
-        label = labels.get((row["session"], int(float(row["live_utt"]))))
+        key = (row["session"], int(float(row["live_utt"])))
+        seen_by_config[config].add(key)
+        label = labels.get(key)
         if label is None or label == "unclear":
             continue
-        groups[tuple(row[k] for k in CONFIG_KEYS)].append((row, label))
+        groups[config].append((row, label))
+    for config in sessions_by_config:
+        groups.setdefault(config, [])
 
     results = []
     for config in sorted(groups, key=lambda c: tuple(str(x) for x in c)):
@@ -147,8 +155,16 @@ def evaluate(replay_rows: list, labels: dict) -> list:
             chosen = [(r, lab) for r, lab in items if subset == "all" or not _bool(r["truncated"])]
             decided = [(r, lab) for r, lab in chosen if r["outcome"] == "decision"]
             out = dict(zip(CONFIG_KEYS, config))
+            # Etiketli (belirsiz hariç) ama bu ayarın tekrarında SPEAK satırı
+            # olmayan örnekler (VAD farkı, eşleşmeyen onset, faz farkı).
+            missing = sorted(
+                k for k, lab in labels.items()
+                if lab != "unclear" and k[0] in sessions_by_config[config] and k not in seen_by_config[config]
+            )
             out.update(
                 subset=subset,
+                n_labels_missing=len(missing),
+                labels_missing=";".join(f"{s}:{u}" for s, u in missing),
                 n_labeled=len(chosen),
                 n_decided=len(decided),
                 n_undecided=len(chosen) - len(decided),
@@ -195,11 +211,19 @@ def print_table(results: list) -> None:
             f"{_rate_text(r, 'catch'):<20} {_rate_text(r, 'other_stop'):<20} {lat:>18}"
         )
     print("oranlar: x/n %oran [%95 Wilson]; belirsiz etiketler ve karar verilmeyenler oranlara girmez")
+    for r in results:
+        if r["subset"] == "all" and r["n_labels_missing"]:
+            print(
+                f"UYARI: {r['strategy']} W{r['applied_window_ms']}: tekrarda SPEAK satırı olmayan "
+                f"{r['n_labels_missing']} etiketli örnek: {r['labels_missing']}"
+            )
 
 
 def write_results(results: list, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    fields = list(CONFIG_KEYS) + ["subset", "n_labeled", "n_decided", "n_undecided", "n_truncated"]
+    fields = list(CONFIG_KEYS) + [
+        "subset", "n_labeled", "n_decided", "n_undecided", "n_truncated", "n_labels_missing", "labels_missing"
+    ]
     for name, _, _ in RATES:
         fields += [f"{name}_x", f"{name}_n", f"{name}_rate", f"{name}_ci_low", f"{name}_ci_high"]
     fields += ["latency_n", "latency_median_ms", "latency_p95_ms"]
