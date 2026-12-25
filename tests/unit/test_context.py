@@ -71,6 +71,28 @@ class TestIsQuestion(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertFalse(is_question(text))
 
+    def test_exclamations_with_ne_are_not_questions(self):
+        for text in (
+            "Ne yazık ki yarın gelemem.",
+            "Ne güzel, sonuçlarınız normal.",
+            "Ne hoş bir haber",
+            "Ne mutlu size!",
+            "Ne kadar güzel bir gün!",
+            "Ne o ne bu, ikisi de olmaz.",
+            "Ne ilaç ne de diyet işe yaradı.",
+        ):
+            with self.subTest(text=text):
+                self.assertFalse(is_question(text))
+        for text in (
+            "Ne zaman gelirsiniz",
+            "Ne kadar sürer",
+            "Ne yazık ki gelemem, siz gelebilir misiniz",  # soru eki hâlâ soru
+            "Ne güzel, peki ne zaman başlıyoruz?",
+            "Şikayetiniz ne",
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(is_question(text))
+
     def test_example_count(self):
         self.assertGreaterEqual(len(QUESTIONS) + len(NOT_QUESTIONS), 20)
 
