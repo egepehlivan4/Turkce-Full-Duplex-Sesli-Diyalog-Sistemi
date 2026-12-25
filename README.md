@@ -141,10 +141,12 @@ modules/controller.py`) — `main.py` ile aynı işi yapar.
 
 ### Web arayüzü: `python app.py`
 
-Sunum için yerel web arayüzü (Türkçe, açık tema, projektörde okunaklı;
-1280x720 ve 1920x1080'de taşma yok). Yeni bağımlılık yok: standart
-kütüphane HTTP sunucusu + SSE, düz HTML/CSS/JS; CDN ve internet
-kullanılmaz. `main.py` aynen çalışmaya devam eder.
+Sunum için yerel web arayüzü (Türkçe; görünüm `docs/tasarim/tasarim-ornegi.html`
+örneğine göre: koyu sahne, büyük durum yazısı, iki şeritli dalga; 1280x720
+ve 1920x1080'de taşma yok). Yeni bağımlılık yok: standart kütüphane HTTP
+sunucusu + SSE, düz HTML/CSS/JS; CDN ve internet kullanılmaz. Yazı tipi
+Archivo yerel: `ui/static/fonts/` (SIL Open Font License, `OFL.txt`).
+`main.py` aynen çalışmaya devam eder.
 
 ```bash
 python app.py                                  # canlı: modelleri yükler, tarayıcıyı açar (kulaklık takın)
@@ -156,24 +158,28 @@ python app.py --port 8800 --tarayici-acma      # başka port, tarayıcıyı kend
 Ekranlar:
 
 - **Canlı.** Gösterilenler:
-  - durum (○ Dinliyor / ◐ Düşünüyor / ■ Konuşuyor; yazı ve simge, renk tek başına anlam taşımaz)
-  - Başlat / Bitir ve yöntem seçimi (Y1, Y2, Y3, Y5). Modeller açılışta bir kez yüklenir; yöntem yeni oturumla değişir, model yeniden yüklenmez.
-  - kullanıcı ve asistan için iki şeritli akan zaman çizelgesi (son 30 sn), üzerinde "▼ kesildi", "▼ iptal" (asistan sesi başlamadan) ve "▷ devam" işaretleri
-  - altyazı gibi büyük konuşma metni
-  - son karar kartı: üç sınıfın olasılığı, eşik, karar anında duyulan metin, karar ve gecikme. Y1/Y2'de olasılık gösterilmez.
+  - büyük durum yazısı (Dinliyor / Düşünüyor / Konuşuyor; asistan konuşurken kullanıcı da konuşuyorsa "ve aynı anda dinliyor")
+  - akan dalga (son 13 sn): üstte kullanıcı (mikrofon), altta asistan (hoparlör). Seviyeler GERÇEK: 20 ms'lik RMS (dB). Ayrı bir arayüz thread'i (`ui/levels.py` `LiveLevels`) kayıtçının zaten tuttuğu ses parçalarını kilitsiz okur, 100 ms'de bir yayınlar; karar thread'i beklemez. Görsel ölçek: gürültü tabanı (+6 dB) sıfır, oturumun tepe seviyesi bir; sessizlik yalnızca ince taban çizgisi olarak görünür.
+  - loglardan: konuşma sözleri, kullanıcı ve asistanın aynı anda konuştuğu anlar (çakışma bandı), "Sustu" (söz kesme), "Devam etti" (geri bildirim sayıldı) ve kısa gri çizgi (asistan sesi başlamadan iptal). Art arda gelen etiketler ayrı satıra iner, sığmayan yazısız kalır.
+  - Başlat / Bitir ve yöntem seçimi (Y1, Y2, Y3, Y5). Modeller açılışta bir kez yüklenir; yöntem yeni oturumla değişir. Modeli olmayan yöntem üstü çizili ve seçilemez.
+  - konuşma metni ve son karar: Y3/Y5'te söz kesme olasılığı ve eşik; Y1/Y2'de olasılık yerine kuralın nedeni ("Ses 640 ms sürdü, eşik 600 ms"); karar süresi (hedef 750 ms).
 
-  Model notu ("demo: tek konuşmacı") her zaman görünür. Ollama kapalıysa "Yeniden dene" düğmesi çıkar; mikrofon açılamıyor ya da yalnızca sıfır geliyorsa (izin yok) ayrı bir mesaj gösterilir. Y3/Y5 modeli yoksa o yöntemler seçilemez. Ses çıkışı kulaklık gibi görünmüyorsa uyarı verilir.
-- **Oturumlar.** `results/sessions/` altındaki kayıtlı bir oturumun aynı çizelgesi gösterilir. Ses kayıtla eşzamanlı oynar (oynatma çizgisi). Çizelgede bir ana tıklanınca ses o andan çalar. Karar tablosu da buradadır. Doğrudan bağlantı: `#oturumlar/<oturum>`.
+  Uyarılar (Ollama kapalı, mikrofon izni, model yok, kulaklık) sahnenin üstünde tek satırdır: ne oldu, ne yapmalı, varsa tek düğme ("Yeniden dene"); teknik ayrıntı "Ayrıntı"nın içinde. Birden fazlaysa en önemlisi görünür, diğerleri "N uyarı daha" ile açılır. Kırmızı yalnızca hata ve yanlış karar içindir.
+- **Oturumlar.** Tarihe göre liste; seçilen oturumun tamamının dalgası (WAV'ın iki kanalından, `/api/seviye`). Ses dalgayla eşzamanlı oynar. Bir ana tıklanınca ya da dalga odaktayken ok tuşlarıyla (5 sn) o andan dinlenir; boşluk oynatır/duraklatır. Karar tablosu (satıra tıklayınca o andan dinlenir). WAV'ı olmayan eski oturumda düz bloklar ve "ses yok" çizilir. Doğrudan bağlantı: `#oturumlar/<oturum>`.
 - **Karşılaştırma.** Kaynaklar `tools/compare_methods.py` çıktıları (`results/compare/<ad>_samples.csv`, `<ad>.csv`, `<ad>.md`) ve `tools/evaluate.py` çıktısı (`results/eval/evaluation.csv`). Gösterilenler:
-  - aynı kayıtta konuşma başına etiket, karar anındaki metin ve Y1/Y2/Y3/Y5/Y4 kararları alt alta (✓/✗; Y3/Y5 için P(söz kesme) / eşik)
-  - ölçümler x/n (oran) ve %95 Wilson güven aralığıyla
+  - her kayıt için matris: konuşmalar (geri bildirim / söz kesme), karar anında duyulan söz, her yöntemin kararı (Sustu / Devam; yanlışsa kırmızı) ve o kayıttaki x/n
+  - tüm kayıtlar birlikte: x/n büyük, araçların yazdığı %95 Wilson güven aralığı altında küçük; çevrimdışı tekrar (Y1/Y2) tablosu
+  - pencere (300/500/750 ms) ve model seçimi; canlıda seçili yöntemin satırı vurgulu
 
-  Değerler araçların yazdığı gibidir, yeniden hesaplanmaz. Veri uyarısı her tabloda görünür.
+  Değerler araçların yazdığı gibidir, yeniden hesaplanmaz. Veri uyarısı bir kez, başlığın yanında yazar.
+
+Deney (katılımcı) ekranı yoktur.
 
 Yedek sunum modu (`--oynat`) mikrofon, hoparlör, Ollama, whisper, torch
 ve sınıflandırıcı modelini yüklemez. Kaydın olayları özgün zamanlamasıyla
 aynı ekrana akar ve üstte "Kayıttan oynatılıyor" yazar. Ses tarayıcıda
-oturumun WAV'ından çalar; WAV yoksa yalnızca çizelge ve metinler akar.
+oturumun WAV'ından çalar, dalga WAV'ın iki kanalından çizilir; WAV yoksa
+yalnızca bloklar ve metinler akar.
 
 Güvenlik ve eşzamanlılık:
 
@@ -183,15 +189,15 @@ Güvenlik ve eşzamanlılık:
 - Olaylar `SessionLogger` dinleyicisinden sınırlı bir kuyruğa (`ui/events.py`) `put_nowait` ile gider. Tarayıcı yavaşsa olay atılır ve sayfada "… olay gösterilmedi" yazar. Ses ve karar thread'leri asla beklemez.
 - Karar mantığı kopyalanmaz: canlı ekran `Controller`'ın kendi log olaylarını gösterir.
 
-Ölçülen (sahte donanım, gerçek zamanlı tempo, 10 tekrar, M4;
-`cd tests/unit && python ui_latency_bench.py 10`):
+Ölçülen (sahte donanım, gerçek zamanlı tempo, 10 tekrar, M4; arayüz açık
+modlarda canlı seviye thread'i de çalışır; `cd tests/unit && python ui_latency_bench.py 10`):
 
 | mod | gecikme medyan (ms) | gecikme en çok (ms) | kuyruk medyan (ms) | atılan olay |
 |---|---|---|---|---|
-| arayüz kapalı | 863 | 990 | 0,13 | 0 |
-| arayüz açık, tarayıcı yok | 873 | 948 | 0,15 | 0 |
-| okumayan (takılı) tarayıcı | 862 | 927 | 0,16 | 310 |
-| gerçek SSE istemcisi | 867 | 912 | 0,14 | 0 |
+| arayüz kapalı | 846,5 | 859,6 | 0,15 | 0 |
+| arayüz açık, tarayıcı yok | 838,7 | 853,0 | 0,17 | 0 |
+| okumayan (takılı) tarayıcı | 849,0 | 856,4 | 0,16 | 558 |
+| gerçek SSE istemcisi | 850,4 | 865,0 | 0,18 | 0 |
 
 Fark gürültü içindedir. Mutlak değer canlıdan yüksektir, çünkü sahte
 mikrofon `sleep` ile tempo tutar.
