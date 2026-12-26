@@ -772,6 +772,12 @@ içindir). Öne çıkan değişkenler:
 | `ASR_CPU_THREADS` | `4` | Whisper modeline verilen CPU thread sayısı. |
 | `ASR_PARTIAL_INTERVAL_MS` | `500` | Konuşma sürerken kaç ms'de bir yeni ara metin üretilir. |
 | `ASR_PARTIAL_MAX_NEW_TOKENS` | `16` | Ara metin ve karar tiny'sinin en fazla token sayısı ("Hıhıhı..." döngüsünü keser; final'e uygulanmaz). `0`: sınır yok. |
+| `DATA_DIR` | `data` | Veri hattının klasörü (`sources.csv`, ham ses, ara çıktılar). Ses ve metin git DIŞI. |
+| `DATA_DIARIZATION_MODEL` | `pyannote/speaker-diarization-community-1` | Konuşmacı ayrıştırma hattı (yalnızca `--backend real`; Hugging Face'te koşullu erişim). |
+| `DATA_ASR_MODEL` | `small` | Veri hattında kelime zaman damgalı metin (faster-whisper). |
+| `DATA_HF_TOKEN_ENV` | `HF_TOKEN` | Hugging Face anahtarının OKUNDUĞU ortam değişkeninin adı (anahtarın kendisi `.env`'e yazılmamalı). |
+| `CLOUD_CHECK_ENABLED` | `0` | Bulut ikinci kontrolünde gönderime izin (yine de `--send` ve sağlayıcı gerekir; varsayılan kuru çalıştırma). |
+| `CLOUD_PRICE_IN_PER_M` / `CLOUD_PRICE_OUT_PER_M` | `0` | Tahmini maliyet için 1M girdi/çıktı token fiyatı (0: girilmedi). |
 | `ASR_PREROLL_MS` | `500` | VAD'ın geç bildirdiği konuşma başlarını telafi eden sürekli ses tamponu. |
 | `LLM_BASE_URL` | `http://localhost:11434` | Ollama sunucu adresi. |
 | `LLM_MODEL` | `gemma3:4b` | Canlı diyalogda kullanılan model. |
@@ -857,7 +863,184 @@ içindir). Öne çıkan değişkenler:
 
 ---
 
+## 10. Doğal veri hattı (`data_pipeline/`, İP1)
+
+Herkese açık Türkçe konuşmalardan otomatik etiketli eğitim verisi ve elle
+doğrulanacak test kümesi adaylarını üretir. Canlı sistemden ayrıdır: ayrı
+bağımlılıklar (`data_pipeline/requirements-data.txt`), ayrı klasör (`DATA_DIR`).
+Model/ağ isteyen her parça (pyannote, faster-whisper, silero/tiny, bulut dil
+modeli) bir arayüzün arkasındadır ve sahte sürümü vardır (`--backend fake`):
+testler ve yapay deneme model indirmez, Hugging Face'e girmez, API çağırmaz.
+
+### Sıfırdan kurulum
+
+```bash
+git clone <depo> && cd Turkce-Full-Duplex-Sesli-Diyalog-Sistemi
+python -m venv .venv-data
+source .venv-data/bin/activate            # Windows: .venv-data\Scripts\activate
+pip install -r requirements.txt -r data_pipeline/requirements-data.txt
+# İsteğe bağlı: WAV dışı biçimler (mp3, m4a) için sistemde ffmpeg
+# Gerçek konuşmacı ayrıştırma için (YALNIZCA --backend real):
+#   1) huggingface.co'da DATA_DIARIZATION_MODEL modelinin kullanım koşullarını kabul edin
+#   2) okuma anahtarını ortam değişkenine koyun:  export HF_TOKEN=...   (Windows: $env:HF_TOKEN="...")
+#      Anahtar .env'e ya da depoya YAZILMAZ; kod yalnızca DATA_HF_TOKEN_ENV'in adını verdiği değişkeni okur.
+```
+
+`requirements-data.txt` bu makinede kurulup denenmedi (ağdan paket indirmek bu
+çalışmanın kapsamı dışındaydı); pyannote 4.x ile torch<2.16'nın birlikte
+çözülüp çözülmediği ilk kurulumda kontrol edilmeli.
+
+### Klasör düzeni (`data/`, git dışında; yalnızca `data/sources.csv` ve `data/prompts/` izlenir)
+
+```
+data/sources.csv            kaynak listesi (şablon: data_pipeline/sources.example.csv)
+data/raw/                   yerel ses dosyaları (İNDİRİCİ YOK: elle konur)
+data/work/<kaynak>/         audio.wav, diarization.json, candidates.json, transcript.json,
+                            labels_auto.json, vad.json, features.json
+data/datasets/<ad>/         dataset.csv, build.json (train_classifier biçimi), audit.md/json
+data/splits/<ad>.json       bölme planı     data/labels/  elle etiketler, kappa
+data/cloud/<çalışma>/       requests.jsonl (kuru çalıştırma), estimate.json, review_priority.csv
+data/share/<ad>.csv         paylaşım (bağlantı + zaman + etiket)    data/pilot/  pilot raporu
+```
+
+`sources.csv` sütunları: `source_id, url, kind, license, permission,
+local_path, channels, notes`. **`permission` (izin durumu) boşsa ya da
+red/beklemede/bilinmiyor ise kaynak hiçbir adımda işlenmez.** `channels`:
+konuşmacı başına ayrı kanal dosyaları (`;` ile), varsa pilot karşılaştırma yapılır.
+
+### Akış
+
+Her adım ayrı komuttur, tüm izinli kaynaklarda çalışır, hazır olanı atlar
+(çıktıdaki girdi parmak izi); yarıda kalırsa aynı komut kaldığı kaynaktan
+devam eder. Kod değişince eski çıktıyı yenilemek için `--force`.
+
+```bash
+python -m data_pipeline prepare                     # 16 kHz mono (+ ayrı kanallar)
+python -m data_pipeline diarize --backend real      # pyannote 4.x, EXCLUSIVE OLMAYAN çıktı
+python -m data_pipeline candidates                  # örtüşme + ana konuşmacının kısa duraksaması
+python -m data_pipeline transcribe --backend real   # kelime zaman damgalı metin (DATA_ASR_MODEL)
+python -m data_pipeline autolabel                   # zayıf denetim (aşağıda)
+python -m data_pipeline features --backend real     # canlıyla AYNI özellik kodu
+python -m data_pipeline dataset --name dogal1       # + kestirme denetimi (audit.md)
+python tools/train_classifier.py --from-dataset data/datasets/dogal1   # eğitim (ayrı, torch'suz süreç)
+python -m data_pipeline split --name b1             # kaynak bazında bölme, test koşulları
+python -m data_pipeline label --labeler ege --split b1     # kör elle etiketleme (test örnekleri)
+python -m data_pipeline kappa --labelers ege ortak  # >= 100 ortak örnek
+python -m data_pipeline dataset --name test1 --labels ege --split b1 --part test
+python -m data_pipeline cloud --run r1              # KURU ÇALIŞTIRMA: gidecek metin dosyaya, maliyet tahmini
+python -m data_pipeline cloud-compare --run r1      # (yanıt varsa) anlaşmazlıklar öncelikli liste
+python -m data_pipeline share --name paylasim1 --labels ege
+python -m data_pipeline pilot --backend real        # ayrı kanallı kaynakta temiz x karışık
+```
+
+- **Otomatik etiket** (`autolabel.py`; etiket geleceğe bakabilir): ilk konuşan
+  sürdürürse `backchannel`, söz geçerse (dinleyici ana konuşmacının son
+  sesinden sonra >= 1 sn konuşur) `interruption`; `other` için dinleyici
+  parçasının metni BOŞ **ve** `no_speech_prob >= 0,6` birlikte gerekir (yüksek
+  olasılık tek başına yetmez; metin boş/olasılık düşükse `unclear`).
+  `backchannel`'da > 1 sn örtüşme ya da >= 6 dB enerji artışı `suspicious`:
+  eğitimde ağırlık 0,5, öncelikli incelenir. Karışık seste örtüşmede ana
+  konuşmacının sözleri de dinleyici parçasının metnine girer; `other` bu yüzden
+  çoğunlukla duraksama adaylarında çıkar (pilot bunu ölçer).
+- **Özellikler** (`featurize.py`; ASLA geleceğe bakmaz): canlıdaki
+  `DecisionEngine` -> `modules/features.extract`; karar tiny'si canlıdaki
+  `ASR.transcribe_partial`; VAD tüm kayıt boyunca 20 ms akış (nedensel); tiny
+  sonucu sanal saatte `at + 150 ms`'de hazır; bağlam yalnızca onset'e kadar
+  biten kelimelerden (`[onset-8 sn, onset]` sesi ayrıca yazıya dökülür) ve
+  onset'te kırpılmış dönüşlerden. Testle güvence:
+  `test_dp_autolabel_features.TestNoLeak` (kesimden sonraki ses, metin ve
+  dönüşler değişince özellikler aynı). Doğal veri farkı:
+  `ctx_current_is_question` yalnızca söylenen kısımdan (cümlenin tamamı bilinmez).
+  Karışık seste tiny her iki konuşmacıyı da duyar; canlıda mikrofon yalnızca
+  kullanıcıyı duyar (pilot raporu farkı ölçer).
+- **Kestirme denetimi** doğal veride de çalışır (`audit.md`); konum
+  özellikleri burada varsayılan AÇIK, sonuç rapora yazılır
+  (`--exclude-features position` ile dışarıda). Y5 sonucu denetime bakılmadan
+  yorumlanmaz (CLAUDE.md).
+- **Bölme** (`split.py`): test >= 300 örnek; backchannel ve interruption >= 100,
+  other >= 50; kaynak başına test kümesinin en fazla %20'si; ~%70/15/15 kaynak
+  bazında, aynı kaynak iki bölümde yok. Koşul sağlanmazsa eksikler yazılır,
+  çıkış kodu 1; **gevşetilmez**. %20 sınırı testte en az 5 kaynak ister; az
+  kaynakta test payı %15'i aşar (uyarı).
+- **Elle etiketleme**: mevcut araç (`tools/label_session.label_loop`); otomatik
+  etiket/şüpheli dosyası okunmaz, gösterilmez. Etiket niyete ve bağlama göre;
+  karar verilemeyen `x` (belirsiz) değerlendirme dışı; büyük harf = şüpheli.
+- **Bulut ikinci kontrol** (`cloud_check.py`): sağlayıcıdan bağımsız `Provider`
+  arayüzü; bu depoda gerçek sağlayıcı YOK. Ses ve otomatik etiket gitmez;
+  metinden kişi adı, telefon, e-posta, adres çıkarılır (`redact.py`;
+  cümle başındaki, listede olmayan ekli olmayan ad kaçabilir: `requests.jsonl`
+  göndermeden önce okunmalı). Gönderim `CLOUD_CHECK_ENABLED=1` + `--send` +
+  kayıtlı sağlayıcı ister ve etik kurul/kurum veri işleme koşullarına bağlıdır.
+- **Paylaşım** (`share.py`): yalnızca `url, start_s, end_s, label`; doğrulayıcı
+  ses baytı, fazla sütun ya da yazıya dökülmüş metinden ardışık iki kelime
+  bulursa dosyayı siler ve hata verir.
+- **Pilot** (`pilot.py`): ayrı kanallı kayıtta temiz kanallar referans; aday
+  bulma kesinlik/duyarlılığı, W750 özellik farkı, otomatik etiket uyumu (kappa),
+  ölçülen işlem süresinden 20 saat tahmini; elle etiket süresi VARSAYIM (`--label-s`).
+
+### Yapay seslerle uçtan uca deneme
+
+```bash
+python tests/e2e/veri_hatti_yapay.py            # ~75 sn; --keep KLASÖR çıktıları saklar
+```
+
+Harmonik tonlarla iki "konuşmacı" (gerçek konuşma değil), sahte arka uçlar;
+tüm komutlar ayrı süreçte. Bu makinede (20 kaynak x 36 olay) ölçülen:
+otomatik etiket yapay doğrulukla 691/691; bölme `ok: false` (yapay veride
+söz kesme az: test koşulu için tüm kaynaklar gerekti, eğitim boş kaldı:
+eksik olarak yazıldı); kappa 104 ortak örnekte 0,95; pilot kesinlik 1,00,
+duyarlılık 0,96; paylaşım doğrulandı. Bu sayılar yalnızca hattın çalıştığını
+gösterir, gerçek veride başarım değildir.
+
+## 11. Lisans seçenekleri ve uyum (karar verilmedi)
+
+Depoda henüz `LICENSE` dosyası **yok**; lisans proje ekibinin kararıdır. Aşağıda
+seçenekler ve bilinen kısıtlar listelenir; hukuki görüş değildir.
+
+**Bağımlılıklar** (lisans: kurulu paketin meta verisinden, bu makinede okundu;
+`*` ile işaretliler kurulu değil, doğrulanmadı):
+
+| paket | sürüm | lisans | not |
+|---|---|---|---|
+| piper-tts | 1.9.2 | **GPL-3.0-or-later** | `modules/tts.py` içe aktarır: dağıtılan bütün için en kısıtlayıcı |
+| faster-whisper | 1.2.1 | MIT | |
+| ctranslate2 | 4.9.4 | MIT | |
+| silero-vad | 6.3 | MIT | |
+| torch | 2.15.0 | BSD-3-Clause ve diğer izin verici | |
+| lightgbm | 4.7.0 | MIT | |
+| numpy / scipy | 2.5.5 / 1.18.1 | BSD | |
+| sounddevice | 0.5.6 | MIT | |
+| requests | 2.34.2 | Apache-2.0 | |
+| cryptography | 51.0.1 | Apache-2.0 OR BSD-3-Clause | |
+| matplotlib | 3.11.2 | PSF tabanlı (matplotlib lisansı) | |
+| pyannote.audio* | 4.x | doğrulanmadı (PyPI'de kontrol edin) | yalnızca veri hattı |
+
+**Modeller ve diğer varlıklar** (bu makinede lisans dosyası YOK; hepsi doğrulanmalı):
+
+| varlık | kullanım | durum |
+|---|---|---|
+| Whisper tiny/small (Systran faster-whisper dönüşümü) | ASR | model kartında kontrol edilmeli |
+| tr_TR-dfki-medium (piper sesi, `dataset: dfki`) | TTS | ses ve eğitim verisinin lisansı kontrol edilmeli |
+| gemma3:4b (Ollama) | LLM | Gemma kullanım koşulları (OSI lisansı değil); dağıtım ve kullanım kısıtları okunmalı |
+| pyannote ayrıştırma hattı (`DATA_DIARIZATION_MODEL`) | veri hattı | Hugging Face'te koşullu erişim; model lisansı sayfasında kontrol edilmeli |
+| Archivo yazı tipi | arayüz | SIL OFL 1.1 (`ui/static/fonts/OFL.txt`) |
+
+**Kod için seçenekler**:
+
+| seçenek | ne sağlar | dikkat |
+|---|---|---|
+| GPL-3.0-or-later | piper-tts ile en açık uyum | türev çalışmalar da GPL olur |
+| MIT ya da Apache-2.0 (Apache: patent maddesi) | yeniden kullanım kolay | piper-tts GPL olduğu için birlikte dağıtılan bütün GPL koşullarına girebilir; seçenekler: TTS'i ayrı/isteğe bağlı bileşen yapmak, başka TTS, ya da bu riski hukuki görüşle netleştirmek |
+| Karar modülünü ayrı lisanslamak | `modules/decision.py`, `features.py`, `tree_model.py` piper'a bağlı değil | dosya bazında lisans başlıkları ve ayrı paketleme gerekir |
+
+**Veri ve model çıktıları**: paylaşım CSV'si (bağlantı + zaman + etiket) için
+CC-BY-4.0 ya da CC0 seçenekleri; ses/metin dağıtılmaz. Herkese açık yayınlardan
+eğitilen model ağırlıklarının paylaşımı kaynakların kullanım koşullarına ve
+etik kurul kararına bağlıdır. Model açıklama şablonu: `docs/model-karti-sablonu.md`.
+
 ## Kontrol listesi (bu README için doğrulanan komutlar/dosyalar)
+
+- Bölüm 10 komutları: `data_pipeline/__main__.py` argparse tanımlarından; tümü `tests/e2e/veri_hatti_yapay.py` ile yapay veride (sahte arka uç) bu makinede çalıştırıldı. `--backend real` yolları ÇALIŞTIRILMADI (model indirme yok). Bölüm 11 paket lisansları `importlib.metadata` ile kurulu paketlerden okundu.
 
 - `python -m venv .venv`, `source .venv/bin/activate`, `.venv\Scripts\activate`, `pip install -r requirements.txt` — standart venv adımları.
 - `cp .env.example .env` / `copy .env.example .env` — dosya gerçekten var (`.env.example`).
