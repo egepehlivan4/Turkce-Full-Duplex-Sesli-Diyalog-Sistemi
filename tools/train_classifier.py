@@ -114,6 +114,19 @@ def lightgbm():
 # --- veri ------------------------------------------------------------------
 
 
+def resolve_exclude(choice: list, samples: list) -> tuple:
+    """--exclude-features: "auto" -> yönergeli veride (en az bir örnek yönerge
+    türlü; cue_type) ("position",), yoksa (); "none" -> (); diğerleri aynen."""
+    if "none" in choice:
+        if len(choice) > 1:
+            raise SystemExit("--exclude-features none başka grupla birlikte verilemez")
+        return ()
+    groups = [g for g in choice if g != "auto"]
+    if "auto" in choice and any(s.get("cue_type") for s in samples):
+        groups.append("position")  # yönerge planı konumu türe bağlayabilir (20261225_215525)
+    return tuple(dict.fromkeys(groups))
+
+
 def load_cue_types(files: list) -> dict:
     out = {}
     for path in files:
@@ -454,8 +467,10 @@ def warn_banner(warnings: list) -> None:
 
 def train(samples: list, skipped: Counter, out_dir: Path, seed: int = SEED, target: float = TARGET_CATCH,
           rounds: int = NUM_ROUNDS, settings: dict | None = None, write_data: bool = True,
-          variants=("full",)) -> dict:
-    """LOSO + son modeller (LightGBM; torch'suz süreçte)."""
+          variants=("full",), exclude=()) -> dict:
+    """LOSO + son modeller (LightGBM; torch'suz süreçte). exclude: tüm
+    modellerden çıkarılan özellik grupları (ör. yönergeli veride "position")."""
+    variants = tuple(v for v in variants if v == "full" or v[3:] not in exclude)  # zaten çıkarılmış grup varyantı yok
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     summary = data_summary(samples, skipped)
@@ -473,7 +488,7 @@ def train(samples: list, skipped: Counter, out_dir: Path, seed: int = SEED, targ
         part = [s for s in samples if s["window_ms"] == w and SUBSETS[subset](s)]
         if not part:
             continue
-        names = ft.variant_features(name, variant)
+        names = ft.variant_features(name, variant, exclude)
         fold_rows = loso(part, names, seed, target, rounds)
         oof_rows.extend(dict(r, set=name, variant=variant, subset=subset) for r in fold_rows)
         X, y = _xy(part, names)
@@ -518,6 +533,8 @@ def train(samples: list, skipped: Counter, out_dir: Path, seed: int = SEED, targ
         "seed": seed,
         "target_catch": target,
         "variants": list(variants),
+        "excluded_groups": list(exclude),
+        "excluded_features": [n for g in exclude for n in ft.DROP_GROUPS[g]],
         "subsets": list(SUBSETS),
         "settings": settings or {},
         "note": DEMO_NOTE if (settings or {}).get("demo") else None,
@@ -553,6 +570,8 @@ def write_demo_info(out_dir: Path, meta: dict) -> None:
 
 def print_training(meta: dict, oof_rows_path: Path) -> None:
     d = meta["data"]
+    if meta.get("excluded_groups"):
+        print(f"tüm modellerden çıkarılan özellikler: {', '.join(meta['excluded_features'])}")
     print(f"örnek: {d['n_utterances']} konuşma, {len(d['sessions'])} oturum; etiket {d['labels']}; atlanan {d['skipped']}")
     for w, feats in (meta.get("shortcut_audit") or {}).items():
         print(f"kestirme denetimi W{w} (bağlam özelliği tek başına, AUC): "
@@ -607,6 +626,9 @@ def build_parser() -> argparse.ArgumentParser:
                     help="yalnızca dataset.csv + build.json yaz (eğitme); ör. başka oturumlarda denemek için")
     ap.add_argument("--suspicious-weight", type=float, default=SUSPICIOUS_WEIGHT,
                     help="etiketleyicinin şüpheli işaretlediği örneklerin ağırlığı (0-1; 1 = fark yok)")
+    ap.add_argument("--exclude-features", nargs="+", default=["auto"], choices=["auto", "none", *sorted(ft.DROP_GROUPS)],
+                    help="TÜM modellerden çıkarılan gruplar. auto (varsayılan): yönergeli veride (cue_type'lı "
+                         "etiketler) 'position', doğal veride hiçbiri; none: hiçbiri")
     ap.add_argument("--from-dataset", type=Path, default=None,
                     help="(iç kullanım) bu klasördeki dataset.csv + build.json ile yalnızca eğit")
     return ap
@@ -617,8 +639,9 @@ def train_from_dataset(model_dir: Path, seed: int, target: float, rounds: int, d
     build = json.loads((model_dir / "build.json").read_text(encoding="utf-8"))
     samples = read_dataset(model_dir / "dataset.csv")
     variants = ("full",) + tuple(f"no_{g}" for g in drop)
+    exclude = tuple(build["settings"].get("exclude_features") or ())
     meta = train(samples, Counter(build["skipped"]), model_dir, seed, target, rounds, build["settings"],
-                 write_data=False, variants=variants)
+                 write_data=False, variants=variants, exclude=exclude)
     print_training(meta, model_dir / "oof.csv")
     warn_banner(meta["warnings"])
     print(f"model: {model_dir}")
@@ -665,7 +688,8 @@ def main(argv=None, vad_factory=None, model_asr=None) -> dict:
     out_dir = Path(args.out) / args.name
     settings = {"sessions": sorted({s["session"] for s in samples}), "excluded": excluded,
                 "excluded_small": small, "min_session_samples": args.min_session_samples,
-                "drop_features": args.drop_features, "demo": args.demo, "labeler": args.labeler, "asr": args.asr,
+                "drop_features": args.drop_features, "exclude_features": list(resolve_exclude(args.exclude_features, samples)),
+                "demo": args.demo, "labeler": args.labeler, "asr": args.asr,
                 "asr_latency_ms": args.asr_latency_ms, "replay_strategy": "never",
                 "suspicious_weight": args.suspicious_weight,
                 "n_suspicious": sum(1 for s in samples if s.get("weight", 1.0) != 1.0 and s["window_ms"] == samples[0]["window_ms"]),

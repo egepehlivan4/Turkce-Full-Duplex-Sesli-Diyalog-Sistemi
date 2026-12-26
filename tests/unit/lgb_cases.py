@@ -121,6 +121,22 @@ class TestSampleWeight(unittest.TestCase):
             self.assertEqual({r["weight"] for r in tc.read_dataset(Path(tmp) / "d.csv")}, {0.5})
 
 
+class TestExcludeTraining(unittest.TestCase):
+    def test_excluded_groups_absent_from_every_model(self):
+        samples = synthetic_samples()
+        with tempfile.TemporaryDirectory() as tmp:
+            meta, _ = _quiet(tc.train, samples, Counter(), Path(tmp), seed=0, rounds=10,
+                             variants=("full", "no_energy", "no_position"), exclude=("position",))
+            self.assertEqual(meta["variants"], ["full", "no_energy"])  # no_position zaten çıkarılmış
+            self.assertEqual(meta["excluded_features"], list(ft.DROP_GROUPS["position"]))
+            for info in meta["models"].values():
+                self.assertFalse(set(info["features"]) & set(ft.DROP_GROUPS["position"]), info)
+            from modules.tree_model import load_model_dir
+
+            _, models = load_model_dir(Path(tmp), "y5")  # meta kontrolü dışlamayı tanır
+            self.assertNotIn("ctx_spoken_words", models[750.0][2])
+
+
 class TestTrainAndLoad(unittest.TestCase):
     def test_train_save_load_deterministic(self):
         samples = synthetic_samples()

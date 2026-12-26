@@ -71,13 +71,23 @@ CONTEXT = (
 )
 FEATURE_SETS = {"y3": ACOUSTIC + ASR, "y5": ACOUSTIC + ASR + CONTEXT}
 # --drop-features ile çıkarılabilen gruplar (ör. "energy": modelin yalnızca
-# ses seviyesini ezberleyip ezberlemediğini görmek için).
-DROP_GROUPS = {"energy": ("energy_mean_db", "energy_max_db", "energy_slope_db_s")}
+# ses seviyesini ezberleyip ezberlemediğini görmek için). "position": tepkinin
+# cümle içindeki yeri; yönergeli veride yönerge planı türü ele verebildiği için
+# (20261225_215525) orada varsayılan dışarıda (train_classifier --exclude-features),
+# doğal veride kullanılır. Özellikler HESAPLANMAYA devam eder.
+DROP_GROUPS = {
+    "energy": ("energy_mean_db", "energy_max_db", "energy_slope_db_s"),
+    "position": ("ctx_spoken_words", "ctx_ms_since_sentence_start"),
+}
 
 
-def variant_features(feature_set: str, variant: str = "full") -> tuple:
-    """"full" ya da "no_<grup>" (DROP_GROUPS) için özellik listesi."""
-    names = FEATURE_SETS[feature_set]
+def variant_features(feature_set: str, variant: str = "full", exclude=()) -> tuple:
+    """"full" ya da "no_<grup>" (DROP_GROUPS) için özellik listesi; exclude:
+    modelin tüm varyantlarından çıkarılan gruplar (meta.json excluded_groups)."""
+    unknown = [g for g in exclude if g not in DROP_GROUPS]
+    if unknown:
+        raise ValueError(f"bilinmeyen özellik grubu: {unknown}")
+    names = tuple(n for n in FEATURE_SETS[feature_set] if not any(n in DROP_GROUPS[g] for g in exclude))
     if variant == "full":
         return names
     group = variant[3:] if variant.startswith("no_") else None

@@ -44,7 +44,7 @@ def synthetic_samples(n_sessions=4, per_class=8, seed=0, windows=(300.0, 500.0, 
 
 
 def write_handmade_model(model_dir, threshold=0.5, voiced_split=400.0, windows=(300.0, 500.0, 750.0), note=None,
-                         variants=("full",)):
+                         variants=("full",), exclude=()):
     """lightgbm'siz model klasörü: interruption skoru voiced_ms > voiced_split ise
     yüksek; Y5'te ayrıca ctx_prev_is_question = 1 skoru artırır (NaN: sol/düşük)."""
     import json
@@ -62,7 +62,7 @@ def write_handmade_model(model_dir, threshold=0.5, voiced_split=400.0, windows=(
     models = {}
     for name in ("y3", "y5"):
         for variant in variants:
-            names = list(ft.variant_features(name, variant))
+            names = list(ft.variant_features(name, variant, exclude))
             trees = [stump(names, 1, "voiced_ms", voiced_split, -2.0, 2.0), stump(names, 0, "lex_onay", 0.5, 0.0, 1.5)]
             if name == "y5":
                 trees.append(stump(names, 1, "ctx_prev_is_question", 0.5, 0.0, 1.0))
@@ -78,6 +78,7 @@ def write_handmade_model(model_dir, threshold=0.5, voiced_split=400.0, windows=(
     meta = {"feature_version": ft.FEATURE_VERSION, "feature_signature": ft.feature_signature(),
             "feature_sets": {k: list(v) for k, v in ft.FEATURE_SETS.items()}, "classes": list(CLASSES),
             "target_catch": 0.85, "models": models, "note": note, "variants": list(variants), "subsets": ["all"],
+            "excluded_groups": list(exclude),
             "data": {"n_utterances": 0, "sessions": {}, "labels": {}, "cue_types": {}}}
     (model_dir / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
     return model_dir
