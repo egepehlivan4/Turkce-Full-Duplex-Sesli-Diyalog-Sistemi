@@ -71,6 +71,56 @@ class TestPlayback(unittest.TestCase):
             with self.assertRaises(ValueError):
                 PlaybackApp(EventBus(), "s1", speed=0, sessions_dir=d)
 
+    def test_pause_freezes_clock_and_resumes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            make_session(d)
+            bus = EventBus()
+            app = PlaybackApp(bus, "s1", speed=2.0, sessions_dir=d)
+            sub, _ = bus.subscribe()
+            app.start({})
+            time.sleep(0.25)
+            app.stop({})
+            paused = app.clock()
+            self.assertAlmostEqual(paused, 1.5, delta=0.15)
+            time.sleep(0.3)
+            self.assertEqual(app.clock(), paused)  # duraklatınca saat da durur
+            self.assertTrue(app.status({})["oturum"]["duraklatildi"])
+            self.assertEqual(app.start({})["baslangic_s"], paused)  # kaldığı yerden
+            app._thread.join(3)
+            names = []
+            while not sub.queue.empty():
+                names.append(sub.queue.get_nowait()[1]["event"])
+            # tek ui_reset, hiçbir olay kaybolmaz ya da tekrarlanmaz
+            self.assertEqual(names, ["ui_reset", "session_start", "state_change", "tts_start", "session_end"])
+            self.assertFalse(app.status({})["oturum"]["duraklatildi"])
+            self.assertEqual(app.start({})["baslangic_s"], 1.0)  # bittiyse baştan
+            app.stop({})
+            self.assertEqual(app.start({"bastan": True})["baslangic_s"], 1.0)
+            app.stop({})
+
+    def test_select_method_opens_its_recording(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            make_session(d)
+            for name, decision in (("s2", True), ("s3", False)):  # s3 daha yeni ama kararı yok
+                rows = [{"elapsed_s": 0.0, "event": "session_start", "strategy": "vad_only"}]
+                if decision:
+                    rows.append({"elapsed_s": 5.0, "event": "decision", "utt": 1, "decision": "INTERRUPT"})
+                rows.append({"elapsed_s": 9.0, "event": "session_end"})
+                (d / f"{name}.jsonl").write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+            app = PlaybackApp(EventBus(), "s1", sessions_dir=d)
+            self.assertEqual({y["id"]: bool(y["hata"]) for y in app.status({})["yontemler"]},
+                             {"vad_only": False, "duration": True, "acoustic": False, "context": True})
+            app.start({})
+            self.assertEqual(app.select({"yontem": "vad_only"}), {"oturum": "s2"})  # oynarken de geçilir
+            st = app.status({})
+            self.assertEqual((st["oynatilan"], st["oturum"]["yontem"], st["oturum"]["calisiyor"]), ("s2", "vad_only", False))
+            self.assertIsNone(app.clock())
+            with self.assertRaisesRegex(ApiError, "oturum yok"):
+                app.select({"yontem": "context"})
+            self.assertEqual(app.select({"yontem": "acoustic"}), {"oturum": "s1"})
+
     def test_no_heavy_imports(self):
         code = ("import sys, argparse; sys.path.insert(0, '.'); import app; from ui.events import EventBus;"
                 "a = app.build_app(argparse.Namespace(oynat='20261225_225220', hiz=1.0), EventBus());"
