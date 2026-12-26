@@ -107,7 +107,8 @@
 
   /* Başka ekrandayken canlı oturum açık kalırsa üst satırda görünsün. */
   function surenCiz() {
-    $("suren").hidden = !(durum && durum.mod === "canli" && calisiyor() && $("ekran-canli").hidden);
+    // deney açıkken gösterilmez: deney oturumunu yalnızca Deney ekranındaki araştırmacı denetimleri bitirir
+    $("suren").hidden = !(durum && durum.mod === "canli" && calisiyor() && $("ekran-canli").hidden && !SDS.deneyKilit);
     $("suren-bitir").disabled = istekte;
   }
 

@@ -54,7 +54,8 @@
       const t = SDS.oturumTarihi(o.id);
       if (t.gun !== gun) { gun = t.gun; parcalar.push(SDS.el("h2", { metin: gun })); }
       parcalar.push(SDS.el("button", { "data-id": o.id, "aria-current": o.id === secili ? "true" : "false", onclick: () => { location.hash = `oturumlar/${o.id}`; } },
-        SDS.el("b", { metin: t.saat }), SDS.el("span", { metin: SDS.yontemAdi(o.yontem) }),
+        SDS.el("b", { metin: t.saat }),
+        SDS.el("span", { metin: t.kod ? `${t.kod} ${SDS.ASAMALAR[t.asama] || t.asama} · ${SDS.yontem(o.yontem).kod}${o.deney && !o.deney.bitti ? " · eksik" : ""}` : SDS.yontemAdi(o.yontem) }),
         SDS.el("small", { metin: o.ses ? SDS.sa(o.sure_s) : "ses yok" })));
     }
     liste.replaceChildren(...parcalar);
