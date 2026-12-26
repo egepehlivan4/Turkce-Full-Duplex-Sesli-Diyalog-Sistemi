@@ -101,6 +101,26 @@ class TestLoso(unittest.TestCase):
         self.assertNotAlmostEqual(info["threshold"], round(in_sample, 6), places=4)
 
 
+class TestSampleWeight(unittest.TestCase):
+    def test_suspicious_rows_weigh_less(self):
+        """Şüpheli (düşük ağırlıklı) örneklerin etiketi ters olsa da model onlardan az etkilenir."""
+        rng = np.random.default_rng(0)
+        x = rng.normal(size=(120, 1))
+        y = (x[:, 0] > 0).astype(np.int64)  # 0 = backchannel, 1 = interruption
+        flip = rng.random(120) < 0.35  # şüpheli ve ters etiketli
+        y_noisy = np.where(flip, 1 - y, y)
+        sw_low = np.where(flip, 0.05, 1.0)
+        acc = {}
+        for name, w in (("esit", None), ("dusuk", sw_low)):
+            m = tc.fit(x, y_noisy, ["f"], 0, 40, w)
+            acc[name] = float(np.mean(np.argmax(m.predict(x), axis=1) == y))
+        self.assertGreater(acc["dusuk"], acc["esit"])
+        rows = [dict(s, weight=0.5) for s in synthetic_samples()[:3]]
+        with tempfile.TemporaryDirectory() as tmp:
+            tc.write_rows(Path(tmp) / "d.csv", rows, tc.DATASET_META + list(ft.FEATURE_SETS["y5"]))
+            self.assertEqual({r["weight"] for r in tc.read_dataset(Path(tmp) / "d.csv")}, {0.5})
+
+
 class TestTrainAndLoad(unittest.TestCase):
     def test_train_save_load_deterministic(self):
         samples = synthetic_samples()

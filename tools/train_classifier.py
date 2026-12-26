@@ -74,6 +74,8 @@ N_FOLDS = 5
 TARGET_CATCH = 0.85
 NUM_ROUNDS = 100
 SEED = 0
+# Etiketleyicinin 'şüpheli' işaretlediği örneklerin eğitim ağırlığı (label_session: büyük harf B/S/D).
+SUSPICIOUS_WEIGHT = 0.5
 
 
 def lgb_params(seed: int, n_train: int) -> dict:
@@ -121,7 +123,18 @@ def load_cue_types(files: list) -> dict:
     return out
 
 
-def session_samples(session, labels: dict, cue_types: dict, asr, vad_factory, skipped: Counter) -> list:
+def load_suspicious(files: list) -> set:
+    """Herhangi bir etiketleyicinin şüpheli (suspicious=1) işaretlediği (oturum, utt)."""
+    out = set()
+    for path in files:
+        for row in ev.read_csv(path):
+            if str(row.get("suspicious") or "").strip().lower() in ("1", "true", "evet"):
+                out.add((row["session"], int(row["utt"])))
+    return out
+
+
+def session_samples(session, labels: dict, cue_types: dict, asr, vad_factory, skipped: Counter,
+                    weights: dict | None = None) -> list:
     """Bir oturumun etiketli SPEAK konuşmaları x pencereler -> örnekler."""
     import replay_session as rs
 
@@ -162,6 +175,7 @@ def session_samples(session, labels: dict, cue_types: dict, asr, vad_factory, sk
                     "window_ms": float(w),
                     "label": label,
                     "cue_type": cue_types.get(key, ""),
+                    "weight": (weights or {}).get(key, 1.0),
                     "onset_ms": row["onset_ms"],
                     "start_ms": row["start_ms"],
                     "cut_ms": round(snap.end_ms - snap.onset_ms, 1),
@@ -189,18 +203,18 @@ def drop_small_sessions(samples: list, minimum: int) -> tuple:
     return [s for s in samples if s["session"] not in small], small
 
 
-def build_dataset(stems: list, labels: dict, cue_types: dict, asr_factory, vad_factory=None) -> tuple:
+def build_dataset(stems: list, labels: dict, cue_types: dict, asr_factory, vad_factory=None, weights: dict | None = None) -> tuple:
     import replay_session as rs
 
     vad_factory = vad_factory or rs.make_vad
     samples, skipped = [], Counter()
     for stem in stems:
         session = rs.load_session(stem)
-        samples.extend(session_samples(session, labels, cue_types, asr_factory(session), vad_factory, skipped))
+        samples.extend(session_samples(session, labels, cue_types, asr_factory(session), vad_factory, skipped, weights))
     return samples, skipped
 
 
-DATASET_META = ["session", "utt", "window_ms", "label", "cue_type", "onset_ms", "start_ms", "cut_ms", "voiced_ms",
+DATASET_META = ["session", "utt", "window_ms", "label", "cue_type", "weight", "onset_ms", "start_ms", "cut_ms", "voiced_ms",
                 "compute_ms", "ctx_prev_sentence", "ctx_current_spoken", "asr_text", "asr_available"]
 TEXT_COLUMNS = ("ctx_prev_sentence", "ctx_current_spoken", "asr_text")
 
@@ -231,6 +245,7 @@ def read_dataset(path: Path) -> list:
     for row in ev.read_csv(path):
         r = dict(row)
         r["utt"] = int(r["utt"])
+        r["weight"] = float(r.get("weight") or 1.0)  # eski veri: ağırlık yok = 1
         for k in ("window_ms", "onset_ms", "start_ms", "cut_ms", "voiced_ms", "compute_ms") + ft.FEATURE_SETS["y5"]:
             r[k] = float(r[k]) if r[k] not in ("", "nan", None) else math.nan
         out.append(r)
@@ -246,12 +261,26 @@ def _xy(samples: list, names) -> tuple:
     return X, y
 
 
-def fit(X: np.ndarray, y: np.ndarray, names, seed: int, rounds: int = NUM_ROUNDS):
+def _w(samples: list):
+    """Örnek ağırlıkları; hepsi 1 ise None (eski davranış birebir)."""
+    w = np.array([float(s.get("weight", 1.0)) for s in samples], dtype=np.float64)
+    return None if np.all(w == 1.0) else w
+
+
+def _kw(sw, mask=None) -> dict:
+    if sw is None:
+        return {}
+    return {"sample_weight": sw if mask is None else sw[mask]}
+
+
+def fit(X: np.ndarray, y: np.ndarray, names, seed: int, rounds: int = NUM_ROUNDS, sample_weight=None):
+    """sample_weight: örnek ağırlığı (şüpheli etiket düşük); sınıf dengesi ağırlıklı sayımlarla."""
     lgb = lightgbm()
 
-    counts = np.bincount(y, minlength=len(CLASSES)).astype(float)
+    sw = np.ones(len(y)) if sample_weight is None else np.asarray(sample_weight, dtype=np.float64)
+    counts = np.bincount(y, weights=sw, minlength=len(CLASSES)).astype(float)
     present = counts > 0
-    weights = np.where(present[y], len(y) / (present.sum() * counts[y]), 0.0)  # dengeli sınıf ağırlığı
+    weights = sw * np.where(present[y], sw.sum() / (present.sum() * np.where(present, counts, 1.0)[y]), 0.0)
     data = lgb.Dataset(X, label=y, weight=weights, feature_name=list(names), free_raw_data=False)
     return lgb.train(lgb_params(seed, len(y)), data, num_boost_round=rounds)
 
@@ -279,7 +308,7 @@ def stratified_folds(y: np.ndarray, k: int, seed: int) -> np.ndarray:
     return fold
 
 
-def oof_probs(X, y, groups, names, seed, rounds) -> tuple:
+def oof_probs(X, y, groups, names, seed, rounds, sw=None) -> tuple:
     """Eşik seçimi için out-of-fold olasılıklar: her örneğin olasılığı onu
     GÖRMEMİŞ bir modelden. >= GROUP_CV_MIN_SESSIONS oturum: oturum bazlı
     (kaynak 'session_cv'); daha az: sınıf dengeli N_FOLDS katlı
@@ -295,13 +324,14 @@ def oof_probs(X, y, groups, names, seed, rounds) -> tuple:
     probs = np.zeros((len(y), len(CLASSES)))
     for f in np.unique(folds):
         test = folds == f
-        probs[test] = fit(X[~test], y[~test], names, seed, rounds).predict(X[test])
+        probs[test] = fit(X[~test], y[~test], names, seed, rounds, **_kw(sw, ~test)).predict(X[test])
     return probs, source
 
 
-def oof_threshold(X, y, groups, names, seed, target, rounds) -> tuple:
-    """(eşik, kaynak) out-of-fold olasılıklardan; interruption yoksa not."""
-    probs, source = oof_probs(X, y, groups, names, seed, rounds)
+def oof_threshold(X, y, groups, names, seed, target, rounds, sw=None) -> tuple:
+    """(eşik, kaynak) out-of-fold olasılıklardan; interruption yoksa not. Eşik
+    ağırlıksız seçilir (yakalama oranı örnek sayısıyla tanımlı)."""
+    probs, source = oof_probs(X, y, groups, names, seed, rounds, sw)
     thr, note = choose_threshold(probs[:, INTERRUPTION], y, target)
     return thr, source if note == "ok" else note
 
@@ -311,14 +341,16 @@ def loso(samples: list, names, seed: int, target: float, rounds: int = NUM_ROUND
     kısmının out-of-fold olasılıklarından (oof_threshold), model eğitim
     kısmının tamamıyla kurulur."""
     X, y = _xy(samples, names)
+    sw = _w(samples)
     groups = np.array([s["session"] for s in samples])
     out = []
     for g in sorted(set(groups)):
         test, train = groups == g, groups != g
         if not train.any():
             continue
-        thr, thr_source = oof_threshold(X[train], y[train], groups[train], names, seed, target, rounds)
-        model = fit(X[train], y[train], names, seed, rounds)
+        thr, thr_source = oof_threshold(X[train], y[train], groups[train], names, seed, target, rounds,
+                                        None if sw is None else sw[train])
+        model = fit(X[train], y[train], names, seed, rounds, **_kw(sw, train))
         for i in np.flatnonzero(test):
             t0 = time.perf_counter()
             p = model.predict(X[i : i + 1])[0]
@@ -420,9 +452,10 @@ def train(samples: list, skipped: Counter, out_dir: Path, seed: int = SEED, targ
         fold_rows = loso(part, names, seed, target, rounds)
         oof_rows.extend(dict(r, set=name, variant=variant, subset=subset) for r in fold_rows)
         X, y = _xy(part, names)
-        model = fit(X, y, names, seed, rounds)  # son model: tüm eğitim verisi
+        sw = _w(part)
+        model = fit(X, y, names, seed, rounds, **_kw(sw))  # son model: tüm eğitim verisi
         groups = np.array([s["session"] for s in part])
-        thr, source = oof_threshold(X, y, groups, names, seed, target, rounds)  # eşik: out-of-fold'dan
+        thr, source = oof_threshold(X, y, groups, names, seed, target, rounds, sw)  # eşik: out-of-fold'dan
         key = model_key(name, variant, subset, w)
         fname = f"{key}.txt"
         model.save_model(str(out_dir / fname))
@@ -542,6 +575,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help=f"demo modeli: meta ve BILGI.md '{DEMO_NOTE}' der; başarı oranı yazılmaz")
     ap.add_argument("--dataset-only", action="store_true",
                     help="yalnızca dataset.csv + build.json yaz (eğitme); ör. başka oturumlarda denemek için")
+    ap.add_argument("--suspicious-weight", type=float, default=SUSPICIOUS_WEIGHT,
+                    help="etiketleyicinin şüpheli işaretlediği örneklerin ağırlığı (0-1; 1 = fark yok)")
     ap.add_argument("--from-dataset", type=Path, default=None,
                     help="(iç kullanım) bu klasördeki dataset.csv + build.json ile yalnızca eğit")
     return ap
@@ -585,7 +620,11 @@ def main(argv=None, vad_factory=None, model_asr=None) -> dict:
             return model_asr
         return rs.make_asr(args.asr, session, rs.session_config(session.start, {}), args.asr_latency_ms, cache)
 
-    samples, skipped = build_dataset(stems, labels, load_cue_types(files), asr_factory, vad_factory)
+    if not 0.0 < args.suspicious_weight <= 1.0:
+        raise SystemExit("--suspicious-weight 0 ile 1 arasında olmalı")
+    suspicious = load_suspicious(files)
+    weights = {key: args.suspicious_weight for key in suspicious}
+    samples, skipped = build_dataset(stems, labels, load_cue_types(files), asr_factory, vad_factory, weights)
     samples, small = drop_small_sessions(samples, args.min_session_samples)
     for name, n in small.items():
         print(f"dışarıda: {name} ({n} geçerli örnek < {args.min_session_samples})")
@@ -598,6 +637,8 @@ def main(argv=None, vad_factory=None, model_asr=None) -> dict:
                 "excluded_small": small, "min_session_samples": args.min_session_samples,
                 "drop_features": args.drop_features, "demo": args.demo, "labeler": args.labeler, "asr": args.asr,
                 "asr_latency_ms": args.asr_latency_ms, "replay_strategy": "never",
+                "suspicious_weight": args.suspicious_weight,
+                "n_suspicious": sum(1 for s in samples if s.get("weight", 1.0) != 1.0 and s["window_ms"] == samples[0]["window_ms"]),
                 "git_commit": read_git_commit(SETTINGS.base_dir)}
     write_dataset(out_dir, samples, skipped, settings)
     if args.dataset_only:
