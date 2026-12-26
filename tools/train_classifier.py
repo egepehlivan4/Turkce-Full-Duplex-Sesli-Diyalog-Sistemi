@@ -437,12 +437,13 @@ def data_warnings(summary: dict) -> list:
 SHORTCUT_GAP = 0.3  # |AUC - 0,5| bundan büyükse bağlam özelliği tek başına sınıfı ele veriyor
 
 
-def shortcut_audit(samples: list, features=ft.CONTEXT, gap: float = SHORTCUT_GAP) -> tuple:
+def shortcut_audit(samples: list, features=ft.CONTEXT, gap: float = SHORTCUT_GAP, excluded=()) -> tuple:
     """Kestirme denetimi: her bağlam özelliği TEK BAŞINA geri bildirimi söz
     kesmeden ne kadar ayırıyor (ROC-AUC; söz kesme pozitif, NaN dışarıda).
     Pencere başına. Dönüş ({W: {özellik: {auc, n_int, n_bc}}}, uyarılar).
     |AUC-0,5| > gap: "olası kestirme" (yönergeli veride konum/bağlam türü ele
-    verebilir; model sesi değil bunu öğrenir)."""
+    verebilir; model sesi değil bunu öğrenir). excluded: modelde olmayan
+    özellikler; uyarıları "modelde yok" notuyla ayrı (güvenilirlik uyarısına girmez)."""
     audit, warnings = {}, []
     for w in sorted({s["window_ms"] for s in samples}):
         part = [s for s in samples if s["window_ms"] == w and s["label"] in ("backchannel", "interruption")]
@@ -451,10 +452,11 @@ def shortcut_audit(samples: list, features=ft.CONTEXT, gap: float = SHORTCUT_GAP
             if not part or name not in part[0]:
                 continue
             auc, n_pos, n_neg = ev.roc_auc([s[name] for s in part], [s["label"] == "interruption" for s in part])
-            audit[w][name] = {"auc": None if auc is None else round(auc, 4), "n_int": n_pos, "n_bc": n_neg}
+            used = name not in excluded
+            audit[w][name] = {"auc": None if auc is None else round(auc, 4), "n_int": n_pos, "n_bc": n_neg, "in_model": used}
             if auc is not None and abs(auc - 0.5) > gap:
-                warnings.append(f"olası kestirme: {name} tek başına geri bildirim / söz kesme AUC {auc:.2f} "
-                                f"(W{w:g}, n={n_pos}+{n_neg})")
+                warnings.append(f"olası kestirme{'' if used else ' (modelde yok: --exclude-features)'}: {name} "
+                                f"tek başına geri bildirim / söz kesme AUC {auc:.2f} (W{w:g}, n={n_pos}+{n_neg})")
     return audit, warnings
 
 
@@ -474,8 +476,9 @@ def train(samples: list, skipped: Counter, out_dir: Path, seed: int = SEED, targ
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     summary = data_summary(samples, skipped)
-    audit, shortcut_warnings = shortcut_audit(samples)
-    warnings = data_warnings(summary) + shortcut_warnings
+    excluded_names = [n for g in exclude for n in ft.DROP_GROUPS[g]]
+    audit, shortcut_warnings = shortcut_audit(samples, excluded=excluded_names)
+    warnings = data_warnings(summary) + [w for w in shortcut_warnings if "modelde yok" not in w]
     warn_banner(warnings)
     if not samples:
         raise SystemExit("Eğitim örneği yok (etiketli SPEAK konuşması bulunamadı).")
@@ -574,8 +577,9 @@ def print_training(meta: dict, oof_rows_path: Path) -> None:
         print(f"tüm modellerden çıkarılan özellikler: {', '.join(meta['excluded_features'])}")
     print(f"örnek: {d['n_utterances']} konuşma, {len(d['sessions'])} oturum; etiket {d['labels']}; atlanan {d['skipped']}")
     for w, feats in (meta.get("shortcut_audit") or {}).items():
-        print(f"kestirme denetimi W{w} (bağlam özelliği tek başına, AUC): "
-              + ", ".join(f"{k} {v['auc']:.2f}" if v["auc"] is not None else f"{k} -" for k, v in feats.items()))
+        print(f"kestirme denetimi W{w} (bağlam özelliği tek başına, AUC; * modelde yok): "
+              + ", ".join(f"{k}{'' if v.get('in_model', True) else '*'} "
+                          + (f"{v['auc']:.2f}" if v["auc"] is not None else "-") for k, v in feats.items()))
     rows = ev.read_csv(oof_rows_path)
     if meta.get("note"):
         print(f"NOT: {meta['note']}")
