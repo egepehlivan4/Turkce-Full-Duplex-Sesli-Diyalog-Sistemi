@@ -88,7 +88,8 @@ def valid_code(code: str, mode: str) -> bool:
 
 
 def choose_order(root: Path, methods: tuple) -> list:
-    """Katılımcı modunda iki sıradan (AB, BA) daha az kullanılanı; eşitse AB."""
+    """Katılımcı modunda iki sıradan (AB, BA) daha az kullanılanı; eşitse AB. Çekilen katılımcı
+    tools/delete_participant.py ile silinir ve sayımdan düşer."""
     ab, ba = list(methods), list(reversed(methods))
     counts = {tuple(ab): 0, tuple(ba): 0}
     for path in Path(root).glob(f"*/{STATE_FILE}"):
@@ -622,7 +623,8 @@ class ExperimentApp(LiveApp):
                 attempt = step["denemeler"][-1]
                 done = reason in ("sure", "erken")
                 attempt.update(durum="tamam" if done else "eksik", bitis=_now_iso(), sebep=reason,
-                               kart_gosterilen=runner.next_card)
+                               kart_gosterilen=runner.next_card, sure_s=round(runner.elapsed(), 1),
+                               planlanan_s=runner.duration_s)
                 step["durum"] = "tamam" if done else "yarim"
                 if done:
                     step["zaman"] = _now_iso()

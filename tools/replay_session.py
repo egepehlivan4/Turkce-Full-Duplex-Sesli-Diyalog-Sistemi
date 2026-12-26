@@ -95,13 +95,28 @@ def resolve_stem(arg: str) -> Path:
     return path
 
 
+TRUNCATED: set = set()  # sonu yarım kalmış şifreli dosyalar (çözümlenmiş yol)
+
+
+def was_truncated(stem: Path) -> bool:
+    stem = Path(stem)
+    return any(str(_enc(stem.with_suffix(x)).resolve()) in TRUNCATED for x in (".jsonl", ".wav"))
+
+
+def _note_cut(path: Path, cut: bool) -> None:
+    if cut:
+        TRUNCATED.add(str(Path(path).resolve()))
+        print(f"UYARI: {path} sonu yarım kalmış (çökme/elektrik kesintisi); son kayıtlar yok", file=sys.stderr)
+
+
 def load_events(path: Path) -> list:
     """JSONL; dosya yoksa ve <yol>.enc varsa şifreli kaydı açar (parola: SDS_PAROLA ya da sorulur)."""
     path = Path(path)
     if not path.exists() and _enc(path).exists():
         from modules import secure_store as ss
 
-        events, _bad, _cut = ss.vault_for(_enc(path)).read_jsonl(_enc(path))
+        events, _bad, cut = ss.vault_for(_enc(path)).read_jsonl(_enc(path))
+        _note_cut(_enc(path), cut)
         return events
     with open(path, encoding="utf-8") as f:
         return [json.loads(line) for line in f if line.strip()]
@@ -115,7 +130,8 @@ def load_wav(path: Path) -> tuple:
     if not path.exists() and _enc(path).exists():
         from modules import secure_store as ss
 
-        data, _cut = ss.vault_for(_enc(path)).read_bytes(_enc(path))
+        data, cut = ss.vault_for(_enc(path)).read_bytes(_enc(path))
+        _note_cut(_enc(path), cut)
         source = io.BytesIO(data)
     with wave.open(source, "rb") as w:
         if w.getnchannels() != 2 or w.getsampwidth() != 2:

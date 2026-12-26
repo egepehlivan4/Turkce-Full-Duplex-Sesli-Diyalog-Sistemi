@@ -119,5 +119,23 @@ class TestHelpers(unittest.TestCase):
         self.assertEqual((o["tarih"], o["sa"], o["tr"]), ({"gun": "25 Aralık", "saat": "22.52"}, "0.31", "0,73"))
 
 
+
+@unittest.skipIf(shutil.which("node") is None, "node yok")
+class TestKararHucresi(unittest.TestCase):
+    def test_other_not_counted_as_false_stop(self):
+        script = ("const SDS = require(process.argv[1]); const out = {};"
+                  "for (const e of ['backchannel','interruption','other']) for (const k of ['INTERRUPT','IGNORE'])"
+                  " out[e + ':' + k] = SDS.kararHucresi(k, e);"
+                  "process.stdout.write(JSON.stringify(out));")
+        r = subprocess.run(["node", "-e", script, str(APP_JS)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = json.loads(r.stdout)
+        self.assertEqual((out["backchannel:INTERRUPT"]["sayim"], out["backchannel:INTERRUPT"]["yanlis"]), ("yanlis_susma", True))
+        self.assertFalse(out["backchannel:IGNORE"]["yanlis"])
+        self.assertEqual((out["interruption:IGNORE"]["sayim"], out["interruption:IGNORE"]["yanlis"]), ("yakalama", True))
+        for k in ("INTERRUPT", "IGNORE"):  # other: yanlış susmaya sayılmaz, kırmızı değil (compare_methods.py)
+            self.assertEqual((out[f"other:{k}"]["sayim"], out[f"other:{k}"]["yanlis"]), (None, False))
+
+
 if __name__ == "__main__":
     unittest.main()

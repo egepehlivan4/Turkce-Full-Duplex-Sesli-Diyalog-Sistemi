@@ -110,6 +110,15 @@ class TestPipelineFixes(_Pipe):
         p.write_text(f"url,start_s,end_s,label\n{url},1.0,1.5,backchannel\n", encoding="utf-8")
         self.assertEqual(share.validate(p, {url}, share.transcript_bigrams(self.root, self.srcs)), 1)
 
+    def test_audit_lists_kind_by_label(self):
+        for s in self.srcs:
+            steps.features(self.root, s, "fake")
+        r = dataset.build(self.root, self.srcs, "d1")
+        md = (r["dir"] / "audit.md").read_text(encoding="utf-8")
+        self.assertIn("Aday türü x etiket (seçim etkisi)", md)
+        self.assertIn("| pause |", md)
+        self.assertIn("| overlap |", md)
+
     def test_cloud_compare_refuses_renumbered_responses(self):
         r = cc.run(self.root, self.srcs, "r1")
         reqs = [json.loads(l) for l in (r["dir"] / "requests.jsonl").read_text(encoding="utf-8").splitlines()]

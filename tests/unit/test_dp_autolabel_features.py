@@ -122,6 +122,23 @@ class TestNoLeak(unittest.TestCase):
             a3[i : i + int(0.25 * SR)] *= 4.0
             self.assertFalse(all(_same(x, y) for x, y in zip(base, _rows(a3, turns, words, c))))
 
+    def test_each_window_sees_only_its_own_past(self):
+        """Pencere başına: onset + W - lead'den sonrası değişince W ve daha kısa pencerelerin satırları aynı."""
+        audio, turns, words, cands = _cands_and_inputs()
+        lead = SETTINGS.barge_in_decision_lead_ms
+        rng = np.random.default_rng(1)
+        for c in cands:
+            base = _rows(audio, turns, words, c)
+            for w in sorted(SETTINGS.decision_windows_ms)[:-1]:  # en büyüğü yukarıdaki testte
+                cut_s = c["onset_s"] + (w - lead) / 1000.0
+                a2 = audio.copy()
+                a2[int(np.ceil(cut_s * SR)) :] = rng.normal(0, 0.5, len(a2) - int(np.ceil(cut_s * SR)))
+                w2 = [dict(x, word="SIZINTI") if x["end"] > cut_s else x for x in words]
+                other = _rows(a2, turns, w2, c)
+                for r1, r2 in zip(base, other):
+                    if r1["window_ms"] <= w:
+                        self.assertTrue(_same(r1, r2), (c["cand_id"], w, r1["window_ms"]))
+
     def test_feature_step_passes_only_causal_candidate_fields(self):
         seen = []
         real = fz.candidate_rows

@@ -582,6 +582,8 @@ class Controller:
     def run(self) -> None:
         if not self._owns_components and hasattr(self.vad, "reset"):
             self.vad.reset()  # paylaşılan VAD: önceki oturumun durumu taşınmasın
+        if not self._owns_components and hasattr(self.asr, "clear_session"):
+            self.asr.clear_session()  # paylaşılan ASR: önceki oturumun sesi yeni konuşmaya eklenmesin
         self.mic.start()
         self._ui(f"[{self.state}]")
 

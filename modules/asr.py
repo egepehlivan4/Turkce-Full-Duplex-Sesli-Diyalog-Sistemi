@@ -367,6 +367,12 @@ class StreamingASR:
             self._partial_text = ""
             self._partials = []
 
+    def clear_session(self) -> None:
+        """Paylaşılan ASR'da yeni oturum: önceki oturumun yarım konuşması ve pre-roll sesi taşınmaz."""
+        self.discard()
+        with self._lock:
+            self._preroll_buffer = np.zeros(0, dtype=np.float32)
+
     def reset(self, partials: bool = True) -> None:
         """Yeni bir konuşma turu başlatır: tampon, o ana kadar biriken
         pre-roll sesiyle başlatılır (VAD'ın SPEECH_START'ı geç bildirmesi

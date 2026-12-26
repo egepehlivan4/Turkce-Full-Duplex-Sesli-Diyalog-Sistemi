@@ -118,5 +118,5 @@ def evaluation(path: Path = EVAL_FILE) -> dict:
         out.append({"strateji": r["strategy"], "pencere": int(float(r["applied_window_ms"])), "alt_kume": r["subset"],
                     "n": int(float(r["n_labeled"])), "kesilmis": int(float(r.get("n_truncated") or 0)),
                     **{k: _ratio(r, k) for k in ("false_stop", "catch", "other_stop")},
-                    "gecikme_medyan": _num(r.get("latency_median_ms"))})
+                    "gecikme_medyan": _num(r.get("latency_median_ms")), "esik_ms": _num(r.get("min_duration_ms"))})
     return {"satirlar": out, "uyari": DATA_WARNING}

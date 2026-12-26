@@ -26,6 +26,14 @@ SDS.tr = (n, b = 2) => (n == null || !isFinite(n) ? "–" : n.toFixed(b).replace
 /* dakika.saniye (örnekteki gibi 0.31) */
 SDS.sa = (t) => (t == null || !isFinite(t) ? "–" : `${Math.floor(t / 60)}.${String(Math.floor(t % 60)).padStart(2, "0")}`);
 SDS.ms = (v) => (v == null || !isFinite(v) ? "–" : `${Math.round(v)} ms`);
+/* Karşılaştırma matrisinde bir hücre: compare_methods ile aynı tanım. Yanlış susma YALNIZCA
+   geri bildirimde (INTERRUPT); söz kesmede devam yanlış; "other" ikisine de sayılmaz, kırmızı değil. */
+SDS.kararHucresi = (karar, etiket) => {
+  const sustu = karar === "INTERRUPT";
+  if (etiket === "interruption") return { sustu, sayim: "yakalama", yanlis: !sustu };
+  if (etiket === "backchannel") return { sustu, sayim: "yanlis_susma", yanlis: sustu };
+  return { sustu, sayim: null, yanlis: false };
+};
 /* 20261225_225220 -> {gun: "25 Aralık", saat: "22.52"}; deney oturumu
    K01-A-20261226_101500 -> aynısı + {kod: "K01", asama: "A"} */
 SDS.oturumTarihi = (id) => {

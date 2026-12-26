@@ -94,8 +94,8 @@
           for (const o of g.os) {
             const k = o.pencereler[w].kararlar[ad];
             if (!k) { tr.append(SDS.el("td", {}, SDS.el("span", { metin: "–", title: ad === "Y4" ? "Y4 yalnızca 750 ms'de" : "" }))); continue; }
-            const sustu = k === "INTERRUPT", gerekli = o.etiket === "interruption", yanlis = sustu !== gerekli;
-            if (gerekli) { kn++; if (sustu) ks++; } else { yn++; if (sustu) ys++; }
+            const { sustu, sayim, yanlis } = SDS.kararHucresi(k, o.etiket);  // "other" sayılmaz (compare_methods)
+            if (sayim === "yakalama") { kn++; if (sustu) ks++; } else if (sayim === "yanlis_susma") { yn++; if (sustu) ys++; }
             tr.append(SDS.el("td", { sinif: yanlis ? "y" : "" }, SDS.el("span", { metin: sustu ? "Sustu" : "Devam", "aria-label": (sustu ? "Sustu" : "Devam") + (yanlis ? ", yanlış" : ", doğru") })));
           }
         });
@@ -136,12 +136,13 @@
   function tekrar(w) {
     const satirlar = (degerlendirme ? degerlendirme.satirlar : []).filter((r) => r.alt_kume === "all" && r.pencere === w);
     if (!satirlar.length) return [];
-    const ad = { vad_only: ["Y1", "Yalnızca VAD"], duration: ["Y2", "Süre eşiği, 600 ms"] };
+    const ad = { vad_only: () => ["Y1", "Yalnızca VAD"], duration: (r) => ["Y2", `Süre eşiği, ${r.esik_ms == null ? "?" : r.esik_ms} ms`] };
+    const adi = (r) => (ad[r.strateji] ? ad[r.strateji](r) : [r.strateji, ""]);  // eşik araç çıktısından (evaluation.csv)
     return [SDS.el("h3", { metin: "Gerçek VAD ile çevrimdışı tekrar" }),
       SDS.el("table", { sinif: "ozet" },
         SDS.el("thead", {}, SDS.el("tr", {}, ...["Yöntem", "Ses", "Yanlış susma", "Söz kesmeyi yakalama", "Karar süresi (medyan)"].map((b) => SDS.el("th", { scope: "col", metin: b })))),
         SDS.el("tbody", {}, ...satirlar.map((r) => SDS.el("tr", {},
-          SDS.el("th", { scope: "row" }, (ad[r.strateji] || [r.strateji])[0], SDS.el("small", { metin: (ad[r.strateji] || ["", ""])[1] })),
+          SDS.el("th", { scope: "row" }, adi(r)[0], SDS.el("small", { metin: adi(r)[1] })),
           SDS.el("td", { metin: `${r.n}${r.kesilmis ? ` (${r.kesilmis} kesilmiş)` : ""}` }),
           oranHucre(r.false_stop), oranHucre(r.catch), SDS.el("td", { metin: SDS.ms(r.gecikme_medyan) })))))];
   }

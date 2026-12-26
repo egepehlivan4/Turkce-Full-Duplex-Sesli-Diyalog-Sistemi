@@ -17,9 +17,9 @@ Son commit: fc42609. Codex çalıştırılmadı (onaylı atlama).
 
 | dal | CRITICAL | MAJOR | MINOR/NIT | düzeltilen |
 |---|---|---|---|---|
-| arayuz | 0 | 3 | 9 + 1 NIT | 3 MAJOR |
+| arayuz | 0 | 3 | 10 + 1 NIT | 3 MAJOR |
 | deney-analiz | 1 | 6 | 7 + 1 NIT | 1 CRITICAL + 6 MAJOR |
-| veri-hatti | 0 | 9 | 6 | 9 MAJOR (+1 MINOR: BOM) |
+| veri-hatti | 0 | 9 | 7 | 9 MAJOR (+2 MINOR: BOM, nsp None) |
 
 Düzeltilenler (hepsi testli; 3c548ee, fc42609):
 - deney: deney modunda şifresiz `results/debug/utt_<n>.wav` yazılıyordu (CRITICAL) -> `save_debug=False`;
@@ -79,3 +79,36 @@ Kalan (düzeltilmedi, MINOR/NIT):
 - LICENSE seçimi (README §11; piper-tts GPL-3.0-or-later); model lisanslarının (Whisper, piper sesi,
   gemma3, pyannote) kontrolü.
 - Windows'ta deneme (Geliştirici 2).
+
+## Ek: MINOR/NIT düzeltmeleri (yeni inceleme turu YOK)
+
+Ölçüt: yalnızca kayıt kaybı, gizlilik ya da yanlış ölçüm yaratabilenler; testli
+(`tests/unit/test_minor_fixes.py`, `test_ui_js.TestKararHucresi`, `test_dp_bhr_fixes`,
+`test_dp_autolabel_features.test_each_window_sees_only_its_own_past`).
+
+Düzeltilen (13):
+- kayıt kaybı: WAV ara kaydı anlık görüntüsü kilit içinde; yarım şifreli log/WAV uyarısı (stderr +
+  final_analysis notu); paylaşılan ASR'ın önceki oturum sesi/pre-roll'u yeni oturuma taşınmaz.
+- gizlilik: kayıtlı kodlar katılımcı ekranında değil, kapalı araştırmacı panelinde; scrypt n=2^17
+  (eski kasalar kendi parametresiyle açılır).
+- yanlış ölçüm: Wilcoxon etkin n (sıfır farklar düşülür, `n_nonzero`); "erken bitir" ile planın
+  yarısından kısa tamamlanan oturum süresi kaydedilir ve analiz notuna yazılır; `_first_word` Türkçe
+  küçük harf; karşılaştırma matrisinde "other" yanlış susmaya sayılmaz/kırmızı değil
+  (`SDS.kararHucresi`, compare_methods tanımı); çevrimdışı Y2 eşiği araç çıktısından (`esik_ms`);
+  seviye okunamazsa uyarı (ses varken "ses yok" çizilmez); TestNoLeak pencere başına; audit.md'ye
+  aday türü x etiket tablosu (duraksama seçim etkisi).
+
+Denenip GERİ ALINAN: AB/BA dengesinde yalnızca A'ya başlamışları saymak. Art arda açılan
+katılımcıların hepsine AB veriyordu (test_experiment yakaladı). Çekilen katılımcı
+delete_participant ile silinir ve sayımdan zaten düşer.
+
+Listede kalan (düzeltilmedi; kayıt kaybı/gizlilik/yanlış ölçüm değil):
+- arayuz: Content-Length doğrulaması; sunucu yeniden başlayınca SSE eski anahtarla kapanıyor;
+  kulaklık uyarısı yeniden başlatmayı söylemiyor; karşılaştırma listesi ada göre sıralı; retry
+  yarışı; LiveLevels.stop zaman aşımında ikinci tick; HEAD /api/olaylar.
+- deney: AB/BA dengesi onamda bırakılıp silinmemiş katılımcıyı sayar (yukarıya bakın).
+- veri-hatti: VAD listesi aday başına baştan taranıyor (hız); pyannote'a dalga verilmesi
+  (Windows/FFmpeg, doğrulanmadı); etiketleyiciye hangi sesin dinleyici olduğu söylenmiyor.
+
+Tarayıcı (headless Chrome, sahte sunucu, oturum 20 sn): 1280x720 tam + devam/yeniden 21 GEÇTİ,
+1920x1080 tam + devam/atla 20 GEÇTİ, KALDI 0, konsol hatası yok.

@@ -112,7 +112,11 @@
     if (!zorla && imza === cizilen) return;
     cizilen = imza;
     const govde = [], kumanda = [], arac = [];
-    if (!d.acik) girisCiz(govde, kumanda);
+    if (!d.acik) {
+      girisCiz(govde, kumanda);
+      // kayıtlı kodlar katılımcının gördüğü ana alanda değil, kapalı araştırmacı panelinde
+      if (d.kayitli.length) arac.push(SDS.el("p", { sinif: "not-kucuk" }, "Kayıtlı kodlar (kaldığı yerden devam için aynı kodu girin): ", d.kayitli.join(", ")));
+    }
     else if (!d.adim) {
       govde.push(SDS.el("p", { sinif: "buyuk", metin: "Katıldığınız için teşekkür ederiz." }));
       arac.push(kapatDugmesi("Deneyi kapat"));
@@ -120,7 +124,7 @@
     $("dGovde").replaceChildren(...govde);
     $("dKumanda").replaceChildren(...kumanda);
     $("dArac").replaceChildren(...arac);
-    $("dArastirmaci").hidden = !d.acik;
+    $("dArastirmaci").hidden = !d.acik && !arac.length;
   }
 
   function girisCiz(govde, kumanda) {
@@ -142,8 +146,7 @@
       SDS.el("span", { sinif: "etiket" }, "Mod"), mod,
       SDS.el("p", { sinif: d.etik_onay_var ? "not-kucuk" : "not-kucuk uyar" },
         d.etik_onay_var ? "Etik kurul onay bilgisi girildi." : "Etik kurul onay bilgisi girilmedi (ETHICS_APPROVAL): katılımcı modu kapalı, yalnızca ekip denemesi."),
-      SDS.el("p", { sinif: "not-kucuk uyar", metin: d.kasa_uyarisi }),
-      d.kayitli.length ? SDS.el("p", { sinif: "not-kucuk" }, "Kayıtlı kodlar (kaldığı yerden devam için aynı kodu girin): ", d.kayitli.join(", ")) : null));
+      SDS.el("p", { sinif: "not-kucuk uyar", metin: d.kasa_uyarisi })));
     kumanda.push(SDS.el("button", { sinif: "ana", disabled: istekte || !d.hazir, onclick: ac }, d.hazir ? "Aç" : "Hazırlanıyor…"));
   }
 

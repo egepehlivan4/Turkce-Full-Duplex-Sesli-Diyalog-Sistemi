@@ -81,7 +81,8 @@ def collect(root: Path, sources: list, labeler: str = "auto", suspicious_weight:
     return samples, skipped
 
 
-def audit_markdown(name: str, labeler: str, audit: dict, warnings: list, excluded: list, summary: dict) -> str:
+def audit_markdown(name: str, labeler: str, audit: dict, warnings: list, excluded: list, summary: dict,
+                   kinds: dict | None = None) -> str:
     lines = [f"# Kestirme denetimi: {name}", "",
              f"Etiket kaynağı: **{labeler}**" + (" (otomatik, zayıf denetim: denetim de bu etiketlere göre)"
                                                 if labeler == "auto" else ""),
@@ -98,6 +99,14 @@ def audit_markdown(name: str, labeler: str, audit: dict, warnings: list, exclude
             flag = "-" if auc is None else ("OLASI KESTİRME" if abs(auc - 0.5) > tc.SHORTCUT_GAP else "ok")
             lines.append(f"| {w:g} | {f} | {'-' if auc is None else f'{auc:.2f}'} | {v['n_int']} / {v['n_bc']} | "
                          f"{'evet' if v['in_model'] else 'hayır'} | {flag} |")
+    if kinds:
+        lines += ["", "## Aday türü x etiket (seçim etkisi)", "",
+                  "Duraksama adayı yalnızca ana konuşmacı PAUSE_MAX_S içinde sürdürünce oluşur (geleceğe bakan "
+                  "seçim): duraksama adayları neredeyse hep geri bildirimdir; tür ve onu ele veren özellikler "
+                  "(pre_audio sessizliği, ctx_*) etiketin vekili olabilir. Tür başına sayım:", "",
+                  "| tür | " + " | ".join(CLASSES) + " |", "|---|" + "---|" * len(CLASSES)]
+        for k in sorted(kinds):
+            lines.append(f"| {k} | " + " | ".join(str(kinds[k].get(c, 0)) for c in CLASSES) + " |")
     lines += ["", "## Uyarılar", ""] + ([f"- {w}" for w in warnings] or ["- yok"])
     return "\n".join(lines) + "\n"
 
@@ -125,5 +134,13 @@ def build(root: Path, sources: list, name: str, labeler: str = "auto", exclude: 
     summary = dict(Counter(s["label"] for s in samples if s["window_ms"] == max(x["window_ms"] for x in samples)))
     write_json(out / "audit.json", {"audit": {str(k): v for k, v in audit.items()}, "warnings": warnings,
                                     "excluded_features": excluded})
-    atomic_write_text(out / "audit.md", audit_markdown(name, labeler, audit, warnings, excluded, summary))
+    kinds = {}
+    for s in sources:
+        if only is not None and s.source_id not in only:
+            continue
+        kind_of = {c["cand_id"]: c["kind"] for c in read_json(paths(root, s.source_id)["cands"])["candidates"]}
+        for utt, (lab, _) in load_labels(root, s.source_id, labeler).items():
+            if lab in CLASSES and utt in kind_of and (only is None or only[s.source_id] is None or utt in only[s.source_id]):
+                kinds.setdefault(kind_of[utt], {})[lab] = kinds.setdefault(kind_of[utt], {}).get(lab, 0) + 1
+    atomic_write_text(out / "audit.md", audit_markdown(name, labeler, audit, warnings, excluded, summary, kinds))
     return {"dir": out, "n": len(samples), "summary": summary, "warnings": warnings, "skipped": dict(skipped)}

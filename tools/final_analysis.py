@@ -62,6 +62,7 @@ N_BOOT = 2000
 # çok oynak.
 MIN_DISCORDANT = 6
 MIN_PAIRS = 6
+SHORT_FRACTION = 0.5  # "erken bitir" ile planın yarısından kısa tamamlanan oturum notlara yazılır
 MIN_RATE_N = 10
 TARGET_REDUCTION = 0.5
 TARGET_CATCH = 0.85
@@ -222,21 +223,27 @@ def participants(experiment_dir: Path, modes=("katilimci",)) -> list:
         d = json.loads(path.read_text(encoding="utf-8"))
         if d.get("mod") not in modes:
             continue
-        sessions, missing = {}, 0
+        sessions, missing, short = {}, 0, []
         for step in ("A", "B"):
             tries = d["adimlar"].get(step, {}).get("denemeler", [])
             missing += sum(t.get("durum") != "tamam" for t in tries)
             done = [t for t in tries if t.get("durum") == "tamam"]
             sessions[step] = done[-1]["oturum"] if done else None
+            if done and done[-1].get("sure_s") is not None and done[-1].get("planlanan_s"):
+                if done[-1]["sure_s"] < SHORT_FRACTION * done[-1]["planlanan_s"]:
+                    short.append(f"{d['kod']} {step}: 'erken bitir' ile {done[-1]['sure_s']:.0f} / "
+                                 f"{done[-1]['planlanan_s']:.0f} sn (planın %{100 * SHORT_FRACTION:.0f}'inden kısa)")
         order = d.get("sira") or [None, None]
         out.append({"kod": d["kod"], "mod": d.get("mod"), "etik": d.get("etik_onay") or d.get("etik") or "", "oturumlar": sessions,
                     "yontemler": {"A": order[0], "B": order[1]},
-                    "eksik": missing, "dir": path.parent})
+                    "eksik": missing, "dir": path.parent, "kisa": short})
     return out
 
 
 def _first_word(text: str | None) -> str:
-    words = re.findall(r"\w+", (text or "").lower())
+    from modules.context import turkish_lower
+
+    words = re.findall(r"\w+", turkish_lower(text or ""))
     return words[0] if words else ""
 
 
@@ -289,11 +296,16 @@ def session_rows(stem: Path, labels: dict, planned: str | None = None, notes: li
 
 def load_live(experiment_dir: Path, labels: dict, modes=("katilimci",)) -> tuple:
     people = participants(experiment_dir, modes)
+    import replay_session as rs
+
     rows, notes = [], []
     for p in people:
+        notes.extend(p.get("kisa", []))
         for step, sid in p["oturumlar"].items():
             if sid:
                 rows.extend(dict(r, step=step) for r in session_rows(p["dir"] / sid, labels, p["yontemler"][step], notes))
+                if rs.was_truncated(p["dir"] / sid):
+                    notes.append(f"{sid}: şifreli kayıt yarım kalmış (çökme/elektrik); son kısmı analizde yok")
     return rows, people, notes
 
 
@@ -317,12 +329,14 @@ def h2(live: list, people: list, n_boot: int, seed: int) -> dict:
         lo, hi, reps = bootstrap({q["kod"]: [q] for q in per},
                                  lambda s: float(np.mean([q["y1"] - q["y5"] for q in s])) if s else None, n_boot, seed)
         result.update(diff_lo=lo, diff_hi=hi, boot_reps=reps)
-    if len(per) >= MIN_PAIRS and any(d != 0 for d in diffs):
+    nz = sum(d != 0 for d in diffs)  # zero_method="wilcox" sıfır farkları atar: etkin n
+    result["n_nonzero"] = nz
+    if nz >= MIN_PAIRS:
         from scipy.stats import wilcoxon
 
         w = wilcoxon([q["y1"] for q in per], [q["y5"] for q in per], zero_method="wilcox", alternative="two-sided")
         result.update(p_wilcoxon=float(w.pvalue), statistic=float(w.statistic))
-    result["status"] = "ok" if len(per) >= MIN_PAIRS else "yetersiz veri"
+    result["status"] = "ok" if nz >= MIN_PAIRS else "yetersiz veri"
     return result
 
 

@@ -37,7 +37,7 @@ VAULT_FILE = "kasa.json"
 ENC_SUFFIX = ".enc"
 CHECK_PLAIN = b"SDS-KASA-DOGRULAMA"
 MIN_PASSWORD_LEN = 12
-SCRYPT = {"n": 2**15, "r": 8, "p": 1}
+SCRYPT = {"n": 2**17, "r": 8, "p": 1}  # OWASP önerisi; eski kasalar kendi parametresiyle açılır
 CHUNK = 1 << 20  # büyük dosyalar (WAV) 1 MiB'lık kayıtlara bölünür
 PASSWORD_ENV = "SDS_PAROLA"
 FORGET_WARNING = "PAROLA UNUTULURSA KAYITLAR AÇILAMAZ: kurtarma yolu yoktur."
@@ -239,9 +239,9 @@ class SessionStore:
 
     def save_wav(self, recorder, session_id: str) -> Path:
         """Kaydın o ana kadarki hâli (ara kayıt da aynı yolu kullanır; atomik)."""
-        data = recorder.wav_bytes()
         path = self.wav_path(session_id)
-        with self._wav_lock:
+        with self._wav_lock:  # anlık görüntü de kilit içinde: eski (kısa) görüntü sonrakini ezmesin
+            data = recorder.wav_bytes()
             self.vault.write_bytes_atomic(path, data)
         return path
 

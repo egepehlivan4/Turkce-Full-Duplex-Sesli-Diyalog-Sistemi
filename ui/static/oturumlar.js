@@ -92,7 +92,11 @@
         const v = await SDS.api(`/api/seviye?oturum=${encodeURIComponent(id)}`);
         seviye = new SDS.Seviye();
         seviye.doldur(m.meta ? m.meta.wav_epoch_offset_s || 0 : 0, v);
-      } catch (_) { seviye = null; }
+        SDS.uyariKoy("seviye", null);
+      } catch (h) {  // gizlenmez: ses varken "ses yok" çizilmesin
+        seviye = null;
+        SDS.uyariKoy("seviye", { tur: "hata", oncelik: 30, ne: "Ses seviyesi okunamadı.", yap: "Ses yine dinlenebilir; dalga gösterilemiyor.", ayrinti: h && h.message ? h.message : String(h) });
+      }
       ses.src = SDS.sesAdresi(id);
     } else ses.removeAttribute("src");
     $("oynat2").disabled = !veri.ses;
@@ -137,7 +141,7 @@
 
   function kare() {
     if (model && !$("ekran-oturumlar").hidden) {
-      dalga.ciz({ t0: 0, t1: Math.max(model.son, 1), simdi: sesVar ? zaman() : null, model, seviye, sesYok: !seviye, son: model.son });
+      dalga.ciz({ t0: 0, t1: Math.max(model.son, 1), simdi: sesVar ? zaman() : null, model, seviye, sesYok: !sesVar, son: model.son });
     }
     requestAnimationFrame(kare);
   }
@@ -150,6 +154,6 @@
       if (hedef && hedef !== secili) sec(hedef);
       else if (!hedef && !secili && liste && liste.length) sec(liste[0].id);  // en yenisi
     },
-    gizle() { if (ses) ses.pause(); SDS.uyariKoy("cal", null); },
+    gizle() { if (ses) ses.pause(); SDS.uyariKoy("cal", null); SDS.uyariKoy("seviye", null); },
   };
 })();
