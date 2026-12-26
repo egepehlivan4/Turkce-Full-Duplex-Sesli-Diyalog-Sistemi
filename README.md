@@ -656,7 +656,7 @@ python tools/train_and_compare.py --name yonerge_aralik --y4
   ROC-AUC; tümü ve SORUYU CEVAPLA hariç; enerjili ve enerjisiz), eşik kaynağı,
   tam raporun yolu. Her adım ayrı süreçte (torch ve LightGBM ayrı).
 
-### Demo modeli (`demo3`): yalnızca demo, başarı ölçüsü değildir
+### Demo modeli (`demo4`): yalnızca demo, başarı ölçüsü değildir
 
 Tek yönergeli oturumdan (20261225_215525) eğitilir; enerjili ve enerjisiz
 (`--drop-features energy`) varyantlar. **Konum özellikleri
@@ -672,22 +672,24 @@ olasılıklardan seçilir. `meta.json` (`note`) ve `BILGI.md` bunu söyler.
 Başka oturumlarda (eğitimde KULLANILMAMIŞ) denemek için:
 
 ```bash
-python tools/train_classifier.py 20261225_215525 --labeler yonerge --name demo3 --demo --drop-features energy
+python tools/train_classifier.py 20261225_215525 --labeler yonerge --name demo4 --demo --drop-features energy
 python tools/train_classifier.py 20261225_120347 20261225_171548 --labeler ege --dataset-only \
     --out results/datasets --name ege_eski --min-session-samples 1
-python tools/compare_methods.py results/models/demo3 --apply results/datasets/ege_eski
+python tools/compare_methods.py results/models/demo4 --apply results/datasets/ege_eski
 ```
 
 `--apply` test oturumları eğitimde de varsa hata verir; çıktı
-`results/compare/demo3__ege_eski.md`, `.csv` ve örnek başına `_samples.csv`.
+`results/compare/demo4__ege_eski.md`, `.csv` ve örnek başına `_samples.csv`.
 
 **20261225_120347 ve 20261225_171548'deki 14 örnek artık görüldü (demo1,
-demo2 ve demo3 sonuçları bunlara bakılarak incelendi); nihai test kümesi
+demo2, demo3 ve demo4 sonuçları bunlara bakılarak incelendi); nihai test kümesi
 olarak kullanılmayacak.** Hiçbir ayar bu 14 örneğe göre seçilmedi. Yalnızca
-tanı (W750, aynı 14 örnek): demo3'te Y3 ve Y5 aynı, yanlış susma 1/7,
-yakalama 6/7; demo2'de Y5 yanlış susma 4/7 idi.
+tanı (W750, aynı 14 örnek): demo4'te (demo3 gibi) Y3 ve Y5 aynı, yanlış
+susma 1/7, yakalama 6/7; demo2'de Y5 yanlış susma 4/7 idi.
 
-`features.py` değiştiği için `demo1`/`demo2` bu kodla yüklenmez.
+demo4 = demo3 + `asr_repeat` özelliği, eğitim verisindeki tiny metinleri
+`max_new_tokens` sınırıyla (FEATURE_VERSION 2). `features.py` değiştiği için
+`demo1`/`demo2`/`demo3` bu kodla yüklenmez.
 
 ### Y3/Y5 canlıda: `BARGE_IN_STRATEGY=acoustic|context`
 
@@ -778,7 +780,7 @@ içindir). Öne çıkan değişkenler:
 | `LLM_COMPARE_MODELS` | `qwen2.5:3b,qwen2.5:7b,gemma3:4b` | `tests/compare_llm.py`'nin karşılaştırdığı modeller. |
 | `TTS_VOICE` | `tr_TR-dfki-medium` | piper Türkçe ses modeli adı. |
 | `BARGE_IN_STRATEGY` | `vad_only` | Kesinti stratejisi: `vad_only` (Y1), `duration` (Y2), `acoustic` (Y3) ya da `context` (Y5). Y4 yalnızca çevrimdışı. |
-| `BARGE_IN_MODEL_DIR` | `results/models/demo3` | Y3/Y5 model klasörü (`tools/train_classifier.py` çıktısı). Yoksa ya da kodla uyuşmuyorsa program açılışta hata verir; başka stratejiye geçmez. |
+| `BARGE_IN_MODEL_DIR` | `results/models/demo4` | Y3/Y5 model klasörü (`tools/train_classifier.py` çıktısı). Yoksa ya da kodla uyuşmuyorsa program açılışta hata verir; başka stratejiye geçmez. |
 | `BARGE_IN_MODEL_VARIANT` | `full` | Model özellik varyantı (`full` ya da ör. `no_energy`). |
 | `DECISION_WINDOWS_MS` | `300,500,750` | Loglanan karar pencereleri (onset'ten ms). |
 | `BARGE_IN_DECISION_WINDOW_MS` | `750` | Kararın uygulandığı pencere (listede olmalı). |

@@ -6,7 +6,7 @@ veriyordu, 20261225_215525).
 
 1) Canlı yol (ContextStrategy, features.extract) her zaman: konumsuz model
    değişmez; konuma bakan model değişir (test gerçekten yakalayabiliyor).
-2) Varsayılan model (BARGE_IN_MODEL_DIR, demo3) varsa onun gerçek geri
+2) Varsayılan model (BARGE_IN_MODEL_DIR, demo4) varsa onun gerçek geri
    bildirim örnekleri; yoksa nasıl üretileceği yazılarak atlanır (modeller git
    dışında).
 """
@@ -31,7 +31,7 @@ from test_classifier_strategy import _snapshot  # noqa: E402
 
 POSITIONS_MS = (0.0, 400.0, 1300.0, 2500.0, 4000.0, 8000.0)
 SPOKEN_WORDS = (0, 1, 3, 6, 12)
-MAKE_DEMO3 = "python tools/train_classifier.py 20261225_215525 --labeler yonerge --name demo3 --demo --drop-features energy"
+MAKE_DEMO = "python tools/train_classifier.py 20261225_215525 --labeler yonerge --name demo4 --demo --drop-features energy"
 
 
 def _decisions(strategy, voiced_ms: float) -> set:
@@ -62,7 +62,7 @@ class TestDefaultModel(unittest.TestCase):
 
         model_dir = Path(SETTINGS.barge_in_model_dir)
         if not (model_dir / "meta.json").exists() or not (model_dir / "dataset.csv").exists():
-            self.skipTest(f"{model_dir} yok (modeller git dışında); üretmek için: {MAKE_DEMO3}")
+            self.skipTest(f"{model_dir} yok (modeller git dışında); üretmek için: {MAKE_DEMO}")
         import train_classifier as tc
 
         meta, models = load_model_dir(model_dir, "y5")

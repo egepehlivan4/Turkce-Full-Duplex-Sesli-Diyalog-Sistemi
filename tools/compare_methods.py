@@ -35,7 +35,7 @@ kararı modules/tree_model ile (canlı strateji ve replay ile aynı yol).
 
 Çalıştırma:
     python tools/compare_methods.py results/models/yonerge1
-    python tools/compare_methods.py results/models/demo3 --apply results/datasets/ege_eski --y4
+    python tools/compare_methods.py results/models/demo4 --apply results/datasets/ege_eski --y4
 """
 
 import argparse

@@ -178,7 +178,8 @@ cancel + stop() aynı kilit altında yapılır.
   `--dataset-only` + `compare_methods --apply` (eğitim/test oturumu çakışırsa
   hata). Sonuç kötüyse eşik/ayar test verisine göre OYNATILMAZ.
   20261225_120347 + 20261225_171548 (ege, 14 örnek) artık GÖRÜLDÜ: nihai
-  test kümesi olarak kullanılmaz. Varsayılan canlı model `demo3` (konum özellikleri yok; arayüz, deney, canlı aynı).
+  test kümesi olarak kullanılmaz. Varsayılan canlı model `demo4` (konum özellikleri yok, `asr_repeat` var,
+  max_new_tokens'lı tiny ile; arayüz, deney, canlı aynı).
 - `tools/train_and_compare.py`: tüm geçerli yönergeli oturumlar -> eğit ->
   karşılaştır (>= 2 oturum) -> `results/compare/<ad>_ozet.md`; adımlar ayrı
   süreçte, az veri uyarıları özette korunur.
