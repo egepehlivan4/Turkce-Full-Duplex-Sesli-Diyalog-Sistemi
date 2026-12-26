@@ -111,7 +111,8 @@ class ASR:
         return self._model
 
     def transcribe_detailed(
-        self, audio: np.ndarray, sample_rate: int, beam_size: int = None, temperature: float = None
+        self, audio: np.ndarray, sample_rate: int, beam_size: int = None, temperature: float = None,
+        max_new_tokens: int = None,
     ) -> TranscriptionResult:
         """transcribe()'ın detaylı hali: metnin yanında no_speech_prob ve
         avg_logprob'u da döner (segmentler üzerinden ortalanmış; ileride
@@ -141,6 +142,8 @@ class ASR:
             kwargs["beam_size"] = beam_size
         if temperature is not None:
             kwargs["temperature"] = temperature
+        if max_new_tokens is not None:
+            kwargs["max_new_tokens"] = max_new_tokens
 
         segments_gen, _info = model.transcribe(audio_16k, **kwargs)
         segments = list(segments_gen)
@@ -154,6 +157,15 @@ class ASR:
             avg_logprob = 0.0
 
         return TranscriptionResult(text=text, no_speech_prob=no_speech_prob, avg_logprob=avg_logprob)
+
+    def transcribe_partial(self, audio: np.ndarray, sample_rate: int) -> TranscriptionResult:
+        """Partial ve karar tiny'si (canlı, ısınma ve replay --asr model AYNI
+        çağrı): beam 1, temperature 0.0, max_new_tokens = ASR_PARTIAL_MAX_NEW_TOKENS.
+        Sınır, "hı hı"da "Hıhıhıhı..." diye token sınırına kadar üretmeyi keser
+        (20261226_165210: 616 ms, normali 120-150 ms). Final transcribe'a uygulanmaz."""
+        limit = SETTINGS.asr_partial_max_new_tokens
+        return self.transcribe_detailed(audio, sample_rate, beam_size=1, temperature=PARTIAL_TEMPERATURE,
+                                        max_new_tokens=limit if limit > 0 else None)  # <= 0: sınır yok
 
     def transcribe(self, audio: np.ndarray, sample_rate: int, beam_size: int = None) -> str:
         return self.transcribe_detailed(audio, sample_rate, beam_size=beam_size).text
@@ -254,9 +266,7 @@ class StreamingASR:
         silence = np.zeros(self.sample_rate, dtype=np.float32)  # 1 s
 
         start = time.perf_counter()
-        self._partial_asr.transcribe_detailed(
-            silence, self.sample_rate, beam_size=1, temperature=PARTIAL_TEMPERATURE
-        )
+        self._partial_asr.transcribe_partial(silence, self.sample_rate)
         partial_s = time.perf_counter() - start
 
         start = time.perf_counter()
@@ -334,9 +344,7 @@ class StreamingASR:
         if not self._transcribe_lock.acquire(blocking=False):
             return None
         try:
-            return self._partial_asr.transcribe_detailed(
-                audio, self.sample_rate, beam_size=1, temperature=PARTIAL_TEMPERATURE
-            )
+            return self._partial_asr.transcribe_partial(audio, self.sample_rate)
         finally:
             self._transcribe_lock.release()
 
@@ -411,9 +419,7 @@ class StreamingASR:
 
             try:
                 transcribe_start = time.perf_counter()
-                result = self._partial_asr.transcribe_detailed(
-                    audio, self.sample_rate, beam_size=1, temperature=PARTIAL_TEMPERATURE
-                )
+                result = self._partial_asr.transcribe_partial(audio, self.sample_rate)
                 transcribe_ms = (time.perf_counter() - transcribe_start) * 1000
             finally:
                 self._transcribe_lock.release()
