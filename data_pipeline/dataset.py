@@ -44,16 +44,18 @@ def load_labels(root: Path, sid: str, labeler: str) -> dict:
 
 def collect(root: Path, sources: list, labeler: str = "auto", suspicious_weight: float = tc.SUSPICIOUS_WEIGHT,
             only: dict | None = None) -> tuple:
-    """(örnekler, atlananlar). only: {kaynak: {utt, ...}} verilirse yalnızca onlar."""
+    """(örnekler, atlananlar). only: {kaynak: {utt, ...} ya da None (tamamı)} verilirse yalnızca onlar."""
     samples, skipped = [], Counter()
     for s in sources:
+        if only is not None and s.source_id not in only:
+            continue
         fpath = paths(root, s.source_id)["features"]
         if not fpath.exists():
             raise RuntimeError(f"{s.source_id}: önce 'features'")
         labels = load_labels(root, s.source_id, labeler)
         for r in read_json(fpath)["rows"]:
             utt = int(r["utt"])
-            if only is not None and utt not in only.get(s.source_id, ()):
+            if only is not None and only[s.source_id] is not None and utt not in only[s.source_id]:
                 continue
             lab = labels.get(utt)
             if lab is None:
