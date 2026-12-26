@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from data_pipeline import steps  # noqa: E402
+from modules import features as ft  # noqa: E402
 from data_pipeline.sources import load_sources, report_skipped  # noqa: E402
 
 SOURCE_STEPS = {
@@ -45,6 +46,24 @@ def run_source_step(name: str, args) -> int:
     return 1 if failed else 0
 
 
+def _sources(args) -> list:
+    sources, skipped = load_sources(args.data_dir)
+    report_skipped(skipped)
+    return [s for s in sources if not args.only or s.source_id in args.only]
+
+
+def cmd_dataset(args) -> int:
+    from data_pipeline import dataset
+
+    r = dataset.build(args.data_dir, _sources(args), args.name, args.labels, tuple(args.exclude_features))
+    print(f"veri kümesi: {r['dir']} ({r['n']} satır; W750 etiket {r['summary']}; atlanan {r['skipped']})")
+    for w in r["warnings"]:
+        print(f"UYARI: {w}")
+    print(f"kestirme denetimi: {r['dir'] / 'audit.md'}")
+    print(f"eğitim (ayrı süreç): python tools/train_classifier.py --from-dataset {r['dir']}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="python -m data_pipeline", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -55,6 +74,12 @@ def build_parser() -> argparse.ArgumentParser:
                         help="real: pyannote/whisper/silero; fake: yan dosyalar (yapay deneme, test)")
         sp.add_argument("--only", nargs="+", help="yalnızca bu kaynaklar")
         sp.add_argument("--force", action="store_true", help="hazır olsa da yeniden üret")
+    sp = sub.add_parser("dataset", help="özellik + etiket -> data/datasets/<ad> (+ kestirme denetimi)")
+    sp.add_argument("--name", required=True)
+    sp.add_argument("--labels", default="auto", help="auto ya da etiketleyici adı (data/labels/<kaynak>_<ad>.csv)")
+    sp.add_argument("--exclude-features", nargs="*", default=[], choices=sorted(ft.DROP_GROUPS),
+                    help="modelden çıkarılacak gruplar; doğal veride varsayılan hiçbiri (konum açık)")
+    sp.add_argument("--only", nargs="+")
     for sp in sub.choices.values():
         sp.add_argument("--data-dir", type=Path, default=None, help="varsayılan DATA_DIR (config)")
         sp.add_argument("--verbose", action="store_true")
@@ -65,6 +90,8 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.step in SOURCE_STEPS:
         return run_source_step(args.step, args)
+    if args.step == "dataset":
+        return cmd_dataset(args)
     raise SystemExit(f"bilinmeyen adım {args.step}")
 
 
