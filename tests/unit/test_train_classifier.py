@@ -78,6 +78,25 @@ class TestSummary(unittest.TestCase):
         self.assertEqual(len(tc.data_warnings(tc.data_summary(synthetic_samples(1, 2, windows=(300.0,)), Counter()))), 2)
 
 
+class TestShortcutAudit(unittest.TestCase):
+    def test_position_shortcut_flagged(self):
+        """20261225_215525'e benzer: geri bildirim cümle başında, söz kesme ilerisinde."""
+        rows = []
+        for i in range(10):
+            base = {"window_ms": 750.0, "ctx_current_is_question": float(i % 2), "ctx_prev_is_question": math.nan,
+                    "ctx_spoken_words": float(i % 3)}
+            rows.append(dict(base, label="backchannel", ctx_ms_since_sentence_start=300.0 + 100 * i))
+            rows.append(dict(base, label="interruption", ctx_ms_since_sentence_start=2500.0 + 100 * i))
+            rows.append(dict(base, label="other", ctx_ms_since_sentence_start=5000.0))
+        audit, warnings = tc.shortcut_audit(rows)
+        self.assertEqual(audit[750.0]["ctx_ms_since_sentence_start"]["auc"], 1.0)
+        self.assertEqual(audit[750.0]["ctx_current_is_question"]["auc"], 0.5)  # iki sınıfta aynı dağılım
+        self.assertIsNone(audit[750.0]["ctx_prev_is_question"]["auc"])  # hepsi NaN
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("olası kestirme: ctx_ms_since_sentence_start", warnings[0])
+        self.assertEqual(audit[750.0]["ctx_ms_since_sentence_start"]["n_bc"], 10)  # 'other' dışarıda
+
+
 class TestSessionFilter(unittest.TestCase):
     def test_small_sessions_dropped_and_named(self):
         samples = synthetic_samples(n_sessions=2, per_class=4, windows=(300.0,))  # 12 konuşma/oturum

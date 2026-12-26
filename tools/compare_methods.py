@@ -116,16 +116,7 @@ def macro_f1(truth: list, pred: list, classes) -> float | None:
     return sum(scores) / len(scores)
 
 
-def roc_auc(scores: list, positive: list) -> tuple:
-    """Eşikten bağımsız ayırma gücü: P(skor_pozitif > skor_negatif), eşitlik
-    1/2 (Mann-Whitney). Dönüş (auc ya da None, n_pozitif, n_negatif)."""
-    pairs = [(float(v), bool(p)) for v, p in zip(scores, positive) if not math.isnan(float(v))]
-    pos = np.array([v for v, p in pairs if p])
-    neg = np.array([v for v, p in pairs if not p])
-    if not len(pos) or not len(neg):
-        return None, len(pos), len(neg)
-    wins = (pos[:, None] > neg[None, :]).sum() + 0.5 * (pos[:, None] == neg[None, :]).sum()
-    return float(wins / (len(pos) * len(neg))), len(pos), len(neg)
+roc_auc = ev.roc_auc  # ortak tanım: tools/evaluate.py (train_classifier kestirme denetimi de kullanır)
 
 
 def method_row(method: str, window: float, samples: list, decisions: list, latency: list, pred3=None,
