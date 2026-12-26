@@ -85,7 +85,8 @@ class WhisperTranscriber:
             self._model = WhisperModel(self.model_size, device="cpu", compute_type=SETTINGS.asr_compute_type)
         return self._model
 
-    def transcribe(self, audio: np.ndarray, start_s: float, source_path: Path | None = None) -> dict:
+    def transcribe(self, audio: np.ndarray, start_s: float, source_path: Path | None = None,
+                   partial_words: bool = False) -> dict:
         if len(audio) < SR // 10:
             return {"words": [], "text": "", "no_speech_prob": 1.0}
         segs, _ = self._load().transcribe(audio.astype(np.float32), language=SETTINGS.asr_language,
@@ -112,9 +113,20 @@ class SidecarTranscriber:
             self._cache[key] = read_json(side)
         return self._cache[key]
 
-    def transcribe(self, audio: np.ndarray, start_s: float, source_path: Path | None = None) -> dict:
+    def transcribe(self, audio: np.ndarray, start_s: float, source_path: Path | None = None,
+                   partial_words: bool = False) -> dict:
+        """Varsayılan: yalnızca TAMAMI aralıkta olan kelimeler (özellik tarafı, katı nedensel).
+        partial_words: yarısından fazlası aralıkta olanlar da (yalnızca etiket parçası; gerçek
+        whisper yarım kelimeyi de yazar, ayrıştırma sınırı ±40 ms kayabilir)."""
         end_s = start_s + len(audio) / SR
-        inside = [x for x in self._items(source_path) if x["start"] >= start_s - 1e-6 and x["end"] <= end_s + 1e-6]
+
+        def keep(x):
+            if partial_words:
+                ov = min(x["end"], end_s) - max(x["start"], start_s)
+                return ov > 0.5 * (x["end"] - x["start"])
+            return x["start"] >= start_s - 1e-6 and x["end"] <= end_s + 1e-6
+
+        inside = [x for x in self._items(source_path) if keep(x)]
         words = [{"start": x["start"], "end": x["end"], "word": x["word"], "prob": 0.9} for x in inside if "word" in x]
         if words:
             nsp = 0.05

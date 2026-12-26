@@ -19,6 +19,8 @@ SOURCE_STEPS = {
     "diarize": lambda root, s, a: steps.diarize(root, s, a.backend, a.force),
     "candidates": lambda root, s, a: steps.candidates(root, s, a.force),
     "transcribe": lambda root, s, a: steps.transcribe(root, s, a.backend, a.force),
+    "autolabel": lambda root, s, a: steps.autolabel(root, s, a.force),
+    "features": lambda root, s, a: steps.features(root, s, a.backend, a.force),
 }
 
 
