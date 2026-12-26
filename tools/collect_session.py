@@ -10,8 +10,12 @@ yazılmaz):
                               ardından, asistan devam ederken)
     ÖKSÜR ya da SES ÇIKAR  -> other
 
-SÖZÜ KES ve GERİ BİLDİRİM VER hem bilgi hem soru cümlelerinde çıkar (bağlam
-tek başına cevabı ele vermesin). Asistan HİÇ susmaz (strateji "never"),
+SÖZÜ KES ve GERİ BİLDİRİM VER hem bilgi hem soru cümlelerinde ve soru
+cümlesinden SONRA da çıkar (bağlam tek başına cevabı ele vermesin). Tepkinin
+cümle içindeki yeri (erken / orta / geç dilim) dört türde eşit planlanır:
+yönerge, tepki ~REACTION_S sonra hedef dilime düşecek anda gösterilir.
+Oturum sonunda GERÇEKLEŞEN yer tür x dilim tablosuyla yazılır ve logda
+(cue_position_table) durur; dengesizse uyarı verilir. Asistan HİÇ susmaz (strateji "never"),
 böylece örnekler truncated olmaz.
 
 Bağlama: yönergeden sonraki 3 sn içindeki ilk ses (VAD onset'i) o yönergenin
@@ -30,6 +34,7 @@ etiketler results/labels/<oturum>_yonerge.csv (yönerge türü ayrıca).
 
 import argparse
 import csv
+import math
 import random
 import sys
 import threading
@@ -57,7 +62,7 @@ CUE_TEXT = {
 CUE_LABEL = {"backchannel": "backchannel", "interrupt": "interruption", "answer": "interruption", "other": "other"}
 CUE_KINDS = ("backchannel", "interrupt", "answer", "other")  # türler eşit sayıda (artan baştakilere)
 
-DEFAULT_CUES = 24  # gerçek TTS (tr_TR-dfki-medium) süreleriyle 100 seed'de plan medyanı 6,0 dk (3,8-8,6)
+DEFAULT_CUES = 24  # dilim kuralıyla 100 seedde plan medyanı 6,5 dk (4,2-10,7; test süreleri 0,07 sn/karakter)
 RESPONSE_WINDOW_S = 3.0  # yönergeden sonra bu sürede başlayan ilk ses bağlanır
 RESOLVE_GRACE_S = 0.5  # SPEECH_START, onset'ten ~min_speech_ms sonra gelir
 MIN_GAP_S = 6.0  # iki yönerge arası (> 3 sn pencere: pencereler çakışmaz)
@@ -96,15 +101,30 @@ def split_quotas(n_cues: int) -> dict:
     return {kind: base + (i < extra) for i, kind in enumerate(CUE_KINDS)}
 
 
+# Tepkinin cümle içindeki yeri (cümle süresinin oranı). Dört yönerge türünde de
+# dilimler eşit planlanır: 20261225_215525'te geri bildirimler hep cümle başına
+# (önceki cümleden taşarak), SORUYU CEVAPLA hep ilerisine düştü ve model "cümlenin
+# ilerisi = sus" kestirmesini öğrendi. Plan hedefi dilimin ortası; gerçekleşen yer
+# oturum sonunda ölçülür (position_table).
+SLICES = {"erken": (0.10, 0.30), "orta": (0.40, 0.60), "gec": (0.70, 0.90)}
+SLICE_EDGES = (1 / 3, 2 / 3)  # gerçekleşen yerin dilimi: [0, 1/3) erken, [1/3, 2/3) orta, [2/3, 1] geç
+REACTION_S = 1.5  # yönergeden sese beklenen süre (20261225_215525 bağlanan 35 örneğin medyanı 1,50 sn)
+ANSWER_LEAD_S = 1.0  # SORUYU CEVAPLA soru cümlesinin son ~1 sn'sinden önce çıkmaz (erken dilim için gerekli)
+MIN_SHOW_S = 0.3  # yönerge, metnin (turun) sesi başladıktan en az bu kadar sonra çıkar
+
+
 @dataclass(frozen=True)
 class PlannedCue:
     cue_id: int
     position: int  # plan.order içindeki sıra
-    sentence: int
-    offset_s: float  # cümlenin ses başlangıcından itibaren
+    sentence: int  # yönergenin GÖSTERİLDİĞİ cümle
+    offset_s: float  # gösterildiği cümlenin ses başlangıcından itibaren
     kind: str
-    sentence_text: str
-    sentence_is_question: bool
+    sentence_text: str  # tepkinin düşmesi planlanan (hedef) cümle
+    sentence_is_question: bool  # hedef cümle soru mu
+    target_sentence: int = -1
+    target_slice: str = ""
+    prev_is_question: bool = False  # hedef cümleden önceki cümle soru mu
 
 
 @dataclass
@@ -118,6 +138,12 @@ class Plan:
         return next((c for c in self.cues if c.position == position and c.sentence == sentence), None)
 
 
+def split_slices(n: int) -> dict:
+    """Bir türün n yönergesi dilimlere eşit (kalan SLICES sırasıyla)."""
+    base, extra = divmod(n, len(SLICES))
+    return {name: base + (i < extra) for i, name in enumerate(SLICES)}
+
+
 def plan_session(
     passages: list,
     durations: dict,
@@ -127,17 +153,41 @@ def plan_session(
     tail_s: float = TAIL_S,
     cue_prob: float = 0.9,
     max_rounds: int = 3,
+    reaction_s: float = REACTION_S,
 ) -> Plan:
-    """Yönergeleri cümlelere yerleştirir (seed ile tekrarlanabilir).
-    durations: (paragraf, cümle) -> sn. Kurallar: iki yönerge arası
-    >= min_gap_s; yönergeden sonra asistan en az tail_s daha konuşur;
-    tail_s yalnızca aynı metnin (turun) kalanından sayılır; SORUYU CEVAPLA yalnızca soru cümlesinden hemen sonraki cümlenin başında;
-    GERİ BİLDİRİM / SÖZÜ KES bilgi ve soru cümlelerinde dengelenir."""
+    """Yönergeleri planlar (seed ile tekrarlanabilir). durations: (paragraf,
+    cümle) -> sn. Her yönergenin bir HEDEF cümlesi ve dilimi (erken/orta/geç)
+    vardır; yönerge, tepki (reaction_s sonra) o dilimin içine düşecek anda
+    gösterilir (gerekirse önceki cümlede). Kurallar: türler ve her türde
+    dilimler eşit; iki yönerge arası >= min_gap_s; yönergeden sonra asistan
+    AYNI metinde en az tail_s daha konuşur; SORUYU CEVAPLA yalnızca hedef cümle
+    bir soru cümlesinin ardındaysa ve soru bitmeden en çok ANSWER_LEAD_S önce;
+    GERİ BİLDİRİM / SÖZÜ KES / SES hem bilgi hem soru cümlelerinde, ayrıca soru
+    cümlesinden SONRA da (bağlam cevabı ele vermesin)."""
     rng = random.Random(seed)
     quotas = split_quotas(n_cues)
-    balance = Counter()
+    slices = {k: split_slices(n) for k, n in quotas.items()}
+    # Bağlam cevabı ele vermesin. İhtiyaçlar (tür -> bağlam -> en az sayı):
+    # geri bildirim / söz kesme hem soru hem bilgi cümlesinde; bunlar ve ses
+    # çıkarma en az üçte bir soru cümlesinden SONRAKİ cümlede (SORUYU CEVAPLA hep orada).
+    needs = {}
+    for k, n in quotas.items():
+        needs[k] = {} if k == "answer" else {("prev", True): math.ceil(n / 3)}
+        if k in ("backchannel", "interrupt"):
+            needs[k].update({("cur", True): 1, ("cur", False): 1})
+
+    def left_needs(kind, ctx):
+        return sum(max(0, v - (1 if c in ctx else 0)) for c, v in needs[kind].items())
+
+    def allowed(kind, ctx):  # yerleştirince kalan kota kalan ihtiyaçları karşılayabilmeli
+        return quotas[kind] - 1 >= left_needs(kind, ctx)
+
+    def context_bonus(kind, ctx):
+        return 4.0 ** sum(1 for c, v in needs[kind].items() if v > 0 and c in ctx)
+
     order, cues = [], []
     t, last = 0.0, float("-inf")
+    used = set()  # (position, gösterilen cümle): bir cümlede tek yönerge
 
     for _ in range(max_rounds):
         indices = list(range(len(passages)))
@@ -149,46 +199,114 @@ def plan_session(
             position = len(order) - 1
             sentences = passages[p]
             ds = [durations[(p, j)] for j in range(len(sentences))]
+            starts = [t + sum(ds[:j]) + SENTENCE_PAUSE_S * j for j in range(len(sentences))]
+            end_of_passage = starts[-1] + ds[-1]
             for j, text in enumerate(sentences):
-                d, start = ds[j], t
-
-                def tail(offset):  # yalnızca bu metnin kalanı (sonraki metinler ayrı tur)
-                    return (d - offset) + sum(ds[j + 1 :]) + SENTENCE_PAUSE_S * (len(ds) - 1 - j)
-
+                if sum(quotas.values()) == 0 or rng.random() >= cue_prob:
+                    continue
+                cur_q = is_question(text)
+                prev_q = j > 0 and is_question(sentences[j - 1])
+                ctx = {("cur", cur_q), ("prev", prev_q)}
+                kinds = [k for k in CUE_KINDS if quotas[k] > 0 and (k != "answer" or prev_q) and allowed(k, ctx)]
+                rng.shuffle(kinds)
+                kinds.sort(key=lambda k: -quotas[k] * context_bonus(k, ctx) * (1.5 if k == "answer" else 1.0))
                 chosen = None
-                if sum(quotas.values()) == 0:
-                    pass
-                elif j > 0 and is_question(sentences[j - 1]) and quotas["answer"] > 0:
-                    offset = min(0.3, 0.3 * d)
-                    if start + offset >= last + min_gap_s and tail(offset) >= tail_s:
-                        chosen = ("answer", offset)
-                if chosen is None and sum(quotas.values()) > 0 and rng.random() < cue_prob:
-                    q = is_question(text)
-                    # Bağlam cevabı ele vermesin: GERİ BİLDİRİM / SÖZÜ KES'in son yönergesi, o tür
-                    # diğer bağlamda (soru / bilgi) henüz hiç çıkmadıysa bu bağlama verilmez.
-                    kinds = [k2 for k2 in ("backchannel", "interrupt", "other") if quotas[k2] > 0
-                             and not (k2 != "other" and quotas[k2] == 1 and balance[(k2, not q)] == 0)]
-                    if kinds:
-                        weights = [
-                            quotas[k2] * (2.0 if k2 != "other" and balance[(k2, q)] <= balance[(k2, not q)] else 1.0)
-                            for k2 in kinds
-                        ]
-                        kind = rng.choices(kinds, weights)[0]
-                        offset = max(rng.uniform(0.25, 0.7) * d, last + min_gap_s - start)
-                        if offset <= 0.85 * d and tail(offset) >= tail_s:
-                            chosen = (kind, offset)
-                if chosen is not None:
-                    kind, offset = chosen
-                    q = is_question(text)
-                    cues.append(PlannedCue(len(cues) + 1, position, j, round(offset, 3), kind, text, q))
-                    quotas[kind] -= 1
-                    balance[(kind, q)] += 1
-                    last = start + offset
-                t += d + SENTENCE_PAUSE_S
-            t += PASSAGE_PAUSE_S
+                for kind in kinds:
+                    options = []
+                    for name, (lo, hi) in SLICES.items():
+                        if slices[kind][name] <= 0:
+                            continue
+                        # Gösterim anı sınırları -> hedef tepki anı (r, cümle başından) aralığı
+                        earliest = max(starts[0] + MIN_SHOW_S, last + min_gap_s)
+                        if kind == "answer":
+                            earliest = max(earliest, starts[j] - ANSWER_LEAD_S)  # soru sorulmadan "cevapla" denmez
+                        latest = end_of_passage - tail_s
+                        r_lo = max(lo * ds[j], earliest - starts[j] + reaction_s)
+                        r_hi = min(hi * ds[j], latest - starts[j] + reaction_s)
+                        if r_lo > r_hi:
+                            continue
+                        show = starts[j] + rng.uniform(r_lo, r_hi) - reaction_s
+                        k = max(i for i in range(len(starts)) if starts[i] <= show)
+                        if (position, k) in used:
+                            continue
+                        options.append((slices[kind][name], rng.random(), name, show, k))
+                    if options:
+                        _, _, name, show, k = max(options)
+                        chosen = (kind, name, show, k)
+                        break
+                if chosen is None:
+                    continue
+                kind, name, show, k = chosen
+                offset = min(show - starts[k], ds[k])
+                cues.append(PlannedCue(len(cues) + 1, position, k, round(offset, 3), kind, text, cur_q, j, name, prev_q))
+                quotas[kind] -= 1
+                slices[kind][name] -= 1
+                for c in (("cur", cur_q), ("prev", prev_q)):
+                    if needs[kind].get(c, 0) > 0:
+                        needs[kind][c] -= 1
+                used.add((position, k))
+                last = show
+            t = end_of_passage + SENTENCE_PAUSE_S + PASSAGE_PAUSE_S
         if sum(quotas.values()) == 0:
             break
     return Plan(order, cues, round(t, 1), {k: v for k, v in quotas.items() if v})
+
+
+def sentence_position(segments: list, t: float) -> tuple:
+    """t anında çalan cümlede geçen oran ve ms (cümle dışı: (None, None))."""
+    for seg in segments:
+        dur = (seg.get("duration_ms") or 0.0) / 1000.0
+        if seg["start_s"] <= t < seg["start_s"] + dur:
+            return (t - seg["start_s"]) / dur, round((t - seg["start_s"]) * 1000.0, 1)
+    return None, None
+
+
+def realized_slice(frac) -> str:
+    if frac is None or not 0.0 <= frac <= 1.0:
+        return "cumle_disi"
+    return "erken" if frac < SLICE_EDGES[0] else "orta" if frac < SLICE_EDGES[1] else "gec"
+
+
+def position_table(samples: list, max_share_gap: float = 0.34, max_median_gap_ms: float = 800.0) -> tuple:
+    """Gerçekleşen tepki yeri: samples [{"cue_type", "frac", "ms"}] (frac: sesin
+    başladığı anda cümlenin geçen oranı; ms: cümle başından ms; cümle dışı None).
+    Dönüş (satırlar, uyarılar). Uyarı: iki türde (n >= 3) bir dilimin payı
+    max_share_gap'ten fazla farklı ya da cümle başından medyan ms farkı
+    max_median_gap_ms'ten büyük (model konumu türün yerine öğrenebilir)."""
+    import statistics
+
+    names = ("erken", "orta", "gec", "cumle_disi")
+    rows = []
+    for kind in CUE_KINDS:
+        mine = [s for s in samples if s["cue_type"] == kind]
+        c = Counter(realized_slice(s.get("frac")) for s in mine)
+        ms = [s["ms"] for s in mine if s.get("ms") is not None]
+        rows.append({"tur": kind, "n": len(mine), **{n: c[n] for n in names},
+                     "medyan_ms": round(statistics.median(ms)) if ms else None})
+    warnings = []
+    big = [r for r in rows if r["n"] >= 3]
+    for a, b in ((a, b) for i, a in enumerate(big) for b in big[i + 1 :]):
+        for n in ("erken", "orta", "gec"):
+            gap = abs(a[n] / a["n"] - b[n] / b["n"])
+            if gap > max_share_gap:
+                warnings.append(f"{n} dilimi dengesiz: {a['tur']} %{a[n] / a['n'] * 100:.0f}, "
+                                f"{b['tur']} %{b[n] / b['n'] * 100:.0f}")
+        if a["medyan_ms"] is not None and b["medyan_ms"] is not None and abs(a["medyan_ms"] - b["medyan_ms"]) > max_median_gap_ms:
+            warnings.append(f"cümle başından medyan farkı: {a['tur']} {a['medyan_ms']} ms, {b['tur']} {b['medyan_ms']} ms")
+    small = [r["tur"] for r in rows if 0 < r["n"] < 3]
+    if small:
+        warnings.append(f"az örnek (< 3), dengeye bakılamadı: {', '.join(small)}")
+    return rows, warnings
+
+
+def format_position_table(rows: list, warnings: list) -> str:
+    lines = ["Tepki yeri (GERÇEKLEŞEN; cümle süresinin oranı):",
+             f"{'tür':<12}{'n':>3}{'erken':>7}{'orta':>6}{'geç':>5}{'dışı':>6}{'medyan ms':>11}"]
+    for r in rows:
+        lines.append(f"{r['tur']:<12}{r['n']:>3}{r['erken']:>7}{r['orta']:>6}{r['gec']:>5}{r['cumle_disi']:>6}"
+                     f"{r['medyan_ms'] if r['medyan_ms'] is not None else '-':>11}")
+    lines += [f"UYARI: {w}" for w in warnings] or ["dilimler türler arasında dengeli"]
+    return "\n".join(lines)
 
 
 # --- yönerge bağlama -------------------------------------------------------
@@ -404,8 +522,11 @@ class Collector:
             self.results[status] += 1
             fields = {"cue_id": cue.cue_id, "cue_type": cue.kind, "label": CUE_LABEL[cue.kind], "status": status}
             if status == "bound":
+                frac, ms = sentence_position(segments, utt["onset_s"])
                 fields.update(
-                    utt=utt["utt"], onset_ms=utt["onset_ms"], response_ms=round((utt["onset_s"] - shown) * 1000.0, 1)
+                    utt=utt["utt"], onset_ms=utt["onset_ms"], response_ms=round((utt["onset_s"] - shown) * 1000.0, 1),
+                    target_slice=cue.target_slice, realized_slice=realized_slice(frac),
+                    sentence_frac=None if frac is None else round(frac, 3), ms_since_sentence_start=ms,
                 )
                 self._samples.append(
                     {
@@ -417,6 +538,8 @@ class Collector:
                         "cue_id": cue.cue_id,
                         "cue_type": cue.kind,
                         "invalid": False,
+                        "frac": frac,
+                        "ms": ms,
                     }
                 )
                 self._write_labels()
@@ -509,11 +632,14 @@ class Collector:
             print(f"Oturum ses kaydı yazılamadı: {exc}", file=sys.stderr)
         self._write_labels()
         by_kind = Counter(s["cue_type"] for s in self._samples if not s["invalid"])
+        rows, warnings = position_table([s for s in self._samples if not s["invalid"]])
+        self.logger.log("cue_position_table", rows=rows, warnings=warnings)
         self.logger.log("session_end", mode="collect", cue_results=dict(self.results), samples_by_cue=dict(by_kind))
         self.logger.close()
         self.display(
             f"\nKayıt bitti: {self.logger.path.name} + .wav; etiketler {self.labels_path}\n"
-            f"yönerge sonuçları: {dict(sorted(self.results.items()))}; örnek: {dict(sorted(by_kind.items()))}"
+            f"yönerge sonuçları: {dict(sorted(self.results.items()))}; örnek: {dict(sorted(by_kind.items()))}\n"
+            + format_position_table(rows, warnings)
         )
 
 
@@ -549,6 +675,7 @@ def main(argv=None) -> None:
         + (f"; yerleşmeyen: {plan.unfilled}" if plan.unfilled else "")
     )
     print(f"yönergeler: {dict(Counter(c.kind for c in plan.cues))}")
+    print(f"planlanan dilimler: {dict(sorted(Counter((c.kind, c.target_slice) for c in plan.cues).items()))}")
     print("Yönerge çıkınca 3 sn içinde yapın. 'x' + Enter: son örnek geçersiz; 'q' + Enter: bitir.")
     input("Kulaklık takılıysa Enter'a basın...")
     session_id = time.strftime("%Y%m%d_%H%M%S")
