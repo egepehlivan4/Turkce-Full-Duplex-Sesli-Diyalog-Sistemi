@@ -538,6 +538,13 @@ anlarda ekranda büyük bir yönerge çıkar; yalnızca NE YAPILACAĞI yazılır
   `cue_shown` / `cue_resolved` / `cue_invalidated` olayları) ve
   `results/labels/<oturum>_yonerge.csv` (etiketleyici `yonerge`, ek sütunlar
   `cue_id`, `cue_type`).
+- Tepki yeri dengesi: her yönergenin hedef cümlesi ve dilimi (erken / orta /
+  geç, cümle süresinin %10-30 / %40-60 / %70-90'ı) var; yönerge, tepki ~1,5 sn
+  sonra (20261225_215525 medyanı) o dilime düşecek anda gösterilir. Dört türde
+  dilim kotaları eşit; geri bildirim / söz kesme / ses en az üçte bir soru
+  cümlesinden sonra. Oturum sonunda GERÇEKLEŞEN tür x dilim tablosu ekrana ve
+  loga (`cue_position_table`) yazılır; türler arasında dilim payı > 34 puan ya
+  da cümle başından medyan > 800 ms farklıysa UYARI.
 
 ```bash
 python tools/collect_session.py --seed 1      # kulaklık takılı
@@ -580,7 +587,20 @@ sınıf, her pencere (300/500/750) için ayrı model, sabit seed, küçük ağa�
   eğitimden hem testten çıkarılmış) için ayrı eğitilir.
 - `--drop-features energy`: enerji özellikleri olmadan ek varyant
   (`no_energy`); gerçek kayıtta söz kesmeler geri bildirimden ~15 dB yüksek,
-  model yalnızca ses seviyesini ezberleyebilir.
+  model yalnızca ses seviyesini ezberleyebilir. `--drop-features position`:
+  konum özellikleri (`ctx_ms_since_sentence_start`, `ctx_spoken_words`) olmadan
+  ek varyant.
+- `--exclude-features` (varsayılan `auto`): verilen grupları TÜM modellerden
+  çıkarır; `auto` yönergeli veride (`cue_type`'lı etiketler) `position`'u
+  çıkarır, doğal veride hiçbirini; `none` hiçbirini. `meta.json`
+  `excluded_groups`; canlı sistem özellik listesini meta'dan okur.
+- Kestirme denetimi: her bağlam özelliği tek başına geri bildirim / söz
+  kesmeyi ne kadar ayırıyor (ROC-AUC, pencere başına); |AUC-0,5| > 0,3 ise
+  "olası kestirme" uyarısı (modelde olmayan özellikler "modelde yok" notuyla).
+  `meta.json` `shortcut_audit`, `shortcut_warnings`. Y5 sonucu yorumlanmadan
+  önce bakılması zorunlu.
+- Örnek ağırlığı: etiketlemede büyük harf (B/S/D) şüpheli;
+  `--suspicious-weight` (varsayılan 0,5).
 - Çıktı `results/models/<ad>/`: `meta.json` (özellik listesi, FEATURE_VERSION,
   `features.py` kaynak özeti, ayarlar, veri özeti, eşikler, özellik önemleri),
   `y3_w300.txt` ..., `dataset.csv`, `build.json`, `oof.csv`. Yüklerken
