@@ -59,7 +59,9 @@ class TestOturumModeli(unittest.TestCase):
             self.assertTrue(any(u[1] <= s and e <= u[2] for u in out["kullanici"]))
         devam = [e for e in events if e["event"] == "decision" and e["decision"] == "IGNORE" and e["state"] == "SPEAK"]
         self.assertEqual(kinds.count("devam"), len(devam))
-        last = [e for e in events if e["event"] == "decision"][-1]
+        # kart: asistan konuşurken verilen son karar; "yanıtı iptal" (pre_audio) yerini almaz
+        self.assertEqual([e["source"] for e in events if e["event"] == "decision"][-1], "pre_audio")
+        last = [e for e in events if e["event"] == "decision" and e["source"] != "pre_audio"][-1]
         self.assertEqual(out["son_karar"][:2], [last["utt"], last["decision"]])
         self.assertTrue(out["bitti"])
         self.assertEqual(out["durum"], [e for e in events if e["event"] == "state_change"][-1]["to"])

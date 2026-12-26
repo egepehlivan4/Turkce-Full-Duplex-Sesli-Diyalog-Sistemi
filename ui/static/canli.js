@@ -7,12 +7,15 @@
   const ONCE_SN = 13, SONRA_SN = 1.6;  // örnekteki pencere: t-13 .. t+1.6
   const model = new SDS.OturumModeli();
   const seviye = new SDS.Seviye();
-  let $, dalga, durum = null, oynatSes = null, oynatSeviye = null, sonKarar, istekte = false;
+  let $, dalga, durum = null, oynatSes = null, oynatSeviye = null, oynatId = null, sonKarar, sonIptal, istekte = false, gecis = "";
 
   function kur() {
     $ = (id) => document.getElementById(id);
     dalga = new SDS.Dalga($("c1"), true);
-    $("ana").addEventListener("click", anaDugme);
+    $("ana").addEventListener("click", () => istek(calisiyor() ? bitir : baslat));
+    $("bastan").addEventListener("click", () => istek(async () => { await bitir(); await baslat({ bastan: true }); }));
+    $("suren-bitir").addEventListener("click", () => istek(bitir));
+    SDS.surenCiz = surenCiz;
     SDS.uyarilar.dugmeler["yeniden-dene"] = { ad: "Yeniden dene", calistir: yenidenDene };
     SDS.akis.dinleyiciler.push((e) => {
       if (e.event === "ui_seviye") { seviye.ekle(e); return; }
@@ -21,26 +24,39 @@
       if (e.event === "session_start" && oynatSeviye) seviye.doldur(e.wav_epoch_offset_s || 0, oynatSeviye);
       if (e.event === "ui_error" || e.event === "session_end") yokla();
     });
-    if (SDS.durumBilgisi.mod === "oynat") oynatHazirla(SDS.durumBilgisi.oynatilan);
     durumGuncelle(SDS.durumBilgisi);
     setInterval(yokla, 1000);
     kararCiz(null);
     requestAnimationFrame(kare);
   }
 
-  /* Yedek sunum: ses tarayıcıda WAV'dan; seviye WAV'ın iki kanalından. */
+  /* Yedek sunum: ses tarayıcıda WAV'dan; seviye WAV'ın iki kanalından. Başka
+     kayıt seçilince yeniden hazırlanır. */
   async function oynatHazirla(id) {
+    if (oynatId === id) return;
+    oynatId = id;
+    const t = SDS.oturumTarihi(id);
+    $("kaynak-adi").textContent = `${t.gun} ${t.saat}`;
+    if (oynatSes) { oynatSes.pause(); oynatSes.remove(); }
+    oynatSes = oynatSeviye = null;
     try {
-      oynatSeviye = await SDS.api(`/api/seviye?oturum=${encodeURIComponent(id)}`);
-      oynatSes = SDS.el("audio", { preload: "auto" });
-      oynatSes.src = SDS.sesAdresi(id);
-      document.body.append(oynatSes);
-      if (model.meta) seviye.doldur(model.meta.wav_epoch_offset_s || 0, oynatSeviye);
-    } catch (_) { oynatSeviye = null; }  // WAV yok: düz bloklar + "ses yok" (sunucu uyarısı da var)
+      const v = await SDS.api(`/api/seviye?oturum=${encodeURIComponent(id)}`);
+      if (oynatId !== id) return;  // bu arada başka kayıt seçildi
+      const ses = SDS.el("audio", { preload: "auto" });
+      ses.src = SDS.sesAdresi(id);
+      document.body.append(ses);
+      oynatSes = ses; oynatSeviye = v;
+      if (model.meta) seviye.doldur(model.meta.wav_epoch_offset_s || 0, v);
+    } catch (_) { /* WAV yok: düz bloklar + "ses yok" (sunucu uyarısı da var) */ }
   }
 
+  let yoklamaNo = 0;
   async function yokla() {
-    try { durumGuncelle(await SDS.api("/api/durum")); } catch (_) { /* bağlantı uyarısı akıştan gelir */ }
+    const no = ++yoklamaNo;
+    try {
+      const d = await SDS.api("/api/durum");
+      if (no === yoklamaNo) durumGuncelle(d);  // geç gelen eski yanıt yenisini ezmesin
+    } catch (_) { /* bağlantı uyarısı akıştan gelir */ }
   }
 
   function calisiyor() { return !!(durum && durum.oturum && durum.oturum.calisiyor); }
@@ -50,12 +66,13 @@
     SDS.uyarilar.sunucu = d.mesajlar || [];
     SDS.uyariCiz();
     const oynat = d.mod === "oynat", acik = calisiyor();
-    // yöntem düğmeleri: modelsiz olan seçilemez; oturum sürerken değişmez
+    if (oynat) oynatHazirla(d.oynatilan);
+    // yöntem düğmeleri: modeli (oynatmada kaydı) olmayan seçilemez. Oturum sürerken basınca o yönteme geçilir.
     const kutu = $("yontem");
     if (!kutu.children.length) {
       for (const y of d.yontemler || []) {
         const b = SDS.el("button", { "data-id": y.id, "aria-pressed": "false", metin: SDS.yontemAdi(y.id),
-          onclick: () => { for (const x of kutu.children) x.setAttribute("aria-pressed", x === b ? "true" : "false"); SDS.seciliYontem = y.id; kararCiz(model.sonKarar); } });
+          onclick: () => yontemSec(y.id) });
         kutu.append(b);
       }
       const ilk = (d.yontemler || []).find((y) => y.id === d.varsayilan_yontem && !y.hata) || (d.yontemler || []).find((y) => !y.hata);
@@ -65,15 +82,18 @@
       const y = (d.yontemler || []).find((v) => v.id === b.dataset.id);
       const modelsiz = !!(y && y.hata);
       b.classList.toggle("modelsiz", modelsiz);
-      b.disabled = modelsiz || acik || oynat;
-      b.title = modelsiz ? "Bu yöntemin modeli yok" : "";
-      b.setAttribute("aria-label", SDS.yontemAdi(b.dataset.id) + (modelsiz ? " (model yok, seçilemez)" : ""));
+      b.disabled = modelsiz || istekte;
+      b.title = modelsiz ? (oynat ? "Bu yöntemle kayıt yok" : "Bu yöntemin modeli yok") : "";
+      b.setAttribute("aria-label", SDS.yontemAdi(b.dataset.id) + (modelsiz ? (oynat ? " (kayıt yok, seçilemez)" : " (model yok, seçilemez)") : ""));
     }
-    if (oynat && d.oturum) secYontem(d.oturum.yontem);
+    if (d.oturum && !istekte && (oynat || acik)) secYontem(d.oturum.yontem);
     // ana düğme
     const ana = $("ana");
-    ana.textContent = acik ? (oynat ? "Durdur" : "Bitir") : (oynat ? "Oynat" : "Başlat");
+    ana.textContent = acik ? (oynat ? "Duraklat" : "Bitir") : (oynat ? "Oynat" : "Başlat");
     ana.disabled = istekte || (!acik && !d.hazir);
+    $("bastan").hidden = !oynat;
+    $("bastan").disabled = istekte || !model.meta;
+    surenCiz();
     // not: model
     const not = $("not");
     not.replaceChildren(...(d.model ? ["Demo modeli tek konuşmacıyla eğitildi.", SDS.el("br"), "Başarı ölçüsü değildir."]
@@ -85,29 +105,63 @@
     for (const x of $("yontem").children) x.setAttribute("aria-pressed", x.dataset.id === id ? "true" : "false");
   }
 
-  async function anaDugme() {
+  /* Başka ekrandayken canlı oturum açık kalırsa üst satırda görünsün. */
+  function surenCiz() {
+    $("suren").hidden = !(durum && durum.mod === "canli" && calisiyor() && $("ekran-canli").hidden);
+    $("suren-bitir").disabled = istekte;
+  }
+
+  /* Komutlar sırayla: biri sürerken düğmeler kapalı, sonunda durum yenilenir. */
+  async function istek(is) {
     if (istekte) return;
     istekte = true;
-    $("ana").disabled = true;
+    if (durum) durumGuncelle(durum);
     try {
-      if (calisiyor()) {
-        await SDS.api("/api/bitir", {});
-        if (oynatSes) oynatSes.pause();
-      } else {
-        const r = await SDS.api("/api/baslat", { yontem: SDS.seciliYontem });
-        SDS.uyariKoy("baslat", null);
-        if (oynatSes) {
-          oynatSes.playbackRate = r.hiz || 1;
-          oynatSes.currentTime = Math.max(0, (r.baslangic_s || 0) - (r.wav_epoch_offset_s || 0));  // WAV = oturum saati - ofset
-          oynatSes.play().catch(() => {});
-        }
-      }
+      await is();
+      SDS.uyariKoy("baslat", null);
     } catch (hata) {
-      SDS.uyariKoy("baslat", { tur: "hata", oncelik: 12, ne: "Başlatılamadı.", yap: "Uyarıyı okuyup yeniden deneyin.", ayrinti: hata.message });
+      SDS.uyariKoy("baslat", { tur: "hata", oncelik: 12, ne: "İşlem tamamlanamadı.", yap: hata.message, ayrinti: "" });
     } finally {
       istekte = false;
+      gecis = "";
       await yokla();
     }
+  }
+
+  async function bitir() {
+    if (oynatSes) oynatSes.pause();
+    else if (!gecis) gecis = "Oturum bitiriliyor";
+    await SDS.api("/api/bitir", {});
+  }
+
+  async function baslat(ek = {}) {
+    const r = await SDS.api("/api/baslat", { yontem: SDS.seciliYontem, ...ek });
+    if (oynatSes) {
+      oynatSes.playbackRate = r.hiz || 1;
+      oynatSes.currentTime = Math.max(0, (r.baslangic_s || 0) - (r.wav_epoch_offset_s || 0));  // WAV = oturum saati - ofset
+      oynatSes.play().catch(() => {});
+    }
+  }
+
+  /* Canlı: oturum sürüyorsa bitirip yeni yöntemle hemen başlatır. Oynatma: o
+     yöntemin kaydını açar; oynuyorsa yeni kaydı da oynatır. */
+  function yontemSec(id) {
+    if (istekte || !durum) return;
+    const oynat = durum.mod === "oynat", acik = calisiyor();
+    if (acik && durum.oturum.yontem === id) return;
+    secYontem(id);
+    if (!oynat && !acik) { kararCiz(model.sonKarar); return; }
+    istek(async () => {
+      if (oynat) {
+        const r = await SDS.api("/api/kayit-sec", { yontem: id });
+        await oynatHazirla(r.oturum);
+        if (acik) await baslat();
+      } else {
+        gecis = `${SDS.yontem(id).kod} yöntemine geçiliyor`;
+        await bitir();
+        await baslat();
+      }
+    });
   }
 
   async function yenidenDene() {
@@ -116,6 +170,7 @@
   }
 
   function simdi() {
+    if (!calisiyor() && SDS.akis.saat != null) return SDS.akis.saat;  // duraklatıldı: saat ilerlemesin
     const s = SDS.akis.simdi();
     return s != null ? s : model.son;
   }
@@ -167,12 +222,15 @@
   function yaz(t) {
     let bas, alt = "";
     const acik = calisiyor();
-    if (durum && !durum.hazir && !acik) {
+    if (gecis) { bas = "Bekleyin"; alt = gecis; }
+    else if (durum && !durum.hazir && !acik) {
       if (durum.yukleniyor) { bas = "Hazırlanıyor"; alt = durum.yukleniyor; }
       else { bas = "Hazır değil"; alt = "Yukarıdaki sorun giderilince başlatılabilir."; }
     } else if (acik) {
       bas = SDS.DURUMLAR[model.durum] || model.durum;
       if (model.durum === "SPEAK" && model.kullaniciKonusuyor) alt = "ve aynı anda dinliyor";
+    } else if (durum && durum.oturum && durum.oturum.duraklatildi) {
+      bas = "Duraklatıldı"; alt = "Oynat'a basınca kaldığı yerden sürer.";
     } else if (model.bitti) {
       bas = "Bitti"; alt = durum && durum.mod === "oynat" ? "Kayıt sona erdi." : "Oturum kaydedildi.";
     } else if (durum) {
@@ -184,12 +242,17 @@
     $("sk").textContent = model.altyazi.kullanici || "…";
     $("sa").textContent = model.altyazi.asistan || "…";
     if (model.sonKarar !== sonKarar) { sonKarar = model.sonKarar; kararCiz(sonKarar); }
+    if (model.sonIptal !== sonIptal) {
+      sonIptal = model.sonIptal;
+      $("kiptal").hidden = !sonIptal;
+      $("kiptal").textContent = sonIptal ? `${SDS.sa(sonIptal.elapsed_s)}: kullanıcı devam edince hazırladığı yanıtı iptal etti.` : "";
+    }
   }
 
   function kare() {
     if (!$("ekran-canli").hidden) {
       const t = simdi();
-      sesiHizala(SDS.akis.simdi());
+      if (calisiyor()) sesiHizala(SDS.akis.simdi());
       dalga.ciz({ t0: t - ONCE_SN, t1: t + SONRA_SN, simdi: t, model, seviye,
         sesYok: durum && durum.mod === "oynat" && !oynatSeviye });
       yaz(t);
@@ -197,5 +260,9 @@
     requestAnimationFrame(kare);
   }
 
-  SDS.ekranlar.canli = { kur };
+  SDS.ekranlar.canli = {
+    kur,
+    gizle() { if (durum && durum.mod === "oynat" && calisiyor()) istek(bitir); },  // kayıt duraklar; canlı oturum sürer
+    get canliSuruyor() { return !!durum && durum.mod === "canli" && calisiyor(); },
+  };
 })();

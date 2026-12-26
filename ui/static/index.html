@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="anahtar" content="{{ANAHTAR}}">
 <title>Tam çift yönlü sesli diyalog</title>
+<link rel="icon" href="data:,">
 <link rel="preload" href="/static/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/app.css">
 </head>
@@ -12,6 +13,7 @@
 <header>
   <h1>Tam çift yönlü sesli diyalog</h1>
   <span class="kaynak" id="kaynak" hidden>Kayıttan oynatılıyor: <b id="kaynak-adi"></b></span>
+  <span class="suren" id="suren" hidden>Canlı oturum sürüyor <button id="suren-bitir">Bitir</button></span>
   <nav role="tablist" aria-label="Ekranlar">
     <button role="tab" id="sekme-canli" aria-controls="ekran-canli" aria-selected="true" data-sekme="canli">Canlı</button>
     <button role="tab" id="sekme-oturumlar" aria-controls="ekran-oturumlar" aria-selected="false" data-sekme="oturumlar">Oturumlar</button>
@@ -26,6 +28,7 @@
     <div class="dalga"><canvas id="c1" role="img" aria-label="Üstte kullanıcının, altta asistanın sesi; işaretler karar anları"></canvas></div>
     <div class="kumanda">
       <button class="ana" id="ana" disabled>Başlat</button>
+      <button class="ikincil" id="bastan" hidden>Başa dön</button>
       <div class="yontem" id="yontem" role="group" aria-label="Yöntem"></div>
       <p class="not" id="not"></p>
     </div>
@@ -33,7 +36,7 @@
   <div class="alt acik">
     <div class="sohbet"><p class="k"><i>Kullanıcı</i><span id="sk">…</span></p><p class="a"><i>Asistan</i><span id="sa">…</span></p></div>
     <div class="karar" aria-live="polite" id="karar">
-      <h2 id="kb">Henüz karar yok</h2><p id="kp">Asistan konuşurken ses çıkarın.</p>
+      <h2 id="kb">Henüz karar yok</h2><p id="kp">Asistan konuşurken ses çıkarın.</p><p id="kiptal" class="iptal-not" hidden></p>
       <div id="kol" hidden>
         <div class="olcek" id="o1"><div class="ad"><span id="o1ad">Söz kesme olasılığı</span><b id="o1v"></b></div><div class="ray" id="o1r"><i></i><u></u><small></small></div></div>
         <div class="olcek" id="o2"><div class="ad"><span>Karar süresi</span><b id="o2v"></b></div><div class="ray" id="o2r"><i></i><u></u><small>hedef 750 ms</small></div></div>

@@ -144,7 +144,8 @@ class OturumModeli {
     this.isaretler = [];   // {t, tur: "kes" | "iptal" | "devam"}
     this.kararlar = [];
     this.pencere = {};     // utt -> uygulanan decision_window
-    this.sonKarar = null;
+    this.sonKarar = null;   // asistan konuşurken verilen son karar (kart)
+    this.sonIptal = null;   // ondan sonra, asistan sesi başlamadan iptal edilen yanıt
     this.altyazi = { kullanici: "", asistan: "" };
     this.son = 0;
     this.bitti = false;
@@ -203,7 +204,8 @@ class OturumModeli {
       case "decision": {
         const k = { ...e, pencere: this.pencere[e.utt] || null };
         this.kararlar.push(k);
-        this.sonKarar = k;
+        if (e.source === "pre_audio") this.sonIptal = k;  // kartın yerini almaz
+        else { this.sonKarar = k; this.sonIptal = null; }
         if (e.decision === "IGNORE" && e.state === "SPEAK") this.isaretler.push({ t, tur: "devam" });
         const seg = this.kullanici.find((u) => u.utt === e.utt);
         if (seg && k.pencere && k.pencere.asr_text && !seg.metin) seg.metin = k.pencere.asr_text;
@@ -489,7 +491,10 @@ if (typeof document !== "undefined") {
     }
     for (const s of document.querySelectorAll("[data-ekran]")) s.hidden = s.dataset.ekran !== gecerli;
     document.getElementById("kaynak").hidden = !(SDS.durumBilgisi && SDS.durumBilgisi.mod === "oynat" && gecerli === "canli");
+    if (SDS.surenCiz) SDS.surenCiz();
     SDS.uyariCiz();
+    // ekrandan çıkarken o ekranın sesi dursun: iki kayıt üst üste çalmasın
+    for (const [ad2, e] of Object.entries(SDS.ekranlar)) if (ad2 !== gecerli && e.gizle) e.gizle();
     const ekran = SDS.ekranlar[gecerli];
     if (ekran && ekran.goster) ekran.goster();
   };
@@ -511,10 +516,6 @@ if (typeof document !== "undefined") {
     } catch (hata) {
       SDS.uyariKoy("sunucu", { tur: "hata", oncelik: 1, ne: "Sunucuya ulaşılamadı.", yap: "python app.py'yi yeniden başlatın.", ayrinti: String(hata.message) });
       return;
-    }
-    if (SDS.durumBilgisi.mod === "oynat") {
-      const t = SDS.oturumTarihi(SDS.durumBilgisi.oynatilan);
-      document.getElementById("kaynak-adi").textContent = `${t.gun} ${t.saat}`;
     }
     for (const [ad, ekran] of Object.entries(SDS.ekranlar)) {
       if (ekran.kur) ekran.kur(document.getElementById(`ekran-${ad}`));
