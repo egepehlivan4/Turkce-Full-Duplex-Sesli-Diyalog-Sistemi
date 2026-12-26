@@ -18,3 +18,8 @@ models/
 
 # IDE
 .idea/
+
+# Deney (katılımcı) verisi: şifreli de olsa repoya girmez
+results/deney/
+*.enc
+results/analysis/

@@ -200,6 +200,26 @@ cancel + stop() aynı kilit altında yapılır.
 - Uyarı biçimi `{tur, ne, yap, ayrinti, oncelik, dugme}`; en küçük `oncelik`
   görünür, diğerleri açılır. Deney (katılımcı) ekranı yok.
 
+## Deney modu ve gizlilik (`app.py --deney`, `ui/experiment.py`, `ui/static/deney.js`)
+- Akış onam -> ses_kontrolu -> alistirma (Y2, analiz dışı) -> A -> mola -> B -> bitis;
+  Y1/Y5 sırası dengeli (AB/BA). Durum `results/deney/<kod>/durum.json` (şifresiz;
+  yalnızca kod/adım/sıra/zaman/etik). Deneme `tamam` | `eksik`; adım `yarim` ise
+  yeniden yap ya da eksik bırak. Katılımcı (K..) modu ETHICS_APPROVAL boşken açılmaz.
+- Deney açıkken diğer API'ler 423, sekmeler gizli; katılımcıya yöntem/dalga/karar
+  GİTMEZ (`experiment_status` yontem=None).
+- `modules/secure_store.py`: scrypt + AES-256-GCM, kayıt kayıt ekleme (yarım kuyruk
+  tolere), anahtar yalnızca bellekte; parola SDS_PAROLA ya da sorulur, `.env`'de ise
+  reddedilir. Araçlar `.enc`'i şeffaf açar (`replay_session.load_events/load_wav`).
+  Katılımcı metinleri şifresiz CSV'ye yazılmaz (replay CSV, dataset.csv).
+- `tools/delete_participant.py` (liste + kodu yeniden yazma onayı), `tools/final_analysis.py`
+  (H1 McNemar çevrimdışı oof 750 ms; H2 Wilcoxon canlı katılımcı; küme bootstrap seed 0;
+  yetersiz veri sınırları; hata dökümü katılımcı verisinde şifreli; yapay veri işaretli).
+- Etiketlemede büyük harf B/S/D = şüpheli; train_classifier `--suspicious-weight`.
+- Doğrulama: `tests/e2e/yapay_deney.py` (yapay katılımcılar, gerçek sunucu),
+  `tests/browser/deney_tikla.js` (headless Chrome gerçek tıklama).
+- Bilinen: `kill -9` ilk ses ara kaydından önce gelirse WAV yoktur (log vardır);
+  deneme `eksik` işaretlenir.
+
 ## Testler
 - Donanımsız unit testler: `python -m unittest discover -s tests/unit -v`
   (standart unittest; mikrofon/hoparlör/whisper/Ollama/piper sahte,

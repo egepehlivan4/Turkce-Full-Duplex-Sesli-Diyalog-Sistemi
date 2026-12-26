@@ -208,6 +208,100 @@ modlarda canlı seviye thread'i de çalışır; `cd tests/unit && python ui_late
 Fark gürültü içindedir. Mutlak değer canlıdan yüksektir, çünkü sahte
 mikrofon `sleep` ile tempo tutar.
 
+### Deney modu: `python app.py --deney`
+
+Katılımcılı deney için arayüzde **Deney** sekmesi açılır. Akış: katılımcı
+kodu → bilgilendirme/onam → ses kontrolü → alıştırma (Y2, analize girmez)
+→ A oturumu → mola → B oturumu → bitiş. Her katılımcı Y1 (`vad_only`) ve
+Y5 (`context`) ile konuşur; sıra katılımcılar arasında dengelenir (AB/BA,
+az kullanılan). Oturum ~5 dk: senaryo kartları, son 90 sn yönergesiz
+serbest konuşma. Kartlar ne söyleneceğini değil NE ZAMAN tepki verileceğini
+yazar; yalnızca asistan konuşurken ve cümlede en az 3 sn kaldığında çıkar.
+İki oturumda aynı senaryo ve ayarlar; asistan 2-3 cümlelik cevap verir
+(`prompts/deney_tr.txt`).
+
+- Katılımcı ekranı sade: büyük durum yazısı, kart, ilerleme. Dalga, karar
+  ve yöntem adı GÖSTERİLMEZ; deney açıkken diğer sekmeler ve API'leri kapalı
+  (423). Araştırmacı denetimleri alttaki katlanır "Araştırmacı" bölümünde.
+  "Deneyi kapat" sonrası oturumlar Oturumlar ekranında (kod + aşama) görünür.
+- **Ekip denemesi** (kod `E01`...) ve **katılımcı** (kod `K01`...) ayrı.
+  Katılımcı modu `.env`'de `ETHICS_APPROVAL` boşken başlamaz.
+- Yarıda kesilirse (Ctrl+C, tarayıcı kapanması, çökme) kayıt bozulmaz:
+  log satır satır şifreli eklenir, ses 30 sn'de bir şifreli ara kaydedilir.
+  Aynı kodla açınca kaldığı adımdan devam: yarım adım "Yeniden yap" ya da
+  "Eksik bırak". Eksik denemeler analize girmez.
+- Ad saklanmaz, yalnızca kod. `durum.json` şifresizdir ama yalnızca kod,
+  adım, sıra, zaman ve etik bilgisi içerir (metin/ses yok).
+
+**Şifreleme ve parola.** Katılımcı ses ve logları `results/deney/<kod>/`
+altında AES-256-GCM ile şifreli (`.jsonl.enc`, `.wav.enc`); anahtar
+paroladan (scrypt) türetilir ve yalnızca bellekte durur: repoda, logda ya
+da kayıt klasöründe saklanmaz (`kasa.json`'da yalnızca tuz ve doğrulama
+değeri). İlk açılışta parola iki kez sorulur ve `ANLADIM` yazılması
+istenir. **PAROLA UNUTULURSA KAYITLAR AÇILAMAZ: kurtarma yolu yoktur.**
+Parolayı `.env`'e yazmayın (program reddeder); sormadan çalıştırmak için
+yalnızca o kabukta `SDS_PAROLA` verin:
+
+```bash
+export SDS_PAROLA='...'      # macOS / Linux
+$env:SDS_PAROLA = '...'      # Windows PowerShell
+```
+
+Etiketleme ve analiz araçları şifreli oturumu doğrudan açar (aynı parola):
+`python tools/label_session.py K01-A-20270110_101500 --labeler ege`. Tek
+dosyayı okumak için `python -m modules.secure_store <dosya.enc>`.
+Katılımcı oturumlarının metinleri şifresiz CSV'lere (tekrar, dataset.csv)
+yazılmaz.
+
+**Katılımcıyı sil** (çekilme hakkı; parola gerekmez):
+
+```bash
+python tools/delete_participant.py K03
+```
+
+Önce silinecek klasör, dosyalar ve CSV satırları listelenir; kodu yeniden
+yazmadan hiçbir şey silinmez. Toplu analiz çıktılarını sonra yeniden üretin.
+
+**Etiket şüphesi.** Etiketlemede büyük harf (`B`/`S`/`D`) "emin değilim"
+demektir (`suspicious=1`); `train_classifier.py --suspicious-weight 0.5`
+(varsayılan) bu örneklere eğitimde düşük ağırlık verir.
+
+### Son analiz: `tools/final_analysis.py`
+
+```bash
+python tools/final_analysis.py --model-dir results/models/<ad> --labeler ege
+```
+
+- H1 (çevrimdışı, oof.csv): Y3 ile Y5, geri bildirimlerde yanlış susma, kesin
+  McNemar; ana test 750 ms (300/500 ek).
+- H2 (canlı): katılımcı başına Y1 ile Y5 yanlış susma, eşleştirilmiş
+  Wilcoxon; geri bildirimi olmayan katılımcı hariç tutulur ve listelenir.
+- Farklar için bootstrap %95 aralık (canlıda katılımcı, çevrimdışında kaynak
+  bazında; seed 0), makro F1, PR eğrisi altı alan, gecikme medyan/%95, kappa.
+- Hedef kontrolü: yanlış susmada göreli >= %50 azalma, yakalama >= %85.
+- Çıktı `results/analysis/<ad>/`: CSV'ler, 300 dpi PNG'ler, `ozet.md`.
+  Metinli hata dökümü (sınıf, ilk kelime, süre, bağlam, ASR farkı) katılımcı
+  verisinde şifreli: `hata_dokumu.csv.enc`.
+- Az örnekte "yetersiz veri" yazar, p değerini anlamlılık olarak sunmaz.
+- Yapay veri (`--yapay`, `yapay*` etiketleyici, `YAPAY` etik bilgisi)
+  her çıktıda "YAPAY VERİ" diye işaretlenir.
+
+**Yapay uçtan uca deneme** (gerçek katılımcı değil): sahte donanımlı gerçek
+sunucuda 8 yapay katılımcı HTTP API ile deneyi yürür, yapay etiket ve yapay
+oof üretilir, analiz çalışır:
+
+```bash
+python tests/e2e/yapay_deney.py <boş_klasör> --kisi 8 --sure 24
+```
+
+**Tarayıcıyla gerçek tıklama denemesi** (headless Chrome, CDP; Chrome yolu
+`CHROME` ortam değişkeniyle değiştirilebilir):
+
+```bash
+cd tests/unit && python deney_sahte_sunucu.py 8790 <klasör>/deney 20   # ayrı terminal
+node tests/browser/deney_tikla.js 8790 <görüntü_klasörü> 1280 720
+```
+
 ## 5. Oturum çıktıları
 
 Her oturum için `results/sessions/<YYYYAAGG_SSDDss>` kökünde iki dosya
@@ -617,6 +711,8 @@ python tools/compare_methods.py results/models/yonerge1
 |---|---|---|---|
 | `tests/unit/` | Donanımsız ve modelsiz unit testler (standart `unittest`; mikrofon/hoparlör/whisper/Ollama/piper sahte): kesinti yarışı, IGNORE/WAIT, bloklamayan final ASR, geçmiş sırası, `onset_ms`, `vad_only`, karar pencereleri, çevrimdışı tekrar/etiketleme/değerlendirme (sentetik WAV+JSONL) | `python -m unittest discover -s tests/unit -v` | sadece konsol (loglar geçici klasöre) |
 | `tests/unit/ui_latency_bench.py` | Arayüz açık/kapalı karar gecikmesi ve kuyruk beklemesi (sahte donanım, gerçek zamanlı tempo; kapalı / açık / takılı tarayıcı / gerçek SSE) | `cd tests/unit && python ui_latency_bench.py 10` | Markdown tablo (konsol) |
+| `tests/e2e/yapay_deney.py` | YAPAY katılımcılarla uçtan uca deney → etiket → `final_analysis` (sahte donanımlı gerçek sunucu, HTTP) | `python tests/e2e/yapay_deney.py <klasör>` | `<klasör>/analiz/` (YAPAY VERİ işaretli) |
+| `tests/browser/deney_tikla.js` | Deney ekranında headless Chrome ile gerçek tıklama: başlat, durdur, yarıda kes, devam, sekme, yenileme | `node tests/browser/deney_tikla.js <port> <klasör> 1280 720` | ekran görüntüleri + GEÇTİ/KALDI |
 | `tests/test_mic.py` | Mikrofon izni/çalışırlığı (3 sn kayıt, maks. genlik) | `python tests/test_mic.py` | `test_mic.wav` (repo kökü) |
 | `tests/test_vad_guided.py` | VAD'ı yönlendirmeli senaryolarla (sessizlik, normal cümle, arada duraklama, "hı hı", vuruş sesi) test eder | `python tests/test_vad_guided.py` | `results/vad_test.txt` |
 | `tests/test_asr_offline.py` | Eski (streaming olmayan) TTS→ASR tek seferlik transcribe, RTF | `python tests/test_asr_offline.py` | sadece konsol |
@@ -658,6 +754,12 @@ içindir). Öne çıkan değişkenler:
 | `BARGE_IN_DECISION_LEAD_MS` | `30` | Pencere W, onset+W-30'da değerlendirilir ve orada kesilir (log: `window_ms` nominal, `end_ms` gerçek kesim); SPEECH_START'tan önceye düşen kesim SPEECH_START anına çekilir. |
 | `BARGE_IN_MIN_DURATION_MS` | `600` | Y2 eşiği (geçici). |
 | `DECISION_ASR_AT_MS` / `DECISION_ASR_PREROLL_MS` | `300,520` / `200` | Karar tiny ASR'ının (beam 1, temperature 0.0) çalıştığı anlar ve onset öncesi eklenen ses. |
+| `ETHICS_APPROVAL` | *(boş)* | Etik kurul onay bilgisi; boşken deneyin katılımcı modu başlamaz. |
+| `EXPERIMENT_DIR` | `results/deney` | Şifreli deney kayıtları ve `kasa.json` (parola saklanmaz). |
+| `EXPERIMENT_SESSION_S` / `EXPERIMENT_FREE_S` / `EXPERIMENT_PRACTICE_S` | `300` / `90` / `90` | A/B oturumu, sondaki serbest konuşma, alıştırma (sn). |
+| `EXPERIMENT_CARD_MIN_REMAINING_S` | `3.0` | Kart yalnızca cümlede en az bu kadar kalmışsa çıkar. |
+| `EXPERIMENT_CHECKPOINT_S` | `30` | Şifreli ses ara kaydı aralığı (sn). |
+| `EXPERIMENT_METHODS` / `EXPERIMENT_PRACTICE_METHOD` | `vad_only,context` / `duration` | Karşılaştırılan iki yöntem (sıra dengelenir) ve alıştırma yöntemi. |
 | `INPUT_DEVICE` / `OUTPUT_DEVICE` | *(boş)* | Belirli bir ses cihazı seçmek için (boşsa sistem varsayılanı). |
 
 (Tam liste için `.env.example` dosyasına bakın; `python config.py` tüm

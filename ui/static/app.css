@@ -183,7 +183,7 @@ table{border-collapse:collapse;width:100%}
 
 /* deney: katılımcı ekranı sade (durum, kart, ilerleme) */
 .deney-sahne{flex:1 1 auto}
-.ilerleme{list-style:none;display:flex;gap:1.6em;padding:1em var(--pay) 0;margin:0;color:#7f9fa8;font-size:.92em;flex-wrap:wrap}
+.ilerleme{list-style:none;display:flex;gap:1.6em;padding:1em var(--pay) .9em;margin:0;color:#7f9fa8;font-size:.92em;flex-wrap:wrap}
 .ilerleme li{padding-top:.45em;border-top:3px solid var(--cizgi)}
 .ilerleme li.tamam{color:#c4d7dc;border-color:#2b9db4}
 .ilerleme li.atlandi{color:#c4d7dc;border-color:#86a6af}
