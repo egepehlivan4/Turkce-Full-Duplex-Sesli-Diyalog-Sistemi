@@ -21,6 +21,7 @@ from ui.server import ApiError
 METHODS = ("vad_only", "duration", "acoustic", "context")
 HEADPHONE_WORDS = ("headphone", "kulaklık", "kulaklik", "airpods", "buds", "headset", "earphone", "kopfhörer")
 PREFLIGHT_S = 0.4
+STOP_TIMEOUT_S = 12.0
 
 
 def default_components() -> dict:
@@ -94,6 +95,7 @@ class LiveApp(UiApp):
         self.session_error = None
         self.controller = None
         self._thread = None
+        self.stopping = False  # "Bitir" istendi, kapanış sürüyor
         self.get_routes["/api/durum"] = self.status
         self.post_routes.update({"/api/baslat": self.start, "/api/bitir": self.stop, "/api/yeniden-dene": self.retry})
         if load_async:
@@ -222,9 +224,16 @@ class LiveApp(UiApp):
         controller, thread = self.controller, self._thread
         if controller is None or thread is None or not thread.is_alive():
             return {"tamam": True, "calismiyordu": True}
-        controller.request_stop()
-        thread.join(timeout=8.0)
-        return {"tamam": not thread.is_alive(), "oturum": controller.session_id}
+        self.stopping = True
+        try:
+            controller.request_stop()
+            # Asistan ~0,1 sn içinde susar; kapanış süren ASR/LLM isteğini birkaç saniye bekleyebilir.
+            thread.join(timeout=STOP_TIMEOUT_S)
+        finally:
+            self.stopping = False
+        if thread.is_alive():
+            raise ApiError(504, "oturum zamanında kapanmadı; birkaç saniye sonra yeniden deneyin")
+        return {"tamam": True, "oturum": controller.session_id}
 
     def clock(self):
         c = self.controller
@@ -252,12 +261,15 @@ class LiveApp(UiApp):
             "model": model_note,
             "varsayilan_yontem": SETTINGS.barge_in_strategy if SETTINGS.barge_in_strategy in METHODS else "context",
             "y2_esik_ms": SETTINGS.barge_in_min_duration_ms,
-            "oturum": ({"id": self.controller.session_id, "calisiyor": self.running,
+            "oturum": ({"id": self.controller.session_id, "calisiyor": self.running, "bitiyor": self.stopping,
                         "yontem": self.controller.strategy.name} if self.controller else None),
         }
 
     def close(self) -> None:
-        self.stop()
+        try:
+            self.stop()
+        except ApiError as exc:
+            print(f"[arayüz] {exc}")
         if self.components:
             for name, closer in (("asr", "close"), ("speaker", "close")):
                 try:
