@@ -139,6 +139,20 @@ class Settings:
     decision_asr_at_ms: tuple
     decision_asr_preroll_ms: int
 
+    # --- Deney modu (app.py --deney) ---
+    # Katılımcı kayıtları (yalnızca şifreli; parola diske yazılmaz).
+    experiment_dir: Path
+    # Etik kurul onay bilgisi (kurul, tarih, karar no). Boşsa katılımcı modu BAŞLAMAZ.
+    ethics_approval: str
+    experiment_session_s: float      # A/B oturumu (sn)
+    experiment_free_s: float         # oturumun sonundaki yönergesiz serbest konuşma (sn)
+    experiment_practice_s: float     # alıştırma (sn)
+    experiment_card_min_remaining_s: float  # kart: cümlede en az bu kadar kalmışsa
+    experiment_checkpoint_s: float   # şifreli ses ara kaydı aralığı (sn)
+    experiment_methods: tuple        # karşılaştırılan iki yöntem (sıra dengelenir)
+    experiment_practice_method: str  # alıştırma yöntemi (analize girmez)
+    experiment_prompt_path: Path     # deneyde asistan istemi (2-3 cümlelik cevaplar)
+
 
 def _load() -> Settings:
     models_dir = _get_path("MODELS_DIR", BASE_DIR / "models")
@@ -193,6 +207,16 @@ def _load() -> Settings:
         barge_in_model_variant=_get_str("BARGE_IN_MODEL_VARIANT", "full"),
         decision_asr_at_ms=_get_int_list("DECISION_ASR_AT_MS", [300, 520]),
         decision_asr_preroll_ms=_get_int("DECISION_ASR_PREROLL_MS", 200),
+        experiment_dir=_get_path("EXPERIMENT_DIR", BASE_DIR / "results" / "deney"),
+        ethics_approval=_get_str("ETHICS_APPROVAL", ""),
+        experiment_session_s=_get_float("EXPERIMENT_SESSION_S", 300.0),
+        experiment_free_s=_get_float("EXPERIMENT_FREE_S", 90.0),
+        experiment_practice_s=_get_float("EXPERIMENT_PRACTICE_S", 90.0),
+        experiment_card_min_remaining_s=_get_float("EXPERIMENT_CARD_MIN_REMAINING_S", 3.0),
+        experiment_checkpoint_s=_get_float("EXPERIMENT_CHECKPOINT_S", 30.0),
+        experiment_methods=tuple(_get_list("EXPERIMENT_METHODS", ["vad_only", "context"])),
+        experiment_practice_method=_get_str("EXPERIMENT_PRACTICE_METHOD", "duration"),
+        experiment_prompt_path=_get_path("EXPERIMENT_PROMPT_PATH", BASE_DIR / "prompts" / "deney_tr.txt"),
     )
 
 

@@ -214,6 +214,32 @@ class Vault:
         return events, bad, truncated
 
 
+class SessionStore:
+    """Controller için: oturum logu ve WAV'ı bu klasöre YALNIZCA şifreli yazar."""
+
+    def __init__(self, vault: Vault, directory: Path):
+        self.vault = vault
+        self.dir = Path(directory)
+        self._wav_lock = threading.Lock()
+
+    def log_path(self, session_id: str) -> Path:
+        return self.dir / f"{session_id}.jsonl{ENC_SUFFIX}"
+
+    def wav_path(self, session_id: str) -> Path:
+        return self.dir / f"{session_id}.wav{ENC_SUFFIX}"
+
+    def open_log(self, path: Path) -> SealedWriter:
+        return self.vault.writer(path)
+
+    def save_wav(self, recorder, session_id: str) -> Path:
+        """Kaydın o ana kadarki hâli (ara kayıt da aynı yolu kullanır; atomik)."""
+        data = recorder.wav_bytes()
+        path = self.wav_path(session_id)
+        with self._wav_lock:
+            self.vault.write_bytes_atomic(path, data)
+        return path
+
+
 # --- araçlar için: kasayı bul, parolayı al -----------------------------------------
 
 _OPEN: dict = {}

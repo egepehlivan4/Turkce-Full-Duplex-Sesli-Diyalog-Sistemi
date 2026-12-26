@@ -35,10 +35,21 @@ def _ints(db: np.ndarray) -> list:
 
 @lru_cache(maxsize=4)
 def _wav_levels_cached(path: str, mtime_ns: int, size: int) -> dict:
-    with wave.open(path, "rb") as w:
+    return _levels_of(path)
+
+
+def wav_levels_bytes(data: bytes) -> dict:
+    """Bellekteki WAV (şifreli oturum, açık hâli diske yazılmaz)."""
+    import io
+
+    return _levels_of(io.BytesIO(data))
+
+
+def _levels_of(source) -> dict:
+    with wave.open(source, "rb") as w:
         channels, width, sr, n = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
         if width != 2:
-            raise ValueError(f"yalnızca 16-bit PCM WAV: {path}")
+            raise ValueError("yalnızca 16-bit PCM WAV")
         data = np.frombuffer(w.readframes(n), dtype=np.int16).astype(np.float32) / 32768.0
     data = data.reshape(-1, channels)
     mic = frame_db(data[:, 0], sr)

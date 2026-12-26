@@ -201,15 +201,16 @@ def _resample(audio: np.ndarray, orig_sr: int, target_sr: int) -> np.ndarray:
     return np.interp(target_times, orig_times, audio).astype(np.float32)
 
 
-def _write_stereo_wav(path: Path, left: np.ndarray, right: np.ndarray, sample_rate: int) -> None:
+def _write_stereo_wav(path, left: np.ndarray, right: np.ndarray, sample_rate: int) -> None:
     """İki mono float32 [-1, 1] kanalı interleave edip 16-bit PCM
-    stereo WAV olarak yazar (stdlib wave, ek bağımlılık yok)."""
+    stereo WAV olarak yazar (stdlib wave, ek bağımlılık yok). path: yol ya
+    da yazılabilir ikili dosya nesnesi (ör. BytesIO, şifreli kayıt için)."""
     n = max(len(left), len(right))
     left = np.pad(left, (0, n - len(left)))
     right = np.pad(right, (0, n - len(right)))
     stereo = np.clip(np.stack([left, right], axis=1), -1.0, 1.0)
     pcm16 = (stereo * 32767.0).astype(np.int16)
-    with wave.open(str(path), "wb") as wav_file:
+    with wave.open(str(path) if isinstance(path, (str, Path)) else path, "wb") as wav_file:
         wav_file.setnchannels(2)
         wav_file.setsampwidth(2)
         wav_file.setframerate(sample_rate)
@@ -317,6 +318,21 @@ class SessionRecorder:
             self._interrupts.append(offset_s)
 
     def save(self, path: Path) -> None:
+        left, right = self.render()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _write_stereo_wav(path, left, right, self.sample_rate)
+
+    def wav_bytes(self) -> bytes:
+        """save() ile aynı WAV, bellekte (şifreli kayıt için; diske açık yazılmaz)."""
+        import io
+
+        left, right = self.render()
+        buf = io.BytesIO()
+        _write_stereo_wav(buf, left, right, self.sample_rate)
+        return buf.getvalue()
+
+    def render(self) -> tuple:
+        """(sol, sağ) float32 kanallar: kaydın o ana kadarki hâli."""
         with self._lock:
             mic_chunks = list(self._mic_chunks)
             speaker_events = list(self._speaker_events)
@@ -348,9 +364,7 @@ class SessionRecorder:
             if end_sample > len(right):
                 right = np.pad(right, (0, end_sample - len(right)))
             right[start_sample:end_sample] += audio_16k  # nadiren çakışırsa topla
-
-        path.parent.mkdir(parents=True, exist_ok=True)
-        _write_stereo_wav(path, left, right, self.sample_rate)
+        return left, right
 
 
 class SessionLogger:
@@ -358,11 +372,19 @@ class SessionLogger:
     yazar. Hem ana thread hem worker thread'den çağrılır; kendi lock'u
     var."""
 
-    def __init__(self, session_id: str, sessions_dir: Path = None):
+    def __init__(self, session_id: str, sessions_dir: Path = None, store=None):
+        """store: şifreli kayıt (modules.secure_store.SessionStore); verilirse
+        log <oturum>.jsonl.enc olarak her satır ayrı şifreli kayıtla yazılır."""
         self.dir = Path(sessions_dir) if sessions_dir else SETTINGS.base_dir / "results" / "sessions"
+        if store is not None:
+            self.dir = store.dir
         self.dir.mkdir(parents=True, exist_ok=True)
-        self.path = self.dir / f"{session_id}.jsonl"
-        self._file = open(self.path, "a", encoding="utf-8")
+        if store is None:
+            self.path = self.dir / f"{session_id}.jsonl"
+            self._file = open(self.path, "a", encoding="utf-8")
+        else:
+            self.path = store.log_path(session_id)
+            self._file = store.open_log(self.path)
         self._start = time.perf_counter()
         self._lock = threading.Lock()
         self._closed = False
@@ -411,13 +433,17 @@ class Controller:
     # Ctrl+C'de bitmemiş TÜM worker'lar için toplam bekleme üst sınırı (sn).
     SHUTDOWN_TIMEOUT_S = 5.0
 
-    def __init__(self, ui: callable = None, *, components: dict | None = None, strategy=None, listener=None):
+    def __init__(self, ui: callable = None, *, components: dict | None = None, strategy=None, listener=None,
+                 session_id: str | None = None, store=None, extra_start: dict | None = None):
         """components: arayüz gibi birden çok oturum açan bir çağıran için
         önceden kurulmuş (modelleri yüklü) bileşenler {mic, vad, asr, llm,
         tts, speaker}; verilirse kapanışta kapatılmaz (yalnızca mikrofon
         durdurulur, hoparlör susturulur). strategy: hazır strateji nesnesi.
-        listener: SessionLogger.listener (her olay). Hiçbiri verilmezse
-        davranış main.py ile aynıdır."""
+        listener: SessionLogger.listener (her olay). session_id: oturum adı
+        (varsayılan zaman damgası). store: şifreli kayıt (deney modu; log ve WAV
+        diske yalnızca şifreli yazılır). extra_start: session_start'a eklenecek
+        alanlar (ör. deney aşaması). Hiçbiri verilmezse davranış main.py ile
+        aynıdır."""
         self._ui = ui or print
 
         self._owns_components = components is None
@@ -433,8 +459,11 @@ class Controller:
                 setattr(self, name, components[name])
         self.strategy = strategy if strategy is not None else create_strategy()
 
-        self.session_id = time.strftime("%Y%m%d_%H%M%S")
-        self.logger = SessionLogger(self.session_id)
+        self.session_id = session_id or time.strftime("%Y%m%d_%H%M%S")
+        self.store = store
+        self._extra_start = dict(extra_start or {})
+        # store yoksa çağrı eskisiyle aynı (testler SessionLogger'ı tek argümanla değiştirir)
+        self.logger = SessionLogger(self.session_id, store=store) if store is not None else SessionLogger(self.session_id)
         self.logger.listener = listener
         # Dışarıdan durdurma (arayüz "Bitir"): ana döngü en geç bir okuma
         # zaman aşımında (0,1 sn) görür ve normal kapanışı yapar.
@@ -615,7 +644,7 @@ class Controller:
         describe = getattr(self.strategy, "describe", None)
         log_session_start(
             self.logger, self.recorder, self.strategy.name, self.mic, self.speaker, self.vad, chunk_samples,
-            **(describe() if describe else {}),
+            **(describe() if describe else {}), **self._extra_start,
         )
 
     def _chunk_arrival_time(self) -> float:
@@ -1370,7 +1399,10 @@ class Controller:
 
         wav_path = self.logger.dir / f"{self.session_id}.wav"
         try:
-            self.recorder.save(wav_path)
+            if self.store is not None:
+                wav_path = self.store.save_wav(self.recorder, self.session_id)
+            else:
+                self.recorder.save(wav_path)
         except Exception as exc:
             print(f"Oturum ses kaydı yazılamadı: {exc}", file=sys.stderr)
             wav_path = None
