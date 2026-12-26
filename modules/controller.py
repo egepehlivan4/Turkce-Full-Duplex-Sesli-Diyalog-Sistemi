@@ -30,8 +30,11 @@ döner (worker BEKLENMEZ). IGNORE ise konuşma bitene kadar stratejiye
 tekrar sorulmaz ve konuşma atılır; WAIT'te kalan konuşma, asistan bu
 arada susarsa normal tur olur.
 
-Konuşma geçmişine yalnızca GERÇEKTEN çalınan cümleler eklenir; kesilen
-cümlenin sonuna " [kesildi]" eklenir.
+Konuşma geçmişine yalnızca GERÇEKTEN çalınan kısım eklenir: kesilen
+cümlenin yalnızca çalınan kelimeleri + "…" (modules/textproc.played_part).
+Geçmişte hiçbir işaret yok (LLM taklit edip "[kesildi]" seslendirmişti,
+20261226_165210); kesilme bilgisi yalnızca logda (tts_end, turn_end).
+LLM çıktısındaki parantez içi sahne notları seslendirilmez.
 
 Oturum ses kaydı (SessionRecorder): mikrofon (sol kanal) ve hoparlöre
 giden ses (sağ kanal, asistan) aynı perf_counter() eksenine göre
@@ -56,6 +59,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import SETTINGS
+from modules.textproc import played_part, strip_stage_notes
 from modules.asr import StreamingASR
 from modules.audio_io import MicStream, SpeakerOut
 from modules.context import (
@@ -252,7 +256,7 @@ class SessionRecorder:
     olsa bile (worker kesintiyi o anda henüz fark etmemiş olabilir),
     save() o cümlenin oynatma penceresine denk gelen bir kesinti varsa
     sesi tam o noktada keser -- kayıt gerçekten DUYULAN sesi yansıtsın
-    diye. (Konuşma geçmişindeki "[kesildi]" işaretlemesi bundan
+    diye. (Konuşma geçmişine yalnızca çalınan kısmın yazılması bundan
     bağımsız, ayrı bir mekanizma.)"""
 
     def __init__(self, sample_rate: int = None):
@@ -1254,7 +1258,15 @@ class Controller:
                 if cancel_event.is_set():
                     interrupted = True
                     break
-                self.logger.log("llm_sentence", text=sentence)
+                spoken = strip_stage_notes(sentence)
+                if spoken != sentence:
+                    # ham metin logda kalır; harf kalmadıysa seslendirilmez, geçmişe girmez
+                    self.logger.log("llm_sentence", text=sentence, spoken=spoken or None, stage_note=True)
+                    if not spoken:
+                        continue
+                else:
+                    self.logger.log("llm_sentence", text=sentence)
+                sentence = spoken
 
                 audio, sample_rate = self.tts.synthesize(sentence)
 
@@ -1307,7 +1319,9 @@ class Controller:
                 self.logger.log("tts_end", text=sentence, played_ms=played_ms, completed=segment["completed"])
 
                 if cancel_event.is_set():
-                    played_sentences.append(sentence + " [kesildi]")
+                    part = played_part(sentence, played_ms, segment["duration_ms"])
+                    if part:
+                        played_sentences.append(part)
                     interrupted = True
                     break
 
@@ -1336,7 +1350,8 @@ class Controller:
             else:
                 reason = "error" if llm_failed else "completed"
             interrupted = reason == "user"
-            self.logger.log("turn_end", interrupted=interrupted, played=len(played_sentences), reason=reason)
+            self.logger.log("turn_end", interrupted=interrupted, played=len(played_sentences), reason=reason,
+                            history_text=" ".join(played_sentences) if played_sentences else None)
             with self._playback_lock:
                 if not cancel_event.is_set():
                     self._set_state(LISTEN)

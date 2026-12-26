@@ -41,6 +41,11 @@ mikrofon -> VAD -> StreamingASR -> controller -> LLM -> TTS -> hoparlör
   LLM/TTS/SpeakerOut kullanır; geçmiş konuşma sırasıyla yazılır.
 - SpeakerOut: program boyunca açık tek OutputStream; stop() kuyruğu
   boşaltır, ses anında kesilir.
+- LLM geçmişinde İŞARET YOK: kesilen cümlenin yalnızca çalınan kısmı (played_ms
+  oranı, kelime sınırı) + "…"; kesilme bilgisi yalnızca logda (tts_end, turn_end
+  history_text). LLM çıktısındaki parantez içi sahne notları temizlenir; harf
+  kalmazsa seslendirilmez (`modules/textproc.py`; 20261226_165210'da LLM
+  geçmişteki "[kesildi]"i taklit edip seslendirmişti).
 
 Controller üç durumlu bir FSM:
 - LISTEN: asistan sessiz, kullanıcıyı bekliyor
