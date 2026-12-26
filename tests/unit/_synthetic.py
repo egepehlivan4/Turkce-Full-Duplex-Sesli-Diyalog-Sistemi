@@ -44,7 +44,7 @@ def synthetic_samples(n_sessions=4, per_class=8, seed=0, windows=(300.0, 500.0, 
 
 
 def write_handmade_model(model_dir, threshold=0.5, voiced_split=400.0, windows=(300.0, 500.0, 750.0), note=None,
-                         variants=("full",), exclude=()):
+                         variants=("full",), exclude=(), position_split=None):
     """lightgbm'siz model klasörü: interruption skoru voiced_ms > voiced_split ise
     yüksek; Y5'te ayrıca ctx_prev_is_question = 1 skoru artırır (NaN: sol/düşük)."""
     import json
@@ -66,6 +66,9 @@ def write_handmade_model(model_dir, threshold=0.5, voiced_split=400.0, windows=(
             trees = [stump(names, 1, "voiced_ms", voiced_split, -2.0, 2.0), stump(names, 0, "lex_onay", 0.5, 0.0, 1.5)]
             if name == "y5":
                 trees.append(stump(names, 1, "ctx_prev_is_question", 0.5, 0.0, 1.0))
+            if position_split is not None and "ctx_ms_since_sentence_start" in names:
+                # kestirmeli model taklidi: cümlenin ilerisi = sus (yalnızca karşı-olgu testinde)
+                trees.append(stump(names, 1, "ctx_ms_since_sentence_start", position_split, 3.0, -3.0))
             if variant == "full":  # enerjili model enerjiye de bakar (varyantlar farklı skor versin)
                 trees.append(stump(names, 1, "energy_max_db", 45.0, -0.05, 0.05))
             for w in windows:
