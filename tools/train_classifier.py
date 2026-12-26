@@ -216,7 +216,12 @@ def write_dataset(out_dir: Path, samples: list, skipped: Counter, settings: dict
     """dataset.csv + build.json (atlananlar, ayarlar): eğitim süreci bunları okur."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    write_rows(out_dir / "dataset.csv", samples, DATASET_META + list(ft.FEATURE_SETS["y5"]))
+    import replay_session as rs
+
+    # Deney (katılımcı) oturumlarının metinleri açık CSV'ye yazılmaz (kayıtları yalnızca şifreli).
+    rows = [dict(s, **{c: "" for c in TEXT_COLUMNS}) if rs.PARTICIPANT_SESSION.match(s["session"]) else s
+            for s in samples]
+    write_rows(out_dir / "dataset.csv", rows, DATASET_META + list(ft.FEATURE_SETS["y5"]))
     build = {"skipped": dict(skipped), "settings": settings or {}}
     (out_dir / "build.json").write_text(json.dumps(build, ensure_ascii=False, indent=2), encoding="utf-8")
 

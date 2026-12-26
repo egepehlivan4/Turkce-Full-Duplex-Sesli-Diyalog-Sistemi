@@ -239,15 +239,20 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(head + b"data: " + to_json(record) + b"\n\n")
 
     def _audio(self, query: dict) -> None:
+        session = (query.get("oturum") or [""])[0]
         finder = getattr(self.server.app, "audio_path", None)
-        path = finder((query.get("oturum") or [""])[0]) if finder else None
-        if path is None:
+        path = finder(session) if finder else None
+        if path is not None:
+            return self._send_file(Path(path), mimetypes.guess_type(str(path))[0] or "audio/wav")
+        data_of = getattr(self.server.app, "audio_data", None)  # şifreli oturum: bellekte çözülmüş WAV
+        data = data_of(session) if data_of else None
+        if data is None:
             return self._error(404, "ses kaydı yok")
-        self._send_file(Path(path), mimetypes.guess_type(str(path))[0] or "audio/wav")
+        self._send_file(None, "audio/wav", data)
 
-    def _send_file(self, path: Path, content_type: str) -> None:
-        """Range destekli (tarayıcıda sese atlama için)."""
-        size = path.stat().st_size
+    def _send_file(self, path: Path | None, content_type: str, data: bytes | None = None) -> None:
+        """Range destekli (tarayıcıda sese atlama için). data verilirse dosya yerine o gönderilir."""
+        size = len(data) if data is not None else path.stat().st_size
         start, end = 0, size - 1
         rng = self.headers.get("Range")
         status = 200
@@ -268,9 +273,12 @@ class Handler(BaseHTTPRequestHandler):
                 return
             end = min(end, size - 1)
             status = 206
-        with open(path, "rb") as f:
-            f.seek(start)
-            body = f.read(end - start + 1)
+        if data is not None:
+            body = data[start:end + 1]
+        else:
+            with open(path, "rb") as f:
+                f.seek(start)
+                body = f.read(end - start + 1)
         extra = {"Accept-Ranges": "bytes"}
         if status == 206:
             extra["Content-Range"] = f"bytes {start}-{end}/{size}"

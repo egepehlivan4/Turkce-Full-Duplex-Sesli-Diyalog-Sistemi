@@ -37,7 +37,9 @@ temperature=0; gecikme sanal: --asr-latency-ms) ya da none.
 
 import argparse
 import csv
+import io
 import json
+import re
 import statistics
 import sys
 import wave
@@ -65,26 +67,56 @@ BUSY = "busy"  # planlandı, sonuç yok (asr_busy)
 # --- oturum dosyaları ----------------------------------------------------
 
 
+PARTICIPANT_SESSION = re.compile(r"^([KE]\d{2,3})-")  # deney oturumu: <kod>-<aşama>-<zaman>
+
+
+def _enc(path: Path) -> Path:
+    return Path(f"{path}.enc")
+
+
+def is_encrypted_stem(stem: Path) -> bool:
+    """Oturum yalnızca şifreli mi (deney modu, results/deney/<kod>/)?"""
+    return not Path(stem).with_suffix(".jsonl").exists() and _enc(Path(stem).with_suffix(".jsonl")).exists()
+
+
 def resolve_stem(arg: str) -> Path:
-    """'20261225_171548', '.../20261225_171548.jsonl' ya da '.wav' -> uzantısız yol."""
-    path = Path(arg)
+    """'20261225_171548', 'K01-A-20261226_101500', '.../x.jsonl', '.wav' ya da
+    '.jsonl.enc' -> uzantısız yol. Deney oturumları EXPERIMENT_DIR/<kod>/ altında."""
+    path = Path(arg[:-4] if arg.endswith(".enc") else arg)
     if path.suffix in (".jsonl", ".wav"):
         path = path.with_suffix("")
     if not path.parent.parts or str(path.parent) == ".":
-        candidate = SESSIONS_DIR / path.name
-        if candidate.with_suffix(".jsonl").exists():
+        m = PARTICIPANT_SESSION.match(path.name)
+        candidate = (SETTINGS.experiment_dir / m.group(1) / path.name) if m else SESSIONS_DIR / path.name
+        jsonl = candidate.with_suffix(".jsonl")
+        if jsonl.exists() or _enc(jsonl).exists():
             return candidate
     return path
 
 
 def load_events(path: Path) -> list:
+    """JSONL; dosya yoksa ve <yol>.enc varsa şifreli kaydı açar (parola: SDS_PAROLA ya da sorulur)."""
+    path = Path(path)
+    if not path.exists() and _enc(path).exists():
+        from modules import secure_store as ss
+
+        events, _bad, _cut = ss.vault_for(_enc(path)).read_jsonl(_enc(path))
+        return events
     with open(path, encoding="utf-8") as f:
         return [json.loads(line) for line in f if line.strip()]
 
 
 def load_wav(path: Path) -> tuple:
-    """Stereo 16-bit WAV -> (sol int16, sağ int16, sample_rate)."""
-    with wave.open(str(path), "rb") as w:
+    """Stereo 16-bit WAV -> (sol int16, sağ int16, sample_rate). Şifreli WAV
+    bellekte açılır, diske açık yazılmaz."""
+    path = Path(path)
+    source = str(path)
+    if not path.exists() and _enc(path).exists():
+        from modules import secure_store as ss
+
+        data, _cut = ss.vault_for(_enc(path)).read_bytes(_enc(path))
+        source = io.BytesIO(data)
+    with wave.open(source, "rb") as w:
         if w.getnchannels() != 2 or w.getsampwidth() != 2:
             raise ValueError(f"{path}: 16-bit stereo WAV bekleniyor")
         sr = w.getframerate()
@@ -923,7 +955,11 @@ CSV_FIELDS = [
 ]
 
 
-def write_csv(rows: list, windows_ms: tuple, path: Path) -> None:
+TEXT_FIELDS = ("asr_text", "context_spoken")  # katılımcı oturumunda çıktıya yazılmaz
+
+
+def write_csv(rows: list, windows_ms: tuple, path: Path, redact_text: bool = False) -> None:
+    """redact_text: şifreli (katılımcı) oturumun metinleri açık CSV'ye yazılmaz."""
     path.parent.mkdir(parents=True, exist_ok=True)
     window_fields = [f"w{_fmt(w)}_{k}" for w in windows_ms for k in ("decision", "voiced_ms", "truncated")]
     with open(path, "w", encoding="utf-8", newline="") as f:
@@ -931,6 +967,8 @@ def write_csv(rows: list, windows_ms: tuple, path: Path) -> None:
         writer.writeheader()
         for row in rows:
             out = {k: row.get(k) for k in CSV_FIELDS}
+            if redact_text:
+                out.update({k: "" for k in TEXT_FIELDS})
             for w in windows_ms:
                 info = row["windows"].get(w, {})
                 for k in ("decision", "voiced_ms", "truncated"):
@@ -1071,7 +1109,7 @@ def main(argv=None, vad_factory=make_vad, model_asr=None) -> list:
                 print_report(session, cfg, strategy, rows, onsets, residuals)
                 if not args.no_write:
                     path = output_path(args.out, session.name, strategy, cfg, asr.name, rows[0]["model"] if rows else "")
-                    write_csv(rows, cfg.windows_ms, path)
+                    write_csv(rows, cfg.windows_ms, path, redact_text=is_encrypted_stem(session.stem))
                     print(f"CSV: {path}")
                 all_rows.extend(rows)
     return all_rows
