@@ -473,7 +473,7 @@ python tools/evaluate.py --labeler ege
     hızına bağlı değildir ve aynı komut birebir aynı çıktıyı verir.
   - `--asr log` (varsayılan): kayıttaki `decision_asr` metni ve zamanları
     (kayıtta olmayan ASR anı planlanmamış sayılır); `--asr model`: tiny,
-    beam 1, temperature=0, hazır olma anı başlangıç + `--asr-latency-ms`;
+    beam 1, temperature=0, max_new_tokens (canlıdaki çağrı), hazır olma anı başlangıç + `--asr-latency-ms` (ölçülen süre bunun 1,5 katını aşarsa UYARI);
     `--asr none`.
   - Açık döngü: tekrar edilen stratejinin kararı asistanı değiştirmez.
     Özgün oturumda asistan, denenen pencerenin kesim anından önce
@@ -769,6 +769,7 @@ içindir). Öne çıkan değişkenler:
 | `ASR_COMPUTE_TYPE` | `int8` | `int8` (CPU) / `float16` (GPU). |
 | `ASR_CPU_THREADS` | `4` | Whisper modeline verilen CPU thread sayısı. |
 | `ASR_PARTIAL_INTERVAL_MS` | `500` | Konuşma sürerken kaç ms'de bir yeni ara metin üretilir. |
+| `ASR_PARTIAL_MAX_NEW_TOKENS` | `16` | Ara metin ve karar tiny'sinin en fazla token sayısı ("Hıhıhı..." döngüsünü keser; final'e uygulanmaz). `0`: sınır yok. |
 | `ASR_PREROLL_MS` | `500` | VAD'ın geç bildirdiği konuşma başlarını telafi eden sürekli ses tamponu. |
 | `LLM_BASE_URL` | `http://localhost:11434` | Ollama sunucu adresi. |
 | `LLM_MODEL` | `gemma3:4b` | Canlı diyalogda kullanılan model. |

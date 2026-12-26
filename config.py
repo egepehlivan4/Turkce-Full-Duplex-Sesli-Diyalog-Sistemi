@@ -105,6 +105,7 @@ class Settings:
     asr_compute_type: str
     asr_language: str
     asr_partial_interval_ms: int
+    asr_partial_max_new_tokens: int  # partial + karar tiny'si üst sınırı ("Hıhıhı..." döngüsü; final'e uygulanmaz)
     asr_preroll_ms: int
     asr_cpu_threads: int
 
@@ -180,6 +181,7 @@ def _load() -> Settings:
         asr_compute_type=_get_str("ASR_COMPUTE_TYPE", "int8"),
         asr_language=_get_str("ASR_LANGUAGE", "tr"),
         asr_partial_interval_ms=_get_int("ASR_PARTIAL_INTERVAL_MS", 500),
+        asr_partial_max_new_tokens=_get_int("ASR_PARTIAL_MAX_NEW_TOKENS", 16),
         asr_preroll_ms=_get_int("ASR_PREROLL_MS", 500),
         asr_cpu_threads=_get_int("ASR_CPU_THREADS", 4),
         # LLM — Ollama yerel sunucu

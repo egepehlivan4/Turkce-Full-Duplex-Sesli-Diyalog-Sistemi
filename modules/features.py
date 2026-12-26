@@ -27,9 +27,10 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from modules.textproc import collapse_repeats
 from modules.context import is_question, turkish_lower
 
-FEATURE_VERSION = "1"  # özellik anlamı değişince artır (eski modeller yüklenmez)
+FEATURE_VERSION = "2"  # özellik anlamı değişince artır (eski modeller yüklenmez)
 
 FRAME_MS = 25.0
 HOP_MS = 10.0
@@ -58,6 +59,7 @@ ASR = (
     "asr_n_words",
     "asr_no_speech_prob",
     "asr_avg_logprob",
+    "asr_repeat",
     "lex_onay",
     "lex_durdurma",
     "lex_itiraz",
@@ -189,8 +191,9 @@ def _acoustic(s) -> dict:
 
 
 def lexicon_groups(text: str) -> dict:
-    """İlk FIRST_WORDS kelimenin düştüğü sözlük grupları (0/1)."""
-    words = _WORD_RE.findall(turkish_lower(text))[:FIRST_WORDS]
+    """İlk FIRST_WORDS kelimenin düştüğü sözlük grupları (0/1); tekrarlar önce
+    normalleştirilir ("Hıhıhıhı" -> "hı hı" -> onay)."""
+    words = collapse_repeats(text)[0].split()[:FIRST_WORDS]
     bigrams = {" ".join(words[i : i + 2]) for i in range(len(words) - 1)}
     out = {f"lex_{g}": float(bool((set(words) | bigrams) & terms)) for g, terms in LEXICON.items()}
     out["lex_soru"] = float(bool(words) and (is_question(" ".join(words)) or "?" in text))
@@ -202,10 +205,12 @@ def _asr(s) -> dict:
     if a is None:
         return dict.fromkeys(ASR, math.nan)
     text = (a.text or "").strip()
-    words = _WORD_RE.findall(turkish_lower(text))
+    norm, repeated = collapse_repeats(text)  # ham metin snapshot'ta/logda kalır
+    words = norm.split()
     v = {
         "asr_has_text": float(bool(words)),
         "asr_n_words": float(len(words)),
+        "asr_repeat": float(repeated),  # tekrarlı üretim (hı hı / gülme / öksürük): yalnızca özellik
         "asr_no_speech_prob": math.nan if a.no_speech_prob is None else float(a.no_speech_prob),
         "asr_avg_logprob": math.nan if a.avg_logprob is None else float(a.avg_logprob),
     }

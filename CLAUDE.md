@@ -133,7 +133,15 @@ cancel + stop() aynı kilit altında yapılır.
   + `compute_ms`. Y3/Y5 açılışta ısınır (`ClassifierStrategy.warm_up`);
   `tree_model` ağaçları düz dizide, tek satır ~0,05 ms.
 - Karar tiny'si 300 ve 520 ms'de (DECISION_ASR_AT_MS), partial ile birlikte
-  `temperature=0.0` çalışır; final (small) whisper varsayılanını korur.
+  `temperature=0.0` ve `max_new_tokens` = ASR_PARTIAL_MAX_NEW_TOKENS (16)
+  çalışır (`ASR.transcribe_partial`, canlı/ısınma/replay aynı çağrı); final
+  (small) whisper varsayılanını korur. Sınır, "hı hı"da token sınırına kadar
+  "Hıhıhı..." üretmeyi keser (20261226_165210: ~600 ms -> ~125 ms; normal
+  metinler değişmedi). Tekrar normalleştirmesi (`textproc.collapse_repeats`,
+  "hıhıhı" -> "hı hı") YALNIZCA `features._asr`'de: onay sözlüğü + ayrı
+  `asr_repeat` özelliği (gülme/öksürük de böyle yazılır, tek başına karar
+  vermez); ham metin logda/CSV'de kalır. Replay `--asr model` sanal gecikmeyle
+  çalışır; ölçülen süre `--asr-latency-ms`'in 1,5 katını aşarsa UYARI.
 - Bağlamda `prev_sentence` yalnızca asistanın AYNI turunda tamamlanan
   önceki cümledir; turun ilk cümlesinde None (araya kullanıcı turu
   girdiği için önceki turun sorusu taşınmaz).

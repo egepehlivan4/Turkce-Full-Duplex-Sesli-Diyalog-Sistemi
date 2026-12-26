@@ -24,6 +24,9 @@ class _FixedASR:
     def transcribe_detailed(self, audio, sample_rate, beam_size=None, temperature=None):
         return TranscriptionResult(text=self.text, no_speech_prob=0.0, avg_logprob=0.0)
 
+    def transcribe_partial(self, audio, sample_rate):
+        return self.transcribe_detailed(audio, sample_rate)
+
 
 class TestStreamingASR(unittest.TestCase):
     def setUp(self):
@@ -84,6 +87,9 @@ class _BlockingASR:
         self.entered.set()
         self.release.wait(timeout=5.0)
         return TranscriptionResult(text=self.text, no_speech_prob=0.0, avg_logprob=0.0)
+
+    def transcribe_partial(self, audio, sample_rate):
+        return self.transcribe_detailed(audio, sample_rate)
 
 
 class TestDecisionTranscribe(unittest.TestCase):

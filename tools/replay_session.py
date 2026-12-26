@@ -42,6 +42,7 @@ import json
 import re
 import statistics
 import sys
+import time
 import wave
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -543,9 +544,15 @@ class LogAsr:
         )
 
 
+SLOW_ASR_FACTOR = 1.5  # ölçülen transcribe süresi varsayılan gecikmenin bu katını aşarsa uyarı
+
+
 class ModelAsr:
-    """Tiny'yi (beam 1, temperature=0) bu makinede çalıştırır; sonucun
-    hazır olma anı SANAL: başlangıç + latency_ms (makine hızından bağımsız)."""
+    """Tiny'yi canlıdaki AYNI çağrıyla (ASR.transcribe_partial) bu makinede
+    çalıştırır; sonucun hazır olma anı SANAL: başlangıç + latency_ms. Ölçülen
+    süre latency_ms'in SLOW_ASR_FACTOR katını aşarsa uyarı yazılır (sabit
+    gecikme varsayımı 20261226_165210'daki 616 ms'lik "Hıhıhı" döngüsünü
+    gizlemişti; canlıda bu sonuç pencereye yetişmez)."""
 
     name = "model"
 
@@ -553,20 +560,32 @@ class ModelAsr:
         self.latency_ms = float(latency_ms)
         self.sample_rate = sample_rate
         if transcribe is None:
-            from modules.asr import ASR, PARTIAL_TEMPERATURE
+            from modules.asr import ASR
 
             asr = ASR(model_size=model_size or SETTINGS.asr_partial_model)
 
             def transcribe(audio):
-                return asr.transcribe_detailed(audio, sample_rate, beam_size=1, temperature=PARTIAL_TEMPERATURE)
+                return asr.transcribe_partial(audio, sample_rate)
+
+            transcribe(np.zeros(sample_rate, dtype=np.float32))  # ısınma: ilk (soğuk) çağrı yavaş uyarısı vermesin
 
         self._transcribe = transcribe
+        self.warnings = []  # yavaş transcribe uyarıları
+        self._utt = None
 
     def bind(self, replay_utt, live_utt) -> None:
-        pass
+        self._utt = replay_utt
 
     def attempt(self, at_ms, audio, started_s):
+        t0 = time.perf_counter()
         result = self._transcribe(audio)
+        measured_ms = (time.perf_counter() - t0) * 1000.0
+        if measured_ms > SLOW_ASR_FACTOR * self.latency_ms:
+            msg = (f"UYARI: karar tiny'si yavaş: utt {self._utt}, {at_ms:g} ms anı: ölçülen {measured_ms:.0f} ms > "
+                   f"{SLOW_ASR_FACTOR:g} x varsayılan {self.latency_ms:g} ms (canlıda pencereye yetişmeyebilir); "
+                   f"metin {result.text[:40]!r}")
+            self.warnings.append(msg)
+            print(msg, file=sys.stderr)
         return AsrAttempt(
             at_ms=float(at_ms),
             text=result.text,
