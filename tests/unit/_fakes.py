@@ -38,6 +38,7 @@ def _install_stub_modules() -> None:
     torch = types.ModuleType("torch")
     torch.set_num_threads = lambda n: None
     torch.from_numpy = lambda arr: arr
+    torch.Tensor = type("Tensor", (), {})  # scipy dizi türü denetimi torch.Tensor arar
     torch.no_grad = mock.MagicMock(name="no_grad")
 
     silero = types.ModuleType("silero_vad")
