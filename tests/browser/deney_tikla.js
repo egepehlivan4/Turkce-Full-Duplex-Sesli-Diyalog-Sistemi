@@ -101,6 +101,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await shot("d4-kart");
     const gizli = await ev(`(() => { const t = document.getElementById("ekran-deney").innerText; return !/Y1|Y5|vad_only|context|Yalnızca VAD|Bağlam/.test(t) && !document.querySelector("#ekran-deney canvas"); })()`);
     kontrol(gizli, "katılımcı ekranında yöntem adı ve dalga yok");
+    kontrol(await ev(`document.getElementById("suren").hidden`), "üst satırda Canlı'nın 'oturum sürüyor / Bitir' düğmesi yok");
     // sayfayı yenile: oturum sürerken
     await go(url);
     d = await durum();

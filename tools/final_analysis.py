@@ -475,13 +475,15 @@ def plot_rates(path: Path, table: list, title: str, synthetic: bool) -> None:
     width = 0.8 / max(1, len(table))
     for i, row in enumerate(table):
         color = COLORS["y5"] if row["yontem"] == "Y5" else COLORS["base"]
+        labeled = False
         for j, (key, _) in enumerate(metrics):
             p = row[key]
             if p is None:
                 continue
             x = j + (i - (len(table) - 1) / 2) * width
             lo, hi = row[f"{key}_lo"], row[f"{key}_hi"]
-            ax.bar(x, p, width * 0.92, color=color, label=row["yontem"] if j == 0 else None)
+            ax.bar(x, p, width * 0.92, color=color, label=None if labeled else row["yontem"])
+            labeled = True
             ax.errorbar(x, p, yerr=[[p - lo], [hi - p]], color=COLORS["ink"], linewidth=1, capsize=2)
             n = row[f"{key}_n"]
             ax.text(x, hi + 0.03, f"%{p * 100:.0f}\nn={n}", ha="center", va="bottom", fontsize=7, color=COLORS["ink"])
