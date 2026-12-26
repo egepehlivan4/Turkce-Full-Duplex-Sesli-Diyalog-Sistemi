@@ -60,6 +60,10 @@ class TestEncryptedSession(unittest.TestCase):
             events = rs.load_events(d / "K01-A-20990101_000000.jsonl")
             left, right, sr = rs.load_wav(d / "K01-A-20990101_000000.wav")
             session = rs.load_session(d / "K01-A-20990101_000000")
+            import label_session as lbl  # etiketleme aracı da şifreli oturumu açar
+            stereo, _ = lbl.load_stereo(d / "K01-A-20990101_000000.wav")
+            lbl.label_items(session)
+        self.assertEqual(stereo.shape[1], 2)
         self.assertIn("gizli randevu sözü", [e.get("text") for e in events if e["event"] == "asr_final"])
         self.assertEqual(sr, 16000)
         self.assertGreater(len(left), 0)
