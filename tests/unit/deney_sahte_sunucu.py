@@ -31,7 +31,8 @@ class RealtimeMic(ScriptedMic):
 
 
 class PeriodicVAD(ScriptedVAD):
-    """Her 250 chunk'ta (5 sn) bir 60 chunk'lık (1,2 sn) konuşma."""
+    """Her 250 chunk'ta (5 sn) bir konuşma; sırayla kısa (0,4 sn, geri bildirim
+    gibi) ve uzun (1,2 sn): süre eşiği bazen keser, bazen yok sayar."""
 
     def __init__(self):
         super().__init__({})
@@ -41,13 +42,14 @@ class PeriodicVAD(ScriptedVAD):
 
     def feed(self, chunk):
         k = (self._n + 1) % 250
-        self.script = {self._n + 1: "SPEECH_START"} if k == 40 else ({self._n + 1: "SPEECH_END"} if k == 100 else {})
+        end = 60 if ((self._n + 1) // 250) % 2 else 100
+        self.script = {self._n + 1: "SPEECH_START"} if k == 40 else ({self._n + 1: "SPEECH_END"} if k == end else {})
         return super().feed(chunk)
 
 
 def factory():
     mon = ResourceMonitor()
-    return {"mic": RealtimeMic(), "vad": PeriodicVAD(), "asr": FakeASR(texts=("yapay kullanıcı sözü",)),
+    return {"mic": RealtimeMic(), "vad": PeriodicVAD(), "asr": FakeASR(texts=["yapay kullanıcı sözü"] * 100000),
             "llm": FakeLLM(mon, sentences=("Yapay asistan cümlesi bir.", "Yapay asistan cümlesi iki.")),
             "tts": FakeTTS(mon, audio_s=5.0), "speaker": FakeSpeaker(mon)}
 
