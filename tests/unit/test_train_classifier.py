@@ -97,6 +97,17 @@ class TestShortcutAudit(unittest.TestCase):
         self.assertEqual(audit[750.0]["ctx_ms_since_sentence_start"]["n_bc"], 10)  # 'other' dışarıda
 
 
+class TestExclude(unittest.TestCase):
+    def test_auto_excludes_position_on_guided_data(self):
+        guided, natural = [{"cue_type": "answer"}, {"cue_type": ""}], [{"cue_type": ""}]
+        self.assertEqual(tc.resolve_exclude(["auto"], guided), ("position",))
+        self.assertEqual(tc.resolve_exclude(["auto"], natural), ())
+        self.assertEqual(tc.resolve_exclude(["none"], guided), ())
+        self.assertEqual(tc.resolve_exclude(["energy", "auto"], guided), ("energy", "position"))
+        with self.assertRaises(SystemExit):
+            tc.resolve_exclude(["none", "energy"], guided)
+
+
 class TestSessionFilter(unittest.TestCase):
     def test_small_sessions_dropped_and_named(self):
         samples = synthetic_samples(n_sessions=2, per_class=4, windows=(300.0,))  # 12 konuşma/oturum

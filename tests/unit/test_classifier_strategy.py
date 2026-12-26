@@ -88,6 +88,32 @@ class TestStrategy(unittest.TestCase):
                 create_strategy("acoustic", model_dir=only300)
 
 
+class TestExcludedFeatures(unittest.TestCase):
+    def test_live_strategy_follows_meta_feature_list(self):
+        """Konum özellikleri dışlanmış model (yönergeli veri): canlı strateji meta'daki
+        listeyi kullanır; konum değerleri karara hiç girmez. Meta tutarsızsa açılmaz."""
+        from modules import features as ft
+
+        with tempfile.TemporaryDirectory() as tmp:
+            model_dir = write_handmade_model(Path(tmp) / "m", exclude=("position",))
+            s = create_strategy("context", model_dir=model_dir)
+            names = s.models[750.0][2]  # (model, eşik, özellik adları)
+            self.assertNotIn("ctx_ms_since_sentence_start", names)
+            self.assertNotIn("ctx_spoken_words", names)
+            self.assertIn("ctx_prev_is_question", names)
+            self.assertEqual(len(names), len(ft.FEATURE_SETS["y5"]) - 2)
+            self.assertEqual(s.on_window(_snapshot(600)), INTERRUPT)
+            meta = json.loads((model_dir / "meta.json").read_text(encoding="utf-8"))
+            meta["excluded_groups"] = []  # liste meta ile uyuşmuyor
+            (model_dir / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "özellik listesi farklı"):
+                create_strategy("context", model_dir=model_dir)
+        self.assertEqual(ft.variant_features("y5", "no_energy", ("position",)),
+                         tuple(n for n in ft.FEATURE_SETS["y5"] if n not in ft.DROP_GROUPS["energy"] + ft.DROP_GROUPS["position"]))
+        with self.assertRaises(ValueError):
+            ft.variant_features("y5", "full", ("yok",))
+
+
 class TestControllerLogs(_Case):
     def test_decision_window_logs_probabilities(self):
         model_dir = write_handmade_model(self.tmpdir / "m")

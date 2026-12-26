@@ -201,7 +201,7 @@ def check_meta(meta: dict, model_dir: Path) -> None:
             problems.append(f"{name} özellik listesi farklı")
     for key, info in meta.get("models", {}).items():
         try:
-            expected = list(ft.variant_features(info["set"], info.get("variant", "full")))
+            expected = list(ft.variant_features(info["set"], info.get("variant", "full"), meta.get("excluded_groups", ())))
         except ValueError as exc:
             problems.append(f"{key}: {exc}")
             continue
