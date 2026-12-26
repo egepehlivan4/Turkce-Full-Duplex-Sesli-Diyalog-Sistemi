@@ -88,6 +88,15 @@ cancel + stop() aynı kilit altında yapılır.
   `snapshot.pre_audio` (onset öncesi en fazla 500 ms). Eksik değer NaN.
   Y3 = ACOUSTIC + ASR, Y5 = Y3 + CONTEXT. `features.py` değişirse
   (kaynak özeti) eski modeller yüklenmez; anlam değişince FEATURE_VERSION artır.
+- **Y5 değerlendirmesinden ÖNCE kestirme denetimi ZORUNLU**: `train_classifier`
+  her bağlam özelliği için tek başına geri bildirim / söz kesme AUC'u hesaplar
+  (meta.json `shortcut_audit`); modelde kullanılan bir özellikte |AUC-0,5| > 0,3
+  ("olası kestirme") varsa Y5 sonucu raporlanmaz/yorumlanmaz, önce veri ya da
+  özellik düzeltilir. Yönergeli veride konum (`ctx_ms_since_sentence_start`,
+  `ctx_spoken_words`) varsayılan dışarıda (`--exclude-features auto`); doğal
+  veride kullanılır. `test_counterfactual_position` (geri bildirimde yalnızca
+  konum değişince karar değişmez) kalıcıdır. Yönergeli kayıtta tepki yeri dört
+  türde dengeli planlanır (`collect_session`, oturum sonu tür x dilim tablosu).
 - Bağlam özelliklerinde "söylenen kelime / cümledeki TOPLAM kelime"
   oranı KULLANILMAZ: insan konuşmasında cümlenin toplam uzunluğu karar
   anında bilinmez; TTS metninden alınırsa geleceği sızdırır ve etiketi
