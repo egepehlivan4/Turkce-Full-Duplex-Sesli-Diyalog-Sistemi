@@ -75,6 +75,12 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .ana{background:var(--kullanici);color:var(--gece);border:0;border-radius:5px;padding:.7em 1.5em;font-weight:680;font-stretch:108%;min-width:8.6em}
 .ana:hover:not(:disabled){background:#ffd27a}
 .ana:disabled{background:#5f818b;color:#d8e4e7}
+.ikincil{background:none;border:1.5px solid var(--cizgi);border-radius:5px;color:#fff;padding:.62em 1.1em;font-weight:560}
+.ikincil:hover:not(:disabled){background:var(--gece-2)}
+.ikincil:disabled{color:#5f818b}
+.suren{color:#a9c3cb;white-space:nowrap}
+.suren button{background:none;border:1.5px solid #c4d7dc;border-radius:5px;color:#fff;padding:.2em .85em;margin-left:.6em;font-weight:560}
+.suren button:hover:not(:disabled){background:var(--gece-2)}
 .not{margin-left:auto;color:#a9c3cb;font-size:.92em;text-align:right;line-height:1.35}
 
 /* sahne altı */
@@ -87,6 +93,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .karar{background:#fff;padding:1.5em var(--pay) 1.7em 2.2em}
 .karar h2{font-size:clamp(22px,2vw,38px);font-weight:700;font-stretch:112%;letter-spacing:-.014em;line-height:1.1}
 .karar>p{color:var(--soluk);margin-top:.3em}
+.karar>.iptal-not{font-size:.92em}
 .olcek{margin-top:1.15em}
 .olcek div.ad{display:flex;justify-content:space-between;font-weight:520}
 .olcek div.ad b{font-weight:680}
@@ -119,6 +126,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 table{border-collapse:collapse;width:100%}
 .kararlar{padding:1.1em var(--pay) 1.6em}
 .kararlar th{text-align:left;font-weight:520;color:var(--soluk);padding:.35em 1em .5em 0;border-bottom:2px solid var(--murekkep)}
+.kararlar tr.iptal td{color:var(--soluk);font-weight:400!important}
 .kararlar td{padding:.62em 1em .62em 0;border-bottom:1px solid #c9d6da}
 .kararlar td:nth-child(2){font-weight:640}
 .kararlar tbody tr{cursor:pointer}
