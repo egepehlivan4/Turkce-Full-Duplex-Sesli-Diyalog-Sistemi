@@ -23,3 +23,9 @@ models/
 results/deney/
 *.enc
 results/analysis/
+
+# Veri hattı: data/ altındaki ses, metin ve ara çıktılar repoya girmez.
+# İstisnalar: kayıt aracının yönerge metinleri ve kaynak listesi (bağlantı + lisans, ses/metin yok).
+data/*
+!data/prompts/
+!data/sources.csv

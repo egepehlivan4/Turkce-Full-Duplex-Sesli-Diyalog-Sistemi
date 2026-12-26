@@ -154,6 +154,15 @@ class Settings:
     experiment_practice_method: str  # alıştırma yöntemi (analize girmez)
     experiment_prompt_path: Path     # deneyde asistan istemi (2-3 cümlelik cevaplar)
 
+    # --- Veri hattı (data_pipeline/; ayrı bağımlılıklar: data_pipeline/requirements-data.txt) ---
+    data_dir: Path                   # sources.csv, ham ses, ara çıktılar (ses/metin git DIŞI)
+    data_diarization_model: str      # pyannote hattı (Hugging Face adı; indirme yalnızca gerçek arka uçta)
+    data_asr_model: str              # kelime zaman damgalı metin (faster-whisper)
+    data_hf_token_env: str           # Hugging Face erişim anahtarının OKUNDUĞU ortam değişkeninin ADI
+    cloud_check_enabled: bool        # bulut dil modeli ikinci kontrolü (varsayılan kapalı)
+    cloud_price_in_per_m: float      # tahmini maliyet: 1M girdi token fiyatı (0: girilmedi)
+    cloud_price_out_per_m: float     # 1M çıktı token fiyatı
+
 
 def _load() -> Settings:
     models_dir = _get_path("MODELS_DIR", BASE_DIR / "models")
@@ -219,6 +228,13 @@ def _load() -> Settings:
         experiment_methods=tuple(_get_list("EXPERIMENT_METHODS", ["vad_only", "context"])),
         experiment_practice_method=_get_str("EXPERIMENT_PRACTICE_METHOD", "duration"),
         experiment_prompt_path=_get_path("EXPERIMENT_PROMPT_PATH", BASE_DIR / "prompts" / "deney_tr.txt"),
+        data_dir=_get_path("DATA_DIR", BASE_DIR / "data"),
+        data_diarization_model=_get_str("DATA_DIARIZATION_MODEL", "pyannote/speaker-diarization-community-1"),
+        data_asr_model=_get_str("DATA_ASR_MODEL", "small"),
+        data_hf_token_env=_get_str("DATA_HF_TOKEN_ENV", "HF_TOKEN"),
+        cloud_check_enabled=_get_bool("CLOUD_CHECK_ENABLED", False),
+        cloud_price_in_per_m=_get_float("CLOUD_PRICE_IN_PER_M", 0.0),
+        cloud_price_out_per_m=_get_float("CLOUD_PRICE_OUT_PER_M", 0.0),
     )
 
 
