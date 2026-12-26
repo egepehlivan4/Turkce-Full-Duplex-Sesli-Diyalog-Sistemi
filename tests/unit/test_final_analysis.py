@@ -110,6 +110,25 @@ class TestStats(unittest.TestCase):
         self.assertEqual(table["Y1"]["yanlis_susma_gb"], 1.0)
 
 
+class TestParticipants(unittest.TestCase):
+    def test_planned_methods_and_incomplete(self):
+        import json
+
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "K01"
+            d.mkdir()
+            steps = {"A": {"durum": "tamam", "denemeler": [{"oturum": "K01-A-1", "durum": "eksik"},
+                                                          {"oturum": "K01-A-2", "durum": "tamam"}]},
+                     "B": {"durum": "atlandi", "denemeler": [{"oturum": "K01-B-1", "durum": "eksik"}]}}
+            (d / "durum.json").write_text(json.dumps({"kod": "K01", "mod": "katilimci", "sira": ["context", "vad_only"],
+                                                      "adimlar": steps}), encoding="utf-8")
+            (p,) = fa.participants(Path(tmp))
+        self.assertEqual(p["oturumlar"], {"A": "K01-A-2", "B": None})
+        self.assertEqual(p["yontemler"], {"A": "context", "B": "vad_only"})
+        self.assertEqual(p["eksik"], 2)
+        self.assertEqual(fa.participants(Path(tmp) / "yok"), [])
+
+
 class TestOutputs(unittest.TestCase):
     def test_outputs_encrypted_dump_and_synthetic_marks(self):
         live, people = study(7, y5_fs=1)

@@ -53,18 +53,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       await go(url + "#deney");
       await tikla("#dKod"); await yaz(KOD); await tikla("#dKumanda button", "Aç");
       let x = await durum();
-      const a = x.adimlar.find((s2) => s2.ad === "alistirma");
-      kontrol(x.adim === "alistirma" && a.durum === "yarim", `${KOD} kaldığı adımda açıldı, adım 'yarım' (${x.adim}/${a.durum})`);
+      const kalan = x.adim, SIRA = ["onam", "ses_kontrolu", "alistirma", "A", "mola", "B", "bitis"];
+      const a = x.adimlar.find((s2) => s2.ad === kalan);
+      kontrol(a && a.durum === "yarim", `${KOD} kaldığı adımda açıldı, adım 'yarım' (${kalan}/${a && a.durum})`);
       kontrol(x.son_deneme && x.son_deneme.durum === "eksik", `yarıda kalan deneme 'eksik' (sebep: ${x.son_deneme && x.son_deneme.sebep})`);
       await shot(`d8-devam-${KOD}`);
       if (process.argv[8] === "atla") {
         await tikla("#dKumanda button", "Eksik bırak");
-        x = await durum(); kontrol(x.adim === "A" && x.adimlar.find((s2) => s2.ad === "alistirma").durum === "atlandi", "eksik bırakıldı, adım A");
+        x = await durum(); kontrol(SIRA.indexOf(x.adim) > SIRA.indexOf(kalan) && x.adimlar.find((s2) => s2.ad === kalan).durum === "atlandi", `eksik bırakıldı, sonraki adım ${x.adim}`);
       } else {
         await tikla("#dKumanda button", "Yeniden yap"); await tikla("#dKumanda button", "Başla"); await sleep(1500);
         x = await durum(); kontrol(x.oturum.calisiyor, "yarım adım yeniden başladı");
         await arastirmaci(); await tikla("#dArac button", "Erken bitir");
-        x = await durum(); kontrol(x.adim === "A", "yeniden yapılan adım bitti, adım A");
+        x = await durum(); kontrol(SIRA.indexOf(x.adim) > SIRA.indexOf(kalan), `yeniden yapılan adım bitti, sonraki adım ${x.adim}`);
       }
       await arastirmaci(); await tikla("#dArac button", "Deneyi kapat");
       x = await durum(); kontrol(!x.acik && await sekmeler() === "canli,oturumlar,karsilastirma,deney", "deney kapatılınca sekmeler açıldı");

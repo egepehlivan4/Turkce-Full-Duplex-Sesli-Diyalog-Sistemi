@@ -228,7 +228,9 @@ def participants(experiment_dir: Path, modes=("katilimci",)) -> list:
             missing += sum(t.get("durum") != "tamam" for t in tries)
             done = [t for t in tries if t.get("durum") == "tamam"]
             sessions[step] = done[-1]["oturum"] if done else None
+        order = d.get("sira") or [None, None]
         out.append({"kod": d["kod"], "mod": d.get("mod"), "etik": d.get("etik") or "", "oturumlar": sessions,
+                    "yontemler": {"A": order[0], "B": order[1]},
                     "eksik": missing, "dir": path.parent})
     return out
 
@@ -238,13 +240,18 @@ def _first_word(text: str | None) -> str:
     return words[0] if words else ""
 
 
-def session_rows(stem: Path, labels: dict) -> list:
-    """Bir canlı oturumun etiketli SPEAK konuşmaları (karar + hata dökümü bilgisi)."""
+def session_rows(stem: Path, labels: dict, planned: str | None = None, notes: list | None = None) -> list:
+    """Bir canlı oturumun etiketli SPEAK konuşmaları (karar + hata dökümü bilgisi).
+    planned: deney planındaki yöntem (durum.json sırası); yöntem buradan alınır,
+    logdaki strateji farklıysa notes'a uyarı yazılır."""
     import replay_session as rs
     from modules.context import context_at
 
     s = rs.load_session(stem)
-    method = METHOD_CODES.get(s.start.get("strategy"), s.start.get("strategy"))
+    logged = s.start.get("strategy")
+    method = METHOD_CODES.get(planned or logged, planned or logged)
+    if planned and logged != planned and notes is not None:
+        notes.append(f"{s.name}: planlanan yöntem {planned}, logdaki strateji {logged}")
     texts, finals = defaultdict(list), {}
     for e in s.events:
         if e.get("event") == "decision_asr" and e.get("text"):
@@ -282,12 +289,12 @@ def session_rows(stem: Path, labels: dict) -> list:
 
 def load_live(experiment_dir: Path, labels: dict, modes=("katilimci",)) -> tuple:
     people = participants(experiment_dir, modes)
-    rows = []
+    rows, notes = [], []
     for p in people:
         for step, sid in p["oturumlar"].items():
             if sid:
-                rows.extend(dict(r, step=step) for r in session_rows(p["dir"] / sid, labels))
-    return rows, people
+                rows.extend(dict(r, step=step) for r in session_rows(p["dir"] / sid, labels, p["yontemler"][step], notes))
+    return rows, people, notes
 
 
 def h2(live: list, people: list, n_boot: int, seed: int) -> dict:
@@ -491,22 +498,26 @@ def plot_rates(path: Path, table: list, title: str, synthetic: bool) -> None:
     ax.set_ylim(0, 1.25)
     ax.set_yticks([0, 0.25, 0.5, 0.75, 1.0], ["0", "25", "50", "75", "100"])
     ax.set_ylabel("%")
-    ax.legend(frameon=False, loc="upper right", ncol=len(table))
+    ax.legend(frameon=False, loc="lower right", bbox_to_anchor=(1.0, 1.0), ncol=len(table))  # başlık satırında, çubuk etiketlerinden uzak
     _finish(fig, ax, path, title, synthetic)
 
 
 def plot_participants(path: Path, res: dict, synthetic: bool) -> None:
     plt = _plt()
     fig, ax = plt.subplots(figsize=(4.2, 3.4))
-    for q in res["per_participant"]:
-        ax.plot([0, 1], [q["y1"], q["y5"]], color=COLORS["muted"], linewidth=1, alpha=0.7)
-    ys1 = [q["y1"] for q in res["per_participant"]]
-    ys5 = [q["y5"] for q in res["per_participant"]]
-    ax.scatter([0] * len(ys1), ys1, s=28, color=COLORS["base"], zorder=3, edgecolor="white", linewidth=1)
-    ax.scatter([1] * len(ys5), ys5, s=28, color=COLORS["y5"], zorder=3, edgecolor="white", linewidth=1)
+    per = res["per_participant"]
+    # Aynı değerdeki katılımcılar üst üste binmesin: sabit (rastgele olmayan) yatay kaydırma.
+    off = [(i - (len(per) - 1) / 2) * min(0.04, 0.3 / max(1, len(per))) for i in range(len(per))]
+    for q, d in zip(per, off):
+        ax.plot([0 + d, 1 + d], [q["y1"], q["y5"]], color=COLORS["muted"], linewidth=1, alpha=0.7)
+    ax.scatter([d for d in off], [q["y1"] for q in per], s=28, color=COLORS["base"], zorder=3, edgecolor="white", linewidth=1)
+    ax.scatter([1 + d for d in off], [q["y5"] for q in per], s=28, color=COLORS["y5"], zorder=3, edgecolor="white", linewidth=1)
+    for x, key in ((0, "y1"), (1, "y5")):
+        if per:
+            ax.text(x, 1.04, f"ort. {np.mean([q[key] for q in per]):.2f}", ha="center", va="bottom", fontsize=8, color=COLORS["ink"])
     ax.set_xticks([0, 1], ["Y1 Yalnızca VAD", "Y5 Bağlam dahil"])
     ax.set_xlim(-0.4, 1.4)
-    ax.set_ylim(-0.05, 1.05)
+    ax.set_ylim(-0.05, 1.15)
     ax.set_ylabel("Yanlış susma oranı (geri bildirim)")
     _finish(fig, ax, path, f"H2: katılımcı başına (n={res['n']})", synthetic)
 
@@ -519,9 +530,9 @@ def plot_pr(path: Path, offline: list, window: int, synthetic: bool) -> None:
         ap, rec, prec = average_precision([r["p_interruption"] for r in mine], [r["label"] == "interruption" for r in mine])
         if ap is None:
             continue
-        ax.step(rec, prec, where="post", color=color, linewidth=2)
-        ax.text(rec[-1], prec[-1], f"  {m} (alan {ap:.2f})", color=COLORS["ink"], fontsize=8, va="center")
-    ax.set_xlim(0, 1.25)
+        ax.step(rec, prec, where="post", color=color, linewidth=2, label=f"{m} (alan {ap:.2f}, n={len(mine)})")
+    ax.legend(frameon=False, loc="lower left")
+    ax.set_xlim(0, 1.02)
     ax.set_ylim(0, 1.05)
     ax.set_xlabel("Yakalama (recall)")
     ax.set_ylabel("Kesinlik (precision)")
@@ -580,7 +591,7 @@ def summary_md(res: dict) -> str:
           f"eksik (analize girmeyen) deneme: {res['n_incomplete']}"]
     L += [f"- Çevrimdışı: {res['n_offline_sessions']} oturum (model: `{res['model_dir']}`)"
           + (" — oof.csv boş: LOSO en az 2 oturum ister" if not res["n_offline_sessions"] else "")]
-    L += [f"- Model veri uyarısı: {w}" for w in res.get("model_warnings") or []]
+    L += [f"- Uyarı: {w}" for w in res.get("model_warnings") or []]
     L += [f"- Etiketleyiciler arası uyum (Cohen kappa): " + ("; ".join(
         f"{a}–{b}: {'–' if k is None else f'{k:.2f}'} (n={n})" for a, b, n, k in res["kappa"]) or "tek etiketleyici, hesaplanmadı"), ""]
 
@@ -769,10 +780,12 @@ def main(argv=None) -> dict:
         from modules import secure_store as ss
 
         vault = ss.unlock(Path(args.deney_klasoru))
-    live, people = load_live(args.deney_klasoru, labels, modes)
+    live, people, notes = load_live(args.deney_klasoru, labels, modes)
+    for n in notes:
+        print(f"UYARI: {n}")
     synthetic = is_synthetic(args.yapay, labels_raw, people, meta)
     res = analyze(live, people, offline, labels_raw, window=args.window, n_boot=args.bootstrap, seed=args.seed,
-                  synthetic=synthetic, model_dir=args.model_dir, model_note=meta.get("note"), model_warnings=meta.get("warnings") or ())
+                  synthetic=synthetic, model_dir=args.model_dir, model_note=meta.get("note"), model_warnings=[*(meta.get("warnings") or ()), *notes])
     out = args.out or SETTINGS.base_dir / "results" / "analysis" / Path(args.model_dir).name
     written = write_outputs(res, live, offline, out, vault, args.window)
     if synthetic:
