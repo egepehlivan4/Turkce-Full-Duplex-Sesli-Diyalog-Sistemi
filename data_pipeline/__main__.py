@@ -64,6 +64,31 @@ def cmd_dataset(args) -> int:
     return 0
 
 
+def _names(path) -> list:
+    return [l.strip() for l in Path(path).read_text(encoding="utf-8").splitlines() if l.strip()] if path else []
+
+
+def cmd_cloud(args) -> int:
+    from data_pipeline import cloud_check
+
+    r = cloud_check.run(args.data_dir, _sources(args), args.run, _names(args.names_file), send=args.send,
+                        provider=args.provider)
+    e = r["estimate"]
+    print(f"{'GÖNDERİLDİ' if r['sent'] else 'KURU ÇALIŞTIRMA (gönderilmedi)'}: {e['requests']} istek -> "
+          f"{r['dir'] / 'requests.jsonl'}")
+    print(f"tahmini: {e['input_tokens_est']} girdi + {e['output_tokens_est']} çıktı token; maliyet "
+          f"{e['cost_est'] if e['cost_est'] is not None else '?'} ({e['note']})")
+    return 0
+
+
+def cmd_cloud_compare(args) -> int:
+    from data_pipeline import cloud_check
+
+    r = cloud_check.compare(args.data_dir, _sources(args), args.run)
+    print(f"karşılaştırılan {r['n']}, uyuşan {r['agree']}, anlaşmazlık {r['disagree']} -> {r['path']}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="python -m data_pipeline", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -80,6 +105,15 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--exclude-features", nargs="*", default=[], choices=sorted(ft.DROP_GROUPS),
                     help="modelden çıkarılacak gruplar; doğal veride varsayılan hiçbiri (konum açık)")
     sp.add_argument("--only", nargs="+")
+    sp = sub.add_parser("cloud", help="bulut ikinci kontrol: varsayılan KURU ÇALIŞTIRMA (dosyaya yazar, göndermez)")
+    sp.add_argument("--run", required=True, help="çalışma adı (data/cloud/<ad>/)")
+    sp.add_argument("--names-file", type=Path, help="metinden çıkarılacak kişi adları (satır başına bir)")
+    sp.add_argument("--send", action="store_true", help="gönder (CLOUD_CHECK_ENABLED=1 ve sağlayıcı gerekir)")
+    sp.add_argument("--provider", default=None)
+    sp.add_argument("--only", nargs="+")
+    sp = sub.add_parser("cloud-compare", help="bulut yanıtları x otomatik etiket -> öncelikli inceleme listesi")
+    sp.add_argument("--run", required=True)
+    sp.add_argument("--only", nargs="+")
     for sp in sub.choices.values():
         sp.add_argument("--data-dir", type=Path, default=None, help="varsayılan DATA_DIR (config)")
         sp.add_argument("--verbose", action="store_true")
@@ -92,6 +126,10 @@ def main(argv=None) -> int:
         return run_source_step(args.step, args)
     if args.step == "dataset":
         return cmd_dataset(args)
+    if args.step == "cloud":
+        return cmd_cloud(args)
+    if args.step == "cloud-compare":
+        return cmd_cloud_compare(args)
     raise SystemExit(f"bilinmeyen adım {args.step}")
 
 
