@@ -92,7 +92,7 @@ def transcribe(root: Path, src, backend: str, force: bool = False, transcriber=N
     per = {}
     for c in read_json(p["cands"])["candidates"]:
         t = c["onset_s"]
-        lis = tr.transcribe(au.segment(audio, t, c["listener_end_s"]), t, src.local_path)
+        lis = tr.transcribe(au.segment(audio, t, c["listener_end_s"]), t, src.local_path, partial_words=True)
         c0 = max(0.0, t - CONTEXT_S)
         ctx = tr.transcribe(au.segment(audio, c0, t), c0, src.local_path)
         per[str(c["cand_id"])] = {"listener": {"text": lis["text"], "no_speech_prob": lis["no_speech_prob"]},
@@ -100,3 +100,63 @@ def transcribe(root: Path, src, backend: str, force: bool = False, transcriber=N
     write_json(p["trans"], {"input": fp, "backend": tr.name, "words": full["words"], "candidates": per,
                             "elapsed_s": time.perf_counter() - t0})
     return f"{len(full['words'])} kelime, {len(per)} aday"
+
+
+def autolabel(root: Path, src, force: bool = False) -> str:
+    from data_pipeline import autolabel as al
+
+    p = paths(root, src.source_id)
+    _need(p["trans"], "transcribe")
+    fp = fingerprint([p["cands"], p["trans"], p["diar"], p["audio"]],
+                     {"rules": [al.OTHER_NSP, al.HOLD_S, al.CONTINUE_S, al.LONG_OVERLAP_S, al.ENERGY_RISE_DB]})
+    if not force and is_done(p["labels"], fp):
+        return "atlandı (hazır)"
+    audio = au.read_wav16k(p["audio"])
+    turns = read_json(p["diar"])["turns"]
+    per = read_json(p["trans"])["candidates"]
+    out = []
+    for c in read_json(p["cands"])["candidates"]:
+        lis = per[str(c["cand_id"])]["listener"]
+        rise = al.energy_rise_db(audio, c)
+        r = al.label(c, turns, lis["text"], lis["no_speech_prob"], rise)
+        out.append({**r, "kind": c["kind"], "onset_s": c["onset_s"], "overlap_s": c["overlap_s"],
+                    "energy_rise_db": None if rise != rise else round(rise, 2)})
+    write_json(p["labels"], {"input": fp, "labels": out})
+    counts = {}
+    for r in out:
+        counts[r["label"]] = counts.get(r["label"], 0) + 1
+    n_susp = sum(r["suspicious"] for r in out)
+    return f"{dict(sorted(counts.items()))}, şüpheli {n_susp}"
+
+
+def features(root: Path, src, backend: str, force: bool = False, tiny=None, vad=None) -> str:
+    from data_pipeline import featurize as fz
+
+    p = paths(root, src.source_id)
+    _need(p["trans"], "transcribe")
+    vad = vad or backends.make("vad", backend)
+    fp_vad = fingerprint([p["audio"]], {"vad": vad.name})
+    audio = au.read_wav16k(p["audio"])
+    if force or not is_done(p["vad"], fp_vad):
+        write_json(p["vad"], {"input": fp_vad, "probs": vad.probs(audio)})
+    from config import SETTINGS
+    from modules import features as ft
+
+    settings = {"tiny": getattr(tiny, "name", backend), "windows": list(SETTINGS.decision_windows_ms),
+                "asr_at": list(SETTINGS.decision_asr_at_ms), "feature_version": ft.FEATURE_VERSION,
+                "features_src": ft.feature_signature()}
+    fp = fingerprint([p["cands"], p["trans"], p["diar"], p["vad"]], settings)
+    if not force and is_done(p["features"], fp):
+        return "atlandı (hazır)"
+    tiny = tiny or backends.make("tiny", backend)
+    probs = [tuple(x) for x in read_json(p["vad"])["probs"]]
+    turns = read_json(p["diar"])["turns"]
+    per = read_json(p["trans"])["candidates"]
+    rows = []
+    for c in read_json(p["cands"])["candidates"]:
+        # Yalnızca onset, ana konuşmacı ve kimlik geçer: adayın geleceğe ait alanları özelliğe giremez.
+        causal = {"cand_id": c["cand_id"], "onset_s": c["onset_s"], "main": c["main"]}
+        rows += fz.candidate_rows(audio, probs, causal, turns, per[str(c["cand_id"])]["context_words"],
+                                  tiny, src.local_path)
+    write_json(p["features"], {"input": fp, "rows": [fz.to_json_row(r) for r in rows]})
+    return f"{len(rows)} satır"

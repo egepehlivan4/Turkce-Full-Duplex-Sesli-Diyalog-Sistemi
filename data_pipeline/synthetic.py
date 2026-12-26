@@ -99,7 +99,7 @@ def render_source(n_events: int, seed: int) -> tuple:
                 b_end = track.say("B", onset, ["dur", "bir", "dakika", "şunu", "sorayım", "önce"], rng)
                 t = max(a_end, b_end) + 0.6
             else:
-                a_end = track.say("A", t, words + ["yani", "bu", "kadar"], rng)
+                a_end = track.say("A", t, words + ["yani", "bu", "kadar."], rng)
                 b_words = {"bc_overlap": ["hı", "hı"], "bc_long": ["evet", "evet", "tabii"],
                            "bc_loud": ["hı"]}[ev]
                 track.say("B", onset, b_words, rng, gain=0.9 if ev == "bc_loud" else 0.3)
@@ -111,7 +111,7 @@ def render_source(n_events: int, seed: int) -> tuple:
                 track.say("B", onset, ["evet"], rng)
             else:
                 track.laugh(onset, 0.4, rng)
-            t = track.say("A", a_end + 1.0, ["peki", "devam", "edelim"], rng) + 0.5
+            t = track.say("A", a_end + 1.0, ["peki", "devam", "edelim."], rng) + 0.5
         truth.append({"onset_s": round(onset, 3), "label": TRUTH[ev], "event": ev})
     n = int((t + 0.5) * SR)
     for k in track.ch:
