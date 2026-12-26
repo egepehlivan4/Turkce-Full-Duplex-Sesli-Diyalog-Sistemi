@@ -152,6 +152,15 @@ def cmd_kappa(args) -> int:
     return 0
 
 
+def cmd_pilot(args) -> int:
+    from data_pipeline import pilot
+
+    r = pilot.run(args.data_dir, _sources(args), args.backend, label_s=args.label_s)
+    print(f"pilot: kesinlik {r['precision']}, duyarlılık {r['recall']}, etiket uyumu {r['label_agreement']}")
+    print(f"rapor: {pilot.data_dir(args.data_dir) / 'pilot' / 'pilot.md'}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="python -m data_pipeline", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -181,6 +190,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--only", nargs="+")
     sp = sub.add_parser("kappa", help="iki etiketleyicinin ortak örneklerinde Cohen kappa (en az 100)")
     sp.add_argument("--labelers", nargs=2, required=True)
+    sp = sub.add_parser("pilot", help="ayrı kanallı kayıtta temiz x karışık karşılaştırma raporu")
+    sp.add_argument("--backend", choices=("real", "fake"), default="real")
+    sp.add_argument("--label-s", type=float, default=20.0, help="VARSAYIM: elle etiket başına saniye")
+    sp.add_argument("--only", nargs="+")
     sp = sub.add_parser("cloud", help="bulut ikinci kontrol: varsayılan KURU ÇALIŞTIRMA (dosyaya yazar, göndermez)")
     sp.add_argument("--run", required=True, help="çalışma adı (data/cloud/<ad>/)")
     sp.add_argument("--names-file", type=Path, help="metinden çıkarılacak kişi adları (satır başına bir)")
@@ -202,6 +215,8 @@ def main(argv=None) -> int:
         return run_source_step(args.step, args)
     if args.step == "dataset":
         return cmd_dataset(args)
+    if args.step == "pilot":
+        return cmd_pilot(args)
     if args.step == "label":
         return cmd_label(args)
     if args.step == "kappa":

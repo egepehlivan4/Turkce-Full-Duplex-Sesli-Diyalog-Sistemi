@@ -148,6 +148,7 @@ def features(root: Path, src, backend: str, force: bool = False, tiny=None, vad=
     fp = fingerprint([p["cands"], p["trans"], p["diar"], p["vad"]], settings)
     if not force and is_done(p["features"], fp):
         return "atlandı (hazır)"
+    t0 = time.perf_counter()
     tiny = tiny or backends.make("tiny", backend)
     probs = [tuple(x) for x in read_json(p["vad"])["probs"]]
     turns = read_json(p["diar"])["turns"]
@@ -158,5 +159,6 @@ def features(root: Path, src, backend: str, force: bool = False, tiny=None, vad=
         causal = {"cand_id": c["cand_id"], "onset_s": c["onset_s"], "main": c["main"]}
         rows += fz.candidate_rows(audio, probs, causal, turns, per[str(c["cand_id"])]["context_words"],
                                   tiny, src.local_path)
-    write_json(p["features"], {"input": fp, "rows": [fz.to_json_row(r) for r in rows]})
+    write_json(p["features"], {"input": fp, "rows": [fz.to_json_row(r) for r in rows],
+                               "elapsed_s": time.perf_counter() - t0})
     return f"{len(rows)} satır"
