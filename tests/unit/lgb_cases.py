@@ -127,6 +127,8 @@ class TestTrainAndLoad(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             a, b = Path(tmp) / "a", Path(tmp) / "b"
             meta, out = _quiet(tc.train, samples, Counter(), a, seed=0, rounds=30)
+            self.assertIn("shortcut_audit", meta)  # kestirme denetimi meta.json'da
+            self.assertIn("shortcut_warnings", json.loads((a / "meta.json").read_text(encoding="utf-8")))
             _quiet(tc.train, samples, Counter(), b, seed=0, rounds=30)
             self.assertIn("UYARI: SONUÇLAR GÜVENİLİR DEĞİL", out)  # 96 konuşma < 100
             self.assertEqual(len(meta["models"]), 12)  # 2 küme x 2 alt küme x 3 pencere
