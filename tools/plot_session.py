@@ -120,11 +120,18 @@ def build_timeline(events: list) -> dict:
             if rec.get("kind") == "SPEECH_START":
                 open_user_start = t
             elif rec.get("kind") == "SPEECH_END" and open_user_start is not None:
-                interval = {"start": open_user_start, "end": t, "text": None}
+                # "utt" yeni loglarda var; eski loglarda None (geriye uyumlu).
+                interval = {"start": open_user_start, "end": t, "text": None, "utt": rec.get("utt")}
                 user_intervals.append(interval)
                 last_user_interval = interval
                 open_user_start = None
 
+        elif event == "asr_final" and rec.get("utt") is not None:
+            # Yeni loglar: final ASR worker'da geç gelebilir; konuşma no ile eşle.
+            for interval in user_intervals:
+                if interval.get("utt") == rec["utt"] and interval["text"] is None:
+                    interval["text"] = rec.get("text", "")
+                    break
         elif event == "asr_final" and last_user_interval is not None and last_user_interval["text"] is None:
             last_user_interval["text"] = rec.get("text", "")
 

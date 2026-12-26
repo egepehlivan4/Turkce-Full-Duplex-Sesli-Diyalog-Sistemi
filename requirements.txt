@@ -5,3 +5,12 @@ sounddevice
 numpy
 requests
 matplotlib
+# Deney: katılımcı verisinin diskte şifrelenmesi (modules/secure_store.py)
+cryptography>=42
+# Deney analizi: kesin McNemar, Wilcoxon (tools/final_analysis.py)
+scipy>=1.11
+# Y3/Y5 sınıflandırıcı (tools/train_classifier.py); macOS'ta Homebrew libomp ister
+lightgbm>=4.0
+
+# silero-vad torch.jit.load kullaniyor; torch 2.16 bunu kaldirdi
+torch>=2.8,<2.16

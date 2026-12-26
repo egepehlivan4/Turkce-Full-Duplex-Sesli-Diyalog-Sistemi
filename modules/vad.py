@@ -41,7 +41,10 @@ SILERO_WINDOW_SAMPLES = 512
 @dataclass
 class VADEvent:
     kind: str  # "SPEECH_START" | "SPEECH_END"
-    timestamp_ms: float
+    timestamp_ms: float  # ses akışına göre olayın tetiklendiği pencerenin SONU
+    # Yalnızca SPEECH_START: eşiği aşan İLK pencerenin BAŞI (ses akışına
+    # göre ms) -- kullanıcı sesinin gerçek başlangıcına en yakın tahmin.
+    onset_ms: float | None = None
 
 
 class VAD:
@@ -76,6 +79,7 @@ class VAD:
         self._below_since_ms = None
         self.last_probability = 0.0
         self._last_events = []
+        self._last_window_probs = []
 
     @property
     def in_speech(self) -> bool:
@@ -86,12 +90,20 @@ class VAD:
         """En son feed() çağrısında üretilen olaylar (varsa)."""
         return self._last_events
 
+    @property
+    def window_probs(self) -> list:
+        """En son feed() çağrısında işlenen her 32 ms'lik pencere için
+        (pencere_sonu_ms, olasılık) -- ses akışı zamanında (karar motoru
+        için, bkz. modules/decision.py)."""
+        return self._last_window_probs
+
     def feed(self, chunk: np.ndarray) -> float:
         """chunk'ı (herhangi uzunlukta, mono float32) işler. Buffer'da
         biriken her 512 örneklik pencere için modeli çalıştırır ve en
         son olasılığı döndürür. Hiçbir pencere tamamlanmadıysa önceki
         bilinen olasılık döner."""
         self._last_events = []
+        self._last_window_probs = []
 
         chunk = np.asarray(chunk, dtype=np.float32).reshape(-1)
         self._buffer = np.concatenate([self._buffer, chunk])
@@ -103,6 +115,7 @@ class VAD:
 
             probability = self._run_model(window)
             self.last_probability = probability
+            self._last_window_probs.append((self._stream_ms, probability))
             self._update_state(probability, self._stream_ms)
 
         return self.last_probability
@@ -120,7 +133,11 @@ class VAD:
                 self._above_since_ms = now_ms
             if not self._in_speech and (now_ms - self._above_since_ms) >= self.min_speech_ms:
                 self._in_speech = True
-                self._last_events.append(VADEvent("SPEECH_START", now_ms))
+                # _above_since_ms ilk eşik-üstü pencerenin SONU; başı bir
+                # pencere süresi öncesi.
+                window_ms = SILERO_WINDOW_SAMPLES / SILERO_SAMPLE_RATE * 1000
+                onset_ms = self._above_since_ms - window_ms
+                self._last_events.append(VADEvent("SPEECH_START", now_ms, onset_ms=onset_ms))
         else:
             self._above_since_ms = None
             if self._below_since_ms is None:

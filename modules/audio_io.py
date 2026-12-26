@@ -23,6 +23,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import SETTINGS
 
 
+def _stream_latency_s(stream) -> float | None:
+    """sounddevice stream'inin bildirdiği gecikme (sn); stream yoksa ya da
+    sayı değilse None. Onset/ses sınırını sonradan düzeltebilmek için loglanır."""
+    latency = getattr(stream, "latency", None) if stream is not None else None
+    return float(latency) if isinstance(latency, (int, float)) else None
+
+
 class MicStream:
     """sounddevice.InputStream ile sürekli mikrofon okuma.
 
@@ -47,6 +54,10 @@ class MicStream:
 
         self._queue = queue.Queue()
         self._stream = None
+        # Son read_chunk() ile dönen chunk'ın mikrofon callback'ine GELİŞ
+        # anı (perf_counter). Kuyruktan okuma anı değil: ana döngü gecikse
+        # bile ses-akışı -> duvar saati eşlemesi doğru kalsın.
+        self.last_chunk_time: float | None = None
 
         # input_overflow: PortAudio'nun bizim tüketemediğimiz için attığı
         # örnekler -- SessionRecorder'ın sol kanalının neden kaymış
@@ -60,9 +71,21 @@ class MicStream:
             if getattr(status, "input_overflow", False):
                 with self._overflow_lock:
                     self.overflow_count += 1
-        self._queue.put(indata.copy())
+        self._queue.put((indata.copy(), time.perf_counter()))
+
+    @property
+    def latency_s(self) -> float | None:
+        """Giriş stream'inin bildirdiği gecikme (sn); start()'tan önce None."""
+        return _stream_latency_s(self._stream)
 
     def start(self) -> None:
+        # Yeniden başlatmada (arayüz: yeni oturum) önceki akıştan kalan
+        # parçalar yeni oturuma karışmasın.
+        while True:
+            try:
+                self._queue.get_nowait()
+            except queue.Empty:
+                break
         self._stream = sd.InputStream(
             samplerate=self.sample_rate,
             channels=self.channels,
@@ -83,9 +106,11 @@ class MicStream:
         """Kuyruktan bir chunk alır. timeout saniye içinde veri gelmezse
         None döner."""
         try:
-            return self._queue.get(timeout=timeout)
+            chunk, arrival = self._queue.get(timeout=timeout)
         except queue.Empty:
             return None
+        self.last_chunk_time = arrival
+        return chunk
 
 
 def _resample(audio: np.ndarray, orig_sr: int, target_sr: int) -> np.ndarray:
@@ -137,6 +162,13 @@ class SpeakerOut:
         self._finished.set()  # başta kuyruk boş -> "bitmiş" durumda
         self.last_silence_at: float | None = None
         self.last_sound_at: float | None = None
+        # Son play() ile verilen cümlenin kimliği ve şimdiye kadar FİİLEN
+        # çalınan örnek sayısı. Kuyruktan blok alma + sayaç artırma
+        # (callback) ile kuyruğu boşaltma + yeni cümleye geçme (play/stop)
+        # aynı kilit altında: eski cümlenin bloğu yeni cümleye yazılmaz.
+        self._play_lock = threading.Lock()
+        self._sentence_id = 0
+        self._played_samples = 0
 
         self._stream = sd.OutputStream(
             samplerate=self.sample_rate,
@@ -149,17 +181,39 @@ class SpeakerOut:
         self._stream.start()
 
     @property
+    def latency_s(self) -> float | None:
+        """Çıkış stream'inin bildirdiği gecikme (sn)."""
+        return _stream_latency_s(self._stream)
+
+    @property
     def queued_chunks(self) -> int:
         return self._queue.qsize()
+
+    def playback_position(self) -> tuple:
+        """(cümle kimliği, o cümlenin şu ana kadar fiilen çalınan ms'i),
+        tek kilit altında birlikte okunur. Kimlik play()'in döndürdüğü
+        değerdir; stop() ya da doğal bitişten sonra da son değer korunur."""
+        with self._play_lock:
+            return self._sentence_id, self._played_samples / self.sample_rate * 1000.0
+
+    @property
+    def played_ms(self) -> float:
+        """Son play() ile verilen cümlenin fiilen çalınan süresi (ms)."""
+        return self.playback_position()[1]
 
     def _callback(self, outdata, frames, time_info, status):
         if status:
             print(f"SpeakerOut durumu: {status}", file=sys.stderr)
-        try:
-            block = self._queue.get_nowait()
-        except queue.Empty:
+        with self._play_lock:
+            try:
+                block = self._queue.get_nowait()
+            except queue.Empty:
+                block = None
+                self._finished.set()
+            else:
+                self._played_samples += min(len(block), frames)
+        if block is None:
             outdata.fill(0)
-            self._finished.set()
             self.last_silence_at = time.perf_counter()
             return
 
@@ -171,29 +225,38 @@ class SpeakerOut:
         else:
             outdata[:, :] = block[:frames].reshape(-1, 1)
 
-    def play(self, audio: np.ndarray, sample_rate: int) -> None:
+    def play(self, audio: np.ndarray, sample_rate: int) -> int:
         """Sesi (gerekirse stream'in sabit hızına yeniden örnekleyip)
         chunk_ms'lik bloklara bölüp kuyruğa koyar. Bloklamaz; stream
-        zaten açık olduğu için hemen çalmaya başlar."""
-        self.stop()  # olası eski kuyruk kalıntısını temizle
-
+        zaten açık olduğu için hemen çalmaya başlar. Cümle kimliğini
+        döndürür (playback_position() ile eşlemek için)."""
         audio = np.asarray(audio, dtype=np.float32)
         if sample_rate != self.sample_rate:
             audio = _resample(audio, sample_rate, self.sample_rate)
+        blocks = [audio[i : i + self.blocksize] for i in range(0, len(audio), self.blocksize)]
 
-        self._finished.clear()
-        for start_idx in range(0, len(audio), self.blocksize):
-            self._queue.put(audio[start_idx : start_idx + self.blocksize])
+        with self._play_lock:
+            # Eski kuyruk kalıntısını temizle ve yeni cümleye geç (tek adım).
+            with self._queue.mutex:
+                self._queue.queue.clear()
+            self._sentence_id += 1
+            self._played_samples = 0
+            self._finished.clear()
+            for block in blocks:
+                self._queue.put(block)
+            return self._sentence_id
 
     def wait(self) -> None:
         """Çalmanın doğal olarak bitmesini bekler (bloklar)."""
         self._finished.wait()
 
     def stop(self) -> None:
-        """Kuyruğu temizler; ses ANINDA kesilir. Stream açık kalır."""
-        with self._queue.mutex:
-            self._queue.queue.clear()
-        self._finished.set()
+        """Kuyruğu temizler; ses ANINDA kesilir. Stream açık kalır.
+        Durdurulan cümlenin çalınan süresi korunur."""
+        with self._play_lock:
+            with self._queue.mutex:
+                self._queue.queue.clear()
+            self._finished.set()
 
     def close(self) -> None:
         """Stream'i gerçekten durdurur ve kapatır (program sonu)."""

@@ -1,0 +1,8 @@
+Bu çalışmada bir sesli asistanla iki kez yaklaşık beşer dakika konuşacaksınız.
+Konuşmalarınızın sesi ve yazıya dökülmüş hâli kaydedilir. Kayıtlar adınızla
+değil, size verilen kodla saklanır ve bilgisayarda şifreli durur; yalnızca
+araştırmacılar açabilir. Lütfen gerçek adınızı, telefonunuzu ya da başka
+kişisel bilginizi söylemeyin; isim sorulursa "Deniz" deyin.
+İstediğiniz an gerekçe göstermeden ayrılabilirsiniz; isterseniz kayıtlarınız
+silinir. Ekranda çıkan kartlar ne söyleyeceğinizi değil, NE ZAMAN tepki
+vereceğinizi gösterir.

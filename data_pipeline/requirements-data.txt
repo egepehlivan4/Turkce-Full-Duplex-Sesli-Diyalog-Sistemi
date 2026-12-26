@@ -1,0 +1,12 @@
+# Veri hattı (data_pipeline/) için EK bağımlılıklar. Canlı sistemin
+# requirements.txt'si değişmez; veri hattı ayrı bir sanal ortamda kurulabilir:
+#   python -m venv .venv-data && .venv-data/bin/pip install -r requirements.txt -r data_pipeline/requirements-data.txt
+#
+# Konuşmacı ayrıştırma. Model ağırlıkları Hugging Face'te koşullu erişimlidir:
+# lisansı kabul edip erişim anahtarını DATA_HF_TOKEN_ENV'nin adını verdiği ortam
+# değişkenine koyun (varsayılan HF_TOKEN). Testler ve yapay uçtan uca deneme
+# pyannote'u İÇE AKTARMAZ (sahte arka uç).
+pyannote.audio>=4.0,<5
+
+# silero-vad torch.jit.load kullanıyor; torch 2.16 bunu kaldırdı (canlı sistemle aynı sınır)
+torch>=2.8,<2.16
