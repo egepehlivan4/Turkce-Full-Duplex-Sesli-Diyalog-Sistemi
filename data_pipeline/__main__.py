@@ -52,10 +52,48 @@ def _sources(args) -> list:
     return [s for s in sources if not args.only or s.source_id in args.only]
 
 
+def cmd_split(args) -> int:
+    from data_pipeline import dataset, split
+    from data_pipeline.common import data_dir, write_json
+
+    samples = []
+    for s in _sources(args):
+        for utt, (label, _) in dataset.load_labels(args.data_dir, s.source_id, args.labels).items():
+            samples.append({"source": s.source_id, "id": utt, "label": label})
+    p = split.plan(samples, seed=args.seed)
+    p["labels"] = args.labels
+    out = data_dir(args.data_dir) / "splits" / f"{args.name}.json"
+    write_json(out, p)
+    print(f"bölme: {out}  boyut {p['sizes']}  oran {p['fractions']}  test {p['test_counts']}")
+    for w in p["warnings"]:
+        print(f"uyarı: {w}")
+    if not p["ok"]:
+        print("KOŞULLAR SAĞLANMADI (gevşetilmedi):")
+        for d in p["deficits"]:
+            print(f"  - {d}")
+        return 1
+    return 0
+
+
+def _split_only(args) -> dict | None:
+    if not args.split:
+        return None
+    from data_pipeline.common import data_dir, read_json
+
+    p = read_json(data_dir(args.data_dir) / "splits" / f"{args.split}.json")
+    if args.part == "test":
+        if not p["ok"]:
+            raise SystemExit(f"bölme {args.split} koşulları sağlamıyor: {p['deficits']}")
+        return {sid: set(ids) for sid, ids in p["test_samples"].items()}
+    return {sid: None for sid, part in p["assignment"].items() if part == args.part}  # None: kaynağın tamamı
+
+
 def cmd_dataset(args) -> int:
     from data_pipeline import dataset
 
-    r = dataset.build(args.data_dir, _sources(args), args.name, args.labels, tuple(args.exclude_features))
+    only = _split_only(args)
+    r = dataset.build(args.data_dir, _sources(args), args.name, args.labels, tuple(args.exclude_features), only=only,
+                      note=f"bölme {args.split}:{args.part}" if args.split else "")
     print(f"veri kümesi: {r['dir']} ({r['n']} satır; W750 etiket {r['summary']}; atlanan {r['skipped']})")
     for w in r["warnings"]:
         print(f"UYARI: {w}")
@@ -105,6 +143,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--exclude-features", nargs="*", default=[], choices=sorted(ft.DROP_GROUPS),
                     help="modelden çıkarılacak gruplar; doğal veride varsayılan hiçbiri (konum açık)")
     sp.add_argument("--only", nargs="+")
+    sp.add_argument("--split", help="data/splits/<ad>.json bölmesinden yalnızca --part bölümü")
+    sp.add_argument("--part", choices=("train", "val", "test"), default="train")
+    sp = sub.add_parser("split", help="kaynak bazında bölme + test kümesi koşulları (gevşetilmez)")
+    sp.add_argument("--name", required=True)
+    sp.add_argument("--labels", default="auto", help="auto ya da etiketleyici adı")
+    sp.add_argument("--seed", type=int, default=0)
+    sp.add_argument("--only", nargs="+")
     sp = sub.add_parser("cloud", help="bulut ikinci kontrol: varsayılan KURU ÇALIŞTIRMA (dosyaya yazar, göndermez)")
     sp.add_argument("--run", required=True, help="çalışma adı (data/cloud/<ad>/)")
     sp.add_argument("--names-file", type=Path, help="metinden çıkarılacak kişi adları (satır başına bir)")
@@ -126,6 +171,8 @@ def main(argv=None) -> int:
         return run_source_step(args.step, args)
     if args.step == "dataset":
         return cmd_dataset(args)
+    if args.step == "split":
+        return cmd_split(args)
     if args.step == "cloud":
         return cmd_cloud(args)
     if args.step == "cloud-compare":
