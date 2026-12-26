@@ -243,6 +243,21 @@ cancel + stop() aynı kilit altında yapılır.
 - Bilinen: `kill -9` ilk ses ara kaydından önce gelirse WAV yoktur (log vardır);
   deneme `eksik` işaretlenir.
 
+## Doğal veri hattı (`data_pipeline/`, İP1)
+- Ayrı bağımlılık `data_pipeline/requirements-data.txt` (pyannote.audio 4.x, torch<2.16);
+  canlı `requirements.txt`'e dokunulmaz. `data/` git dışı (istisna `data/sources.csv`, `data/prompts/`).
+- İndirici YOK; `sources.csv` izin durumu boş/ret ise kaynak işlenmez.
+- Adımlar ayrı komut (`python -m data_pipeline <adım>`), kaynak başına atomik çıktı + girdi
+  parmak izi (devam). Gerçek model/ağ arka uçları arayüz arkasında, `--backend fake` sahte;
+  testler model indirmez, API çağırmaz. Ayrıştırma exclusive OLMAYAN çıktı.
+- Etiket geleceğe bakabilir, ÖZELLİKLER ASLA: DecisionEngine + features.extract + tiny
+  `transcribe_partial` aynen; `TestNoLeak` kalıcı. `other` = metin boş VE no_speech_prob yüksek.
+- Doğal veride kestirme denetimi `audit.md`'ye yazılır (konum özellikleri açık).
+- Bölme koşulları gevşetilmez (eksik yazılır); paylaşım yalnızca url + zaman + etiket
+  (doğrulayıcı sızıntıda dosyayı siler). Bulut kontrol varsayılan kapalı + kuru çalıştırma;
+  gerçek sağlayıcı yok; ses ve otomatik etiket gitmez, kişisel bilgiler çıkarılır.
+- LICENSE seçilmedi (README §11: seçenekler ve uyum; piper-tts GPL-3.0-or-later).
+
 ## Testler
 - Donanımsız unit testler: `python -m unittest discover -s tests/unit -v`
   (standart unittest; mikrofon/hoparlör/whisper/Ollama/piper sahte,

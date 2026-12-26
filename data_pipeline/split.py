@@ -1,6 +1,6 @@
 """Kaynak bazında bölme ve test kümesi seçimi (önerideki İP1 koşulları).
 
-Koşullar (GEVŞETİLMEZ; sağlanmazsa eksikler yazılır, ok=false):
+Koşullar (GEVŞETİLMEZ; sağlanmazsa eksikler yazılır, ok=false; eğitim/doğrulama boş da ok değil):
   test >= 300 örnek; backchannel >= 100, interruption >= 100, other >= 50;
   hiçbir kaynak test kümesinin %20'sinden fazlası değil;
   bölme kaynak bazında (~%70 eğitim / %15 doğrulama / %15 test), aynı kaynak iki bölümde yok.
@@ -98,8 +98,15 @@ def plan(samples: list, seed: int = 0) -> dict:
         trial = _capped_test(test_sources + [sid], per_source)
         return sum(len(per_source[x]) - len(v) for x, v in trial.items())
 
+    # Tüm veri bile koşulu sağlayamıyorsa (sınıf/örnek/kaynak sayısı) eksikler yazılır ve test
+    # ~%15'te durur: her kaynağı teste yığıp eğitimi boşaltmak bir şey düzeltmez.
+    pool = _deficits({sid: per_source[sid] for sid in order}) if len(order) >= math.ceil(1 / MAX_SHARE) else ["az kaynak"]
+    feasible = not [d for d in pool if "eksik" in d or "az kaynak" in d]
+
     test = {}
     while remaining and (_deficits(test) or not test_sources):
+        if not feasible and sum(len(v) for v in test.values()) >= FRACTIONS["test"] * n_total:
+            break
         useful = [s for s in remaining if gain(s, test) > 0]
         if not useful:
             if not any("kaynak gerekir" in d or "örnek <" in d for d in _deficits(test)):
@@ -125,6 +132,9 @@ def plan(samples: list, seed: int = 0) -> dict:
     sizes = {"train": sum(len(per_source[s]) for s in train_sources), "val": val_n,
              "test": sum(len(v) for v in test.values())}
     deficits = _deficits(test)
+    for part in ("train", "val"):
+        if n_total and sizes[part] == 0:
+            deficits.append(f"{part} bölümü boş: test koşulları için tüm kaynaklar kullanıldı (daha çok kaynak gerekir)")
     warnings = []  # koşul değil: hedef orandan sapma (gevşetme yapılmaz, yalnızca yazılır)
     for part, target in FRACTIONS.items():
         if n_total and abs(sizes[part] / n_total - target) > 0.05:
