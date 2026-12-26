@@ -75,6 +75,11 @@ class UiServer(ThreadingHTTPServer):
     def allowed_hosts(self) -> set:
         return {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}
 
+    def handle_error(self, request, client_address) -> None:
+        """Sekme kapanınca/yenilenince kopan bağlantı hata değildir; terminali doldurmasın."""
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
+
     def shutdown(self) -> None:
         self.stopping.set()
         super().shutdown()

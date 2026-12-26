@@ -108,6 +108,27 @@ class TestLiveSessions(_LiveCase):
         self.assertEqual(factory.calls, 1)  # modeller bir kez yüklendi
         self.assertEqual(factory.mic.starts, 4)  # her oturum: ön denetim + oturum
 
+    def test_slow_stop_is_visible_then_restartable(self):
+        """Kapanış uzarsa (LLM/ASR bekleniyor) durum "bitiyor" der; zaman
+        aşımı sessizce başarı sayılmaz."""
+        app = self.app(Factory())
+        with contextlib.redirect_stdout(io.StringIO()):
+            app.start({"yontem": "vad_only"})
+            real = app.controller.request_stop
+            seen = []
+
+            def slow():
+                seen.append(app.status({})["oturum"]["bitiyor"])
+            app.controller.request_stop = slow  # kapanmayan oturum
+            with mock.patch.object(live, "STOP_TIMEOUT_S", 0.1), self.assertRaisesRegex(ApiError, "kapanmadı"):
+                app.stop({})
+            self.assertEqual(seen, [True])
+            self.assertFalse(app.status({})["oturum"]["bitiyor"])
+            app.controller.request_stop = real
+            self.assertTrue(app.stop({})["tamam"])
+            app.start({"yontem": "duration"})
+            self.assertTrue(app.stop({})["tamam"])
+
     def test_unknown_or_unavailable_method(self):
         app = self.app(Factory())
         with self.assertRaisesRegex(ApiError, "bilinmeyen"):
