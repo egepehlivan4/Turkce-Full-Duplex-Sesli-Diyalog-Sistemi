@@ -95,6 +95,8 @@ class TestShortcutAudit(unittest.TestCase):
         self.assertEqual(len(warnings), 1)
         self.assertIn("olası kestirme: ctx_ms_since_sentence_start", warnings[0])
         self.assertEqual(audit[750.0]["ctx_ms_since_sentence_start"]["n_bc"], 10)  # 'other' dışarıda
+        _, excl = tc.shortcut_audit(rows, excluded=("ctx_ms_since_sentence_start",))
+        self.assertIn("modelde yok", excl[0])
 
 
 class TestExclude(unittest.TestCase):
