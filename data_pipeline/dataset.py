@@ -24,6 +24,9 @@ import train_classifier as tc  # noqa: E402  (torch'suz; eğitim ayrı süreçte
 CLASSES = tc.CLASSES
 
 
+ONSET_TOL_MS = 1.0
+
+
 def labels_dir(root: Path) -> Path:
     return data_dir(root) / "labels"
 
@@ -38,8 +41,15 @@ def load_labels(root: Path, sid: str, labeler: str) -> dict:
     p = labels_dir(root) / f"{sid}_{labeler}.csv"
     if not p.exists():
         return {}
+    rows = read_csv(p)
+    onsets = {c["cand_id"]: c["onset_s"] * 1000.0 for c in read_json(paths(root, sid)["cands"])["candidates"]}
+    for r in rows:  # cand_id sıra numarasıdır: adaylar yeniden üretildiyse etiket başka olaya düşer
+        u = int(r["utt"])
+        if u not in onsets or abs(float(r["onset_ms"]) - onsets[u]) > ONSET_TOL_MS:
+            raise RuntimeError(f"{p}: etiket {u} (onset {r['onset_ms']} ms) güncel adaylarla eşleşmiyor: "
+                               f"etiketler eski adaylara ait (adaylar yeniden üretilmiş); yeniden etiketleyin")
     return {int(r["utt"]): (r["label"], str(r.get("suspicious") or "").strip() in ("1", "True", "true"))
-            for r in read_csv(p)}
+            for r in rows}
 
 
 def collect(root: Path, sources: list, labeler: str = "auto", suspicious_weight: float = tc.SUSPICIOUS_WEIGHT,
@@ -105,6 +115,13 @@ def build(root: Path, sources: list, name: str, labeler: str = "auto", exclude: 
                 "note": note}
     write_json(out / "build.json", {"skipped": dict(skipped), "settings": settings})
     audit, warnings = tc.shortcut_audit(samples, excluded=excluded)
+    if labeler == "auto":  # örtüşmede metin karışık: "other" olup olmadığı denetlenemeyen etiketler
+        unchecked = sum(bool(x.get("other_unchecked")) for s in sources
+                        if paths(root, s.source_id)["labels"].exists()
+                        for x in read_json(paths(root, s.source_id)["labels"])["labels"])
+        if unchecked:
+            warnings = list(warnings) + [f"{unchecked} otomatik etikette 'other' denetlenemedi (örtüşmede metin ana "
+                                         f"konuşmacıyla karışık; gülme/öksürük geri bildirim sayılmış olabilir)"]
     summary = dict(Counter(s["label"] for s in samples if s["window_ms"] == max(x["window_ms"] for x in samples)))
     write_json(out / "audit.json", {"audit": {str(k): v for k, v in audit.items()}, "warnings": warnings,
                                     "excluded_features": excluded})

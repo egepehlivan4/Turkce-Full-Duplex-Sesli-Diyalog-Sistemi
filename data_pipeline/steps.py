@@ -12,7 +12,7 @@ from pathlib import Path
 from data_pipeline import audio as au
 from data_pipeline import backends
 from data_pipeline.candidates import find_candidates
-from data_pipeline.common import fingerprint, is_done, read_json, work_dir, write_json
+from data_pipeline.common import code_hash, fingerprint, is_done, read_json, work_dir, write_json
 
 CONTEXT_S = 8.0  # bağlam metni için onset'ten ÖNCEKİ en fazla bu kadar ses yazıya dökülür
 
@@ -66,7 +66,10 @@ def diarize(root: Path, src, backend: str, force: bool = False, diarizer=None) -
 def candidates(root: Path, src, force: bool = False) -> str:
     p = paths(root, src.source_id)
     _need(p["diar"], "diarize")
-    fp = fingerprint([p["diar"]], {})
+    from data_pipeline import candidates as cmod
+
+    fp = fingerprint([p["diar"]], {"code": code_hash(cmod.__file__),
+                                   **{k: getattr(cmod, k) for k in ("MERGE_GAP_S", "MIN_MAIN_S", "PAUSE_MAX_S", "MIN_LISTENER_S")}})
     if not force and is_done(p["cands"], fp):
         return "atlandı (hazır)"
     cands = find_candidates(read_json(p["diar"])["turns"])
@@ -77,25 +80,41 @@ def candidates(root: Path, src, force: bool = False) -> str:
 
 def transcribe(root: Path, src, backend: str, force: bool = False, transcriber=None) -> str:
     """Tüm kaydın kelime zaman damgalı metni + aday başına:
-    listener: dinleyici dönüşünün [onset, dönüş sonu] metni (yalnızca etikette; geleceği görür),
+    listener: dinleyici dönüşünün [onset, dönüş sonu] metni (yalnızca etikette; geleceği görür).
+      text = karışık sesin tüm metni; listener_text = orta noktası ana konuşmacının HİÇBİR
+      dönüşüne düşmeyen kelimeler (örtüşmede ana konuşmacının sözleri dinleyiciye yazılmaz);
+      n_mixed = ana konuşmacının dönüşüne düşen (kime ait olduğu ayrılamayan) kelime sayısı.
     context_words: [onset-CONTEXT_S, onset] sesinin metni (özelliklerde; onset'ten sonrasını GÖRMEZ)."""
     p = paths(root, src.source_id)
     _need(p["cands"], "candidates")
     tr = transcriber or backends.make("transcriber", backend)
-    fp = fingerprint([p["audio"], p["cands"]], {"backend": tr.name, "model": getattr(tr, "model_size", ""),
-                                                "context_s": CONTEXT_S})
+    from config import SETTINGS
+
+    fp = fingerprint([p["audio"], p["cands"], p["diar"]],
+                     {"backend": tr.name, "model": getattr(tr, "model_size", ""), "context_s": CONTEXT_S,
+                      "language": SETTINGS.asr_language, "code": code_hash(__file__)})
     if not force and is_done(p["trans"], fp):
         return "atlandı (hazır)"
     t0 = time.perf_counter()
     audio = au.read_wav16k(p["audio"])
     full = tr.transcribe(audio, 0.0, src.local_path)
+    turns = read_json(p["diar"])["turns"]
     per = {}
     for c in read_json(p["cands"])["candidates"]:
         t = c["onset_s"]
         lis = tr.transcribe(au.segment(audio, t, c["listener_end_s"]), t, src.local_path, partial_words=True)
+        mains = [x for x in turns if x["speaker"] == c["main"]]
+        own, mixed = [], 0
+        for w in lis["words"]:
+            mid = (w["start"] + w["end"]) / 2
+            if any(x["start"] <= mid <= x["end"] for x in mains):
+                mixed += 1
+            else:
+                own.append(w["word"])
         c0 = max(0.0, t - CONTEXT_S)
         ctx = tr.transcribe(au.segment(audio, c0, t), c0, src.local_path)
-        per[str(c["cand_id"])] = {"listener": {"text": lis["text"], "no_speech_prob": lis["no_speech_prob"]},
+        per[str(c["cand_id"])] = {"listener": {"text": lis["text"], "listener_text": " ".join(own).strip(),
+                                               "n_mixed": mixed, "no_speech_prob": lis["no_speech_prob"]},
                                   "context_words": [w for w in ctx["words"] if w["end"] <= t + 1e-6]}
     write_json(p["trans"], {"input": fp, "backend": tr.name, "words": full["words"], "candidates": per,
                             "elapsed_s": time.perf_counter() - t0})
@@ -108,7 +127,8 @@ def autolabel(root: Path, src, force: bool = False) -> str:
     p = paths(root, src.source_id)
     _need(p["trans"], "transcribe")
     fp = fingerprint([p["cands"], p["trans"], p["diar"], p["audio"]],
-                     {"rules": [al.OTHER_NSP, al.HOLD_S, al.CONTINUE_S, al.LONG_OVERLAP_S, al.ENERGY_RISE_DB]})
+                     {"rules": [al.OTHER_NSP, al.HOLD_S, al.CONTINUE_S, al.LONG_OVERLAP_S, al.ENERGY_RISE_DB, al.REF_S],
+                      "code": code_hash(al.__file__, al.__file__.replace("autolabel.py", "candidates.py"))})
     if not force and is_done(p["labels"], fp):
         return "atlandı (hazır)"
     audio = au.read_wav16k(p["audio"])
@@ -118,8 +138,9 @@ def autolabel(root: Path, src, force: bool = False) -> str:
     for c in read_json(p["cands"])["candidates"]:
         lis = per[str(c["cand_id"])]["listener"]
         rise = al.energy_rise_db(audio, c)
-        r = al.label(c, turns, lis["text"], lis["no_speech_prob"], rise)
-        out.append({**r, "kind": c["kind"], "onset_s": c["onset_s"], "overlap_s": c["overlap_s"],
+        r = al.label(c, turns, lis.get("listener_text", lis["text"]), lis["no_speech_prob"], rise,
+                     n_mixed=lis.get("n_mixed", 0))
+        out.append({"other_unchecked": False, **r, "kind": c["kind"], "onset_s": c["onset_s"], "overlap_s": c["overlap_s"],
                     "energy_rise_db": None if rise != rise else round(rise, 2)})
     write_json(p["labels"], {"input": fp, "labels": out})
     counts = {}
@@ -142,9 +163,17 @@ def features(root: Path, src, backend: str, force: bool = False, tiny=None, vad=
     from config import SETTINGS
     from modules import features as ft
 
+    from modules import context as ctxmod, decision as decmod
+
     settings = {"tiny": getattr(tiny, "name", backend), "windows": list(SETTINGS.decision_windows_ms),
                 "asr_at": list(SETTINGS.decision_asr_at_ms), "feature_version": ft.FEATURE_VERSION,
-                "features_src": ft.feature_signature()}
+                "features_src": ft.feature_signature(),
+                # kesim anı, tiny ve VAD ayarları ile karar/bağlam/özellik-hazırlama kodu: değişince yeniden
+                "lead_ms": SETTINGS.barge_in_decision_lead_ms, "preroll_ms": SETTINGS.decision_asr_preroll_ms,
+                "vad": [SETTINGS.vad_threshold, SETTINGS.vad_min_speech_ms], "tiny_model": SETTINGS.asr_partial_model,
+                "tiny_max_tokens": SETTINGS.asr_partial_max_new_tokens, "language": SETTINGS.asr_language,
+                "fz": [fz.TINY_LATENCY_MS, fz.LEAD_IN_S, fz.TURN_GAP_S],
+                "code": code_hash(fz.__file__, decmod.__file__, ctxmod.__file__)}
     fp = fingerprint([p["cands"], p["trans"], p["diar"], p["vad"]], settings)
     if not force and is_done(p["features"], fp):
         return "atlandı (hazır)"

@@ -55,7 +55,7 @@ def write_csv(path: Path, rows: list, fields: list) -> None:
 
 
 def read_csv(path: Path) -> list:
-    with open(path, encoding="utf-8", newline="") as f:
+    with open(path, encoding="utf-8-sig", newline="") as f:  # Excel (Windows) BOM'u
         return list(csv.DictReader(f))
 
 
@@ -68,6 +68,14 @@ def fingerprint(inputs: list, settings: dict) -> str:
     """Girdi dosyaları + ayarlar -> kısa özet (devam kararı için)."""
     blob = json.dumps({"inputs": [file_stamp(p) for p in inputs], "settings": settings}, sort_keys=True)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
+
+
+def code_hash(*files) -> str:
+    """Kaynak kod özeti: kural/özellik kodu değişince eski çıktı 'hazır' sayılmasın."""
+    h = hashlib.sha256()
+    for f in files:
+        h.update(Path(f).read_bytes())
+    return h.hexdigest()[:16]
 
 
 def is_done(out_path: Path, fp: str) -> bool:

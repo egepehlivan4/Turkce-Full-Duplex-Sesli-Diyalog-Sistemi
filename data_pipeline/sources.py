@@ -10,7 +10,8 @@ Sütunlar:
   kind        podcast | roportaj | tartisma | sohbet | diger
   license     yayının lisansı / kullanım koşulu (ör. CC-BY-4.0, "standart YouTube lisansı")
   permission  izin durumu: kimin, neye, ne zaman izin verdiği (ör. "yazili_izin 2027-01-10",
-              "acik_lisans", "etik_kurul_onayi ..."). Boşsa İŞLENMEZ.
+              "acik_lisans", "etik_kurul_onayi ..."; yapay deneme: "yapay_veri"). Yalnızca bu
+              kelimelerle başlayan değer kabul edilir; boş ya da başka her değer İŞLENMEZ.
   local_path  yerel ses dosyası
   channels    (isteğe bağlı) konuşmacı başına ayrı kanal dosyaları, ";" ile (pilot karşılaştırma)
   notes       serbest not
@@ -24,8 +25,9 @@ from data_pipeline.common import data_dir, read_csv
 
 FIELDS = ["source_id", "url", "kind", "license", "permission", "local_path", "channels", "notes"]
 KINDS = {"podcast", "roportaj", "tartisma", "sohbet", "diger"}
-# İzin durumu bu kelimelerle başlıyorsa ret sayılır (boş da ret).
-DENIED = re.compile(r"^\s*(red|ret|hayir|hayır|yok|izinsiz|bilinmiyor|beklemede)\b", re.IGNORECASE)
+# YALNIZCA bu kelimelerle başlayan izin durumu kabul edilir; boş, "-", "?", "izin yok", "beklemede"
+# ve tanınmayan her değer İŞLENMEZ (izin listesi, ret listesi değil).
+ALLOWED = re.compile(r"^\s*(yazili_izin|acik_lisans|etik_kurul_onayi|yapay_veri)\b", re.IGNORECASE)
 _ID = re.compile(r"[A-Za-z0-9_-]+")
 
 
@@ -70,8 +72,9 @@ def load_sources(root: Path | None = None, path: Path | None = None) -> tuple:
         if kind not in KINDS:
             raise ValueError(f"{path}:{i}: tür {kind!r} geçersiz ({', '.join(sorted(KINDS))})")
         permission = (r.get("permission") or "").strip()
-        if not permission or DENIED.match(permission):
-            skipped.append((sid, f"izin durumu {'boş' if not permission else repr(permission)}: işlenmez"))
+        if not ALLOWED.match(permission):
+            why = "boş" if not permission else f"{permission!r} tanınmıyor (yazili_izin | acik_lisans | etik_kurul_onayi)"
+            skipped.append((sid, f"izin durumu {why}: işlenmez"))
             continue
         if not (r.get("url") or "").strip():
             raise ValueError(f"{path}:{i}: {sid} için bağlantı (url) boş")

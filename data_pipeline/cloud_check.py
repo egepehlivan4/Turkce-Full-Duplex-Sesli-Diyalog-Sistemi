@@ -61,20 +61,22 @@ class FakeProvider(Provider):
 PROVIDERS = {"fake": FakeProvider}  # gerçek sağlayıcı bu depoda yok
 
 
-def _tagged(words: list, turns: list, main: str, listener: str, a: float, b: float) -> str:
+def _tagged(words: list, turns: list, main: str, listener: str, a: float, b: float, names=()) -> str:
+    """Konuşmacı etiketli metin; kişisel bilgi her konuşma parçasında AYRI çıkarılır (etiketler bozulmaz)."""
     def who(w):
         mid = (w["start"] + w["end"]) / 2
         spk = {x["speaker"] for x in turns if x["start"] <= mid <= x["end"]}
         return "Konuşan" if spk == {main} else "Dinleyici" if spk == {listener} else "Belirsiz"
 
-    out, last = [], None
+    runs = []
     for w in words:
         if a <= w["start"] and w["end"] <= b:
             tag = who(w)
-            out.append(("\n" if out else "") + f"{tag}: " if tag != last else " ")
-            out.append(w["word"])
-            last = tag
-    return "".join(out).strip()
+            if runs and runs[-1][0] == tag:
+                runs[-1][1].append(w["word"])
+            else:
+                runs.append((tag, [w["word"]]))
+    return "\n".join(f"{tag}: {redact(' '.join(ws), names)}" for tag, ws in runs)
 
 
 def build_requests(root: Path, sources: list, names=()) -> list:
@@ -86,12 +88,15 @@ def build_requests(root: Path, sources: list, names=()) -> list:
         turns = read_json(p["diar"])["turns"]
         for c in cands:
             t, b_end = c["onset_s"], c["listener_end_s"]
-            lis = tr["candidates"][str(c["cand_id"])]["listener"]["text"]
+            li = tr["candidates"][str(c["cand_id"])]["listener"]
+            lis = li.get("listener_text", li["text"])
             reqs.append({
                 "id": f"{s.source_id}:{c['cand_id']}",
-                "before": redact(_tagged(tr["words"], turns, c["main"], c["listener"], t - 8.0, t), names),
+                "before": _tagged(tr["words"], turns, c["main"], c["listener"], t - 8.0, t, names),
                 "listener": redact(lis, names),
-                "after": redact(_tagged(tr["words"], turns, c["main"], c["listener"], b_end, b_end + AFTER_S), names),
+                "after": _tagged(tr["words"], turns, c["main"], c["listener"], b_end, b_end + AFTER_S, names),
+                # örtüşmede ana konuşmacıyla karışan, kime ait olduğu ayrılamayan metin (ayrı gösterilir)
+                "overlap_mixed": redact(li["text"], names) if li.get("n_mixed") else "",
                 "timing": {"overlap_ms": round(c["overlap_s"] * 1000), "listener_ms": round((b_end - t) * 1000),
                            "kind": c["kind"]},
             })
@@ -109,6 +114,10 @@ def estimate(requests: list, price_in: float, price_out: float) -> dict:
                                                                 "; fiyat girilmedi (CLOUD_PRICE_IN_PER_M/OUT)")}
 
 
+def _onsets(root: Path, sources: list) -> list:
+    return [c["onset_s"] for s in sources for c in read_json(paths(root, s.source_id)["cands"])["candidates"]]
+
+
 def run(root: Path, sources: list, run_name: str, names=(), send: bool = False, provider: str | None = None,
         enabled: bool | None = None, provider_obj=None) -> dict:
     out = data_dir(root) / "cloud" / run_name
@@ -116,6 +125,8 @@ def run(root: Path, sources: list, run_name: str, names=(), send: bool = False, 
     est = estimate(reqs, SETTINGS.cloud_price_in_per_m, SETTINGS.cloud_price_out_per_m)
     lines = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in reqs)
     atomic_write_text(out / "requests.jsonl", lines)
+    # buluta GİTMEZ: kimlik -> onset (aday numarası değişirse yanıtlar yanlış olaya bağlanmasın)
+    write_json(out / "index.json", {r["id"]: o for r, o in zip(reqs, _onsets(root, sources))})
     atomic_write_text(out / "prompt.txt", PROMPT + "\n")
     write_json(out / "estimate.json", est)
     result = {"dir": out, "estimate": est, "sent": False}
@@ -143,9 +154,13 @@ def compare(root: Path, sources: list, run_name: str) -> dict:
         if line.strip():
             r = json.loads(line)
             cloud[r["id"]] = r.get("label") if r.get("label") in LABELS else "invalid"
+    index = read_json(out / "index.json") if (out / "index.json").exists() else {}
     rows = []
     for s in sources:
         for x in read_json(paths(root, s.source_id)["labels"])["labels"]:
+            k = f"{s.source_id}:{x['cand_id']}"
+            if k in cloud and (k not in index or abs(index[k] - x["onset_s"]) > 1e-3):
+                raise RuntimeError(f"{k}: yanıt güncel adayla eşleşmiyor (adaylar yeniden üretilmiş); bulutu yeniden çalıştırın")
             key = f"{s.source_id}:{x['cand_id']}"
             cl = cloud.get(key, "missing")
             disagree = cl not in ("missing",) and cl != x["label"]

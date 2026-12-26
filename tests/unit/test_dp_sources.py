@@ -32,10 +32,12 @@ class TestSources(unittest.TestCase):
             "k4,https://e.org/4,roportaj,?,Ret: yapımcı izin vermedi,raw/d.wav,,",
             "k5,https://e.org/5,podcast,?,yazili_izin,raw/yok.wav,,",
             "k6,https://e.org/6,podcast,?,yazili_izin,,,",
+            *[f"n{i},https://e.org/n{i},podcast,?,{v},raw/a.wav,," for i, v in enumerate(
+                ("izin yok", "-", "?", "reddedildi", "izin bekleniyor", "pending", "denied", "TBD", "none"))],
         ])
         ok, skipped = src.load_sources(self.root)
         self.assertEqual([s.source_id for s in ok], ["k1"])
-        self.assertEqual([sid for sid, _ in skipped], ["k2", "k3", "k4", "k5", "k6"])
+        self.assertEqual([sid for sid, _ in skipped], ["k2", "k3", "k4", "k5", "k6", *[f"n{i}" for i in range(9)]])
         self.assertIn("boş", dict(skipped)["k2"])
         self.assertIn("yerel dosya yok", dict(skipped)["k5"])
         self.assertIn("indirici yok", dict(skipped)["k6"])
@@ -47,13 +49,13 @@ class TestSources(unittest.TestCase):
         self.assertEqual(s.channels, (self.root / "raw" / "b.wav", self.root / "raw" / "c.wav"))
 
     def test_format_errors(self):
-        for line, msg in (("k 1,https://e.org,podcast,x,ok,raw/a.wav,,", "source_id"),
-                          ("k1,https://e.org,radyo,x,ok,raw/a.wav,,", "tür"),
-                          ("k1,,podcast,x,ok,raw/a.wav,,", "url")):
+        for line, msg in (("k 1,https://e.org,podcast,x,acik_lisans,raw/a.wav,,", "source_id"),
+                          ("k1,https://e.org,radyo,x,acik_lisans,raw/a.wav,,", "tür"),
+                          ("k1,,podcast,x,acik_lisans,raw/a.wav,,", "url")):
             self._write([line])
             with self.assertRaisesRegex(ValueError, msg):
                 src.load_sources(self.root)
-        self._write(["k1,https://e.org,podcast,x,ok,raw/a.wav,,", "k1,https://e.org,podcast,x,ok,raw/b.wav,,"])
+        self._write(["k1,https://e.org,podcast,x,acik_lisans,raw/a.wav,,", "k1,https://e.org,podcast,x,acik_lisans,raw/b.wav,,"])
         with self.assertRaisesRegex(ValueError, "tekrarlanan"):
             src.load_sources(self.root)
 

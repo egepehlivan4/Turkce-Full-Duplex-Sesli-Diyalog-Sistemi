@@ -45,13 +45,14 @@ def kappa(root: Path, a: str, b: str) -> dict:
     labels = {}
     for f in sorted((data_dir(root) / "labels").glob(f"*_{a}.csv")) + sorted((data_dir(root) / "labels").glob(f"*_{b}.csv")):
         for r in read_csv(f):
-            labels.setdefault((r["session"], int(r["utt"])), {})[r["labeler"]] = r["label"]
+            # (kaynak, onset): aday numarası yeniden üretimde değişse de aynı olay eşleşir
+            labels.setdefault((r["session"], round(float(r["onset_ms"]))), {})[r["labeler"]] = r["label"]
     common = sorted(k for k, v in labels.items() if a in v and b in v)
     k = ev.cohen_kappa([labels[x][a] for x in common], [labels[x][b] for x in common])
     agree = sum(labels[x][a] == labels[x][b] for x in common)
     res = {"labelers": [a, b], "n": len(common), "kappa": None if k is None else round(k, 4), "agree": agree,
            "enough": len(common) >= MIN_KAPPA_N, "missing": max(0, MIN_KAPPA_N - len(common)),
-           "disagreements": [{"source_id": s, "cand_id": u, a: labels[(s, u)][a], b: labels[(s, u)][b]}
+           "disagreements": [{"source_id": s, "onset_ms": u, a: labels[(s, u)][a], b: labels[(s, u)][b]}
                              for s, u in common if labels[(s, u)][a] != labels[(s, u)][b]]}
     write_json(data_dir(root) / "labels" / f"kappa_{a}_{b}.json", res)
     return res

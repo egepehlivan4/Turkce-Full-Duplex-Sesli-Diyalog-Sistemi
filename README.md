@@ -904,8 +904,10 @@ data/share/<ad>.csv         paylaşım (bağlantı + zaman + etiket)    data/pil
 ```
 
 `sources.csv` sütunları: `source_id, url, kind, license, permission,
-local_path, channels, notes`. **`permission` (izin durumu) boşsa ya da
-red/beklemede/bilinmiyor ise kaynak hiçbir adımda işlenmez.** `channels`:
+local_path, channels, notes`. **`permission` (izin durumu) yalnızca
+`yazili_izin`, `acik_lisans`, `etik_kurul_onayi` (yapay denemede `yapay_veri`)
+ile başlıyorsa işlenir; boş, "-", "izin yok", "beklemede" ve tanınmayan her
+değer hiçbir adımda işlenmez.** `channels`:
 konuşmacı başına ayrı kanal dosyaları (`;` ile), varsa pilot karşılaştırma yapılır.
 
 ### Akış
@@ -941,7 +943,11 @@ python -m data_pipeline pilot --backend real        # ayrı kanallı kaynakta te
   `backchannel`'da > 1 sn örtüşme ya da >= 6 dB enerji artışı `suspicious`:
   eğitimde ağırlık 0,5, öncelikli incelenir. Karışık seste örtüşmede ana
   konuşmacının sözleri de dinleyici parçasının metnine girer; `other` bu yüzden
-  çoğunlukla duraksama adaylarında çıkar (pilot bunu ölçer).
+  çoğunlukla duraksama adaylarında çıkar (pilot bunu ölçer). Bu yüzden
+  dinleyici metni yalnızca ana konuşmacının dönüşüne DÜŞMEYEN kelimelerden
+  kurulur; örtüşmede tüm kelimeler karışıksa "other" denetlenemez ve etiket
+  `other_unchecked` işaretlenir (sayısı `audit.md` uyarılarında). Whisper
+  sahne notları ("[Gülüşmeler]") konuşma metni sayılmaz.
 - **Özellikler** (`featurize.py`; ASLA geleceğe bakmaz): canlıdaki
   `DecisionEngine` -> `modules/features.extract`; karar tiny'si canlıdaki
   `ASR.transcribe_partial`; VAD tüm kayıt boyunca 20 ms akış (nedensel); tiny
@@ -961,7 +967,10 @@ python -m data_pipeline pilot --backend real        # ayrı kanallı kaynakta te
   other >= 50; kaynak başına test kümesinin en fazla %20'si; ~%70/15/15 kaynak
   bazında, aynı kaynak iki bölümde yok. Koşul sağlanmazsa eksikler yazılır,
   çıkış kodu 1; **gevşetilmez**. %20 sınırı testte en az 5 kaynak ister; az
-  kaynakta test payı %15'i aşar (uyarı).
+  kaynakta test payı %15'i aşar (uyarı). Nihai test kümesi kurulurken
+  (`dataset --labels <elle> --split ... --part test`) koşullar ELLE etiketlerle
+  yeniden sayılır. Adaylar yeniden üretildiyse (aday numaraları değişir) eski
+  bölme, elle etiketler ve bulut yanıtları reddedilir (onset denetimi).
 - **Elle etiketleme**: mevcut araç (`tools/label_session.label_loop`); otomatik
   etiket/şüpheli dosyası okunmaz, gösterilmez. Etiket niyete ve bağlama göre;
   karar verilemeyen `x` (belirsiz) değerlendirme dışı; büyük harf = şüpheli.

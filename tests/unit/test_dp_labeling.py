@@ -70,7 +70,7 @@ class TestLabeling(unittest.TestCase):
         d.mkdir(exist_ok=True)
         by = {}
         for (sid, utt), lab in labels.items():
-            by.setdefault(sid, []).append({"session": sid, "utt": utt, "onset_ms": 0, "label": lab,
+            by.setdefault(sid, []).append({"session": sid, "utt": utt, "onset_ms": utt * 1000, "label": lab,
                                            "labeler": labeler, "suspicious": ""})
         for sid, rows in by.items():
             with open(d / f"{sid}_{labeler}.csv", "w", encoding="utf-8", newline="") as f:

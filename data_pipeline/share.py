@@ -70,7 +70,9 @@ def validate(path: Path, urls: set, forbidden_bigrams: set) -> int:
             raise ShareLeak(f"satır {i}: geçersiz zaman aralığı")
         if lab not in CLASSES:
             raise ShareLeak(f"satır {i}: etiket {lab!r} sınıf adı değil")
-    leak = _bigrams(text) & forbidden_bigrams
+    # url sütunu kaynak listesindeki değerle birebir aynı olmalı (yukarıda); bölüm adı konuşulan
+    # sözleri içerebileceği için metin denetimi url DIŞINDAKİ alanlarda yapılır.
+    leak = _bigrams("\n".join(",".join(r[1:]) for r in rows[1:])) & forbidden_bigrams
     if leak:
         raise ShareLeak(f"yazıya dökülmüş metin sızmış: {sorted(leak)[:3]}")
     return len(rows) - 1

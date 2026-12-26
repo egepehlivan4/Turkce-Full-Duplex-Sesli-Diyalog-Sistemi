@@ -79,6 +79,20 @@ def _deficits(test: dict) -> list:
     return out
 
 
+def verify(plan_: dict, labels: dict) -> list:
+    """Nihai test kümesi: planın test örnekleri ELLE etiketlerle yeniden sayılır (koşullar aynı,
+    gevşetilmez). labels: {kaynak: {id: etiket}}. Dönen liste boşsa koşullar sağlanıyor."""
+    test, missing = {}, 0
+    for sid, ids in plan_["test_samples"].items():
+        got = labels.get(sid, {})
+        missing += sum(i not in got for i in ids)
+        test[sid] = [{"source": sid, "id": i, "label": got[i]} for i in ids if got.get(i) in REQUIRED]
+    out = _deficits(test)
+    if missing:
+        out.append(f"{missing} test örneği elle etiketlenmemiş")
+    return out
+
+
 def plan(samples: list, seed: int = 0) -> dict:
     """samples: [{"source", "id", "label"}] (label backchannel/interruption/other; diğerleri yok sayılır)."""
     samples = [s for s in samples if s["label"] in REQUIRED]

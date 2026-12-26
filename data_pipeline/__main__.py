@@ -62,6 +62,7 @@ def cmd_split(args) -> int:
             samples.append({"source": s.source_id, "id": utt, "label": label})
     p = split.plan(samples, seed=args.seed)
     p["labels"] = args.labels
+    p["candidates_fp"] = _cands_fp(args)
     out = data_dir(args.data_dir) / "splits" / f"{args.name}.json"
     write_json(out, p)
     print(f"bölme: {out}  boyut {p['sizes']}  oran {p['fractions']}  test {p['test_counts']}")
@@ -75,15 +76,36 @@ def cmd_split(args) -> int:
     return 0
 
 
+def _cands_fp(args) -> dict:
+    from data_pipeline.common import read_json
+    from data_pipeline.steps import paths
+
+    return {s.source_id: read_json(paths(args.data_dir, s.source_id)["cands"])["input"] for s in _sources(args)
+            if paths(args.data_dir, s.source_id)["cands"].exists()}
+
+
 def _split_only(args) -> dict | None:
     if not args.split:
         return None
+    from data_pipeline import dataset, split
     from data_pipeline.common import data_dir, read_json
 
     p = read_json(data_dir(args.data_dir) / "splits" / f"{args.split}.json")
+    now = _cands_fp(args)
+    stale = sorted(sid for sid, fp in p.get("candidates_fp", {}).items() if now.get(sid) != fp)
+    if stale or "candidates_fp" not in p:
+        raise SystemExit(f"bölme {args.split} eski adaylara ait ({', '.join(stale) or 'parmak izi yok'}): "
+                         f"adaylar yeniden üretilmiş; 'split'i yeniden çalıştırın")
     if args.part == "test":
         if not p["ok"]:
             raise SystemExit(f"bölme {args.split} koşulları sağlamıyor: {p['deficits']}")
+        if args.labels != "auto":  # nihai test kümesi: koşullar ELLE etiketlerle yeniden denetlenir
+            labels = {sid: {u: lab for u, (lab, _) in dataset.load_labels(args.data_dir, sid, args.labels).items()}
+                      for sid in p["test_samples"]}
+            bad = split.verify(p, labels)
+            if bad:
+                raise SystemExit("test kümesi elle etiketlerle koşulları SAĞLAMIYOR (gevşetilmedi):\n  - "
+                                 + "\n  - ".join(bad))
         return {sid: set(ids) for sid, ids in p["test_samples"].items()}
     return {sid: None for sid, part in p["assignment"].items() if part == args.part}  # None: kaynağın tamamı
 

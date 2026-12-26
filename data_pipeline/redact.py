@@ -5,6 +5,8 @@ silmek, eksik silmekten iyidir).
 Kişi adı: verilen ad listesi; unvanla birlikte geçen kelime (Ahmet Bey, Dr. Ayşe);
 kesme işaretli özel ad (Ahmet'in, Ankara'da); cümle başı DIŞINDA büyük harfle
 başlayan kelime; cümle başında yaygın Türkçe adlar (COMMON_NAMES).
+Konuşma dökümü biçimleri: sözle söylenen telefon (5+ sayı kelimesi), "ad nokta soyad at gmail
+nokta com" biçimli e-posta, küçük harfli yaygın ad ("gül", "deniz" gibi sözcükler de silinir).
 Bilinen sınır: cümle başındaki, listede olmayan ve eki olmayan bir ad kaçabilir;
 kuru çalıştırma dosyası gönderilmeden önce okunmalıdır.
 """
@@ -30,13 +32,20 @@ COMMON_NAMES = {
     "merve", "özlem", "esra", "büşra", "kübra", "gül", "selin", "ece", "derya", "seda", "ebru", "aslı", "melek",
 }
 _UPPER = "A-ZÇĞİÖŞÜ"
+_NUM = r"(?:sıfır|bir|iki|üç|dört|beş|altı|yedi|sekiz|dokuz|on|yirmi|otuz|kırk|elli|altmış|yetmiş|seksen|doksan|yüz|\d+)"
+SPOKEN_PHONE = re.compile(rf"(?<!\w){_NUM}(?:[\s,.-]+{_NUM}){{4,}}(?!\w)", re.IGNORECASE)  # 5+ sayı kelimesi
+SPOKEN_EMAIL = re.compile(
+    r"(?<!\w)[\w.-]+(?:\s+(?:nokta|alt\s*çizgi|tire)\s+[\w-]+)*\s+(?:at|et|@)\s+[\w-]+"
+    r"(?:\s+nokta\s+[\w-]+)+", re.IGNORECASE)
 
 
 def redact(text: str, names=()) -> str:
     if not text:
         return ""
     s = EMAIL.sub("[E-POSTA]", text)
+    s = SPOKEN_EMAIL.sub("[E-POSTA]", s)
     s = PHONE.sub("[TELEFON]", s)
+    s = SPOKEN_PHONE.sub("[TELEFON]", s)
     s = DIGITS.sub("[TELEFON]", s)
     s = ADDRESS.sub("[ADRES]", s)
     s = ADDRESS_NO.sub("[ADRES]", s)
@@ -54,7 +63,8 @@ def redact(text: str, names=()) -> str:
         core = re.sub(r"^\W+|\W+$", "", tok)
         is_cap = bool(core) and core[0] in "ABCÇDEFGĞHIİJKLMNOÖPRSŞTUÜVYZQWX" and not core.isupper()
         lowered = core.replace("I", "ı").replace("İ", "i").lower()
-        if core and not core.startswith("[") and is_cap and (not start or lowered in COMMON_NAMES):
+        # küçük harfle yazılmış yaygın ad da çıkarılır (konuşma dökümü; fazla silmek eksikten iyidir)
+        if core and not core.startswith("[") and (lowered in COMMON_NAMES or (is_cap and not start)):
             tok = tok.replace(core, "[AD]")
         out.append(tok)
         start = tok.rstrip().endswith((".", "?", "!", "…", ":"))

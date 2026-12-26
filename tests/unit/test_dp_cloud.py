@@ -28,6 +28,10 @@ class TestRedact(unittest.TestCase):
             "Mehmet geldi mi?": "[AD] geldi mi?",
             "Dr. Selin Yılmaz bakacak.": "[AD] [AD] bakacak.",
             "Kemal'in kliniği +90 212 555 12 34.": "[AD] kliniği [TELEFON].",
+            # konuşma dökümü biçimleri
+            "beni sıfır beş yüz otuz iki yüz on bir yirmi iki otuz üç ara": "beni [TELEFON] ara",
+            "mailim ahmet nokta yilmaz at gmail nokta com": "mailim [E-POSTA]",
+            "ahmet yılmaz ile konuştum": "[AD] yılmaz ile konuştum",
         }
         for raw, want in cases.items():
             self.assertEqual(redact(raw), want, raw)
@@ -72,7 +76,8 @@ class TestCloud(unittest.TestCase):
         self.assertFalse((r["dir"] / "responses.jsonl").exists())
         for line in lines:
             req = json.loads(line)
-            self.assertEqual(set(req), {"id", "before", "listener", "after", "timing"})  # ses / etiket yok
+            self.assertEqual(set(req), {"id", "before", "listener", "after", "overlap_mixed", "timing"})  # ses / etiket yok
+            self.assertNotIn("[AD]:", req["before"] + req["after"])  # konuşmacı etiketleri bozulmaz
             self.assertEqual(set(req["timing"]), {"overlap_ms", "listener_ms", "kind"})
             for v in (req["before"], req["listener"], req["after"]):
                 self.assertIsInstance(v, str)

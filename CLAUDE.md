@@ -259,6 +259,10 @@ cancel + stop() aynı kilit altında yapılır.
 - Bölme koşulları gevşetilmez (eksik yazılır); paylaşım yalnızca url + zaman + etiket
   (doğrulayıcı sızıntıda dosyayı siler). Bulut kontrol varsayılan kapalı + kuru çalıştırma;
   gerçek sağlayıcı yok; ses ve otomatik etiket gitmez, kişisel bilgiler çıkarılır.
+- İzin: yalnızca yazili_izin/acik_lisans/etik_kurul_onayi/yapay_veri (izin listesi). Dinleyici
+  metni ana konuşmacının dönüşüne düşmeyen kelimeler; örtüşmede ayrılamıyorsa `other_unchecked`.
+  Devam parmak izi ayarları ve kodu (code_hash) içerir. Etiket/bölme/bulut yanıtı onset ile
+  güncel adaylara bağlanır (eskiyse ret).
 - LICENSE seçilmedi (README §11: seçenekler ve uyum; piper-tts GPL-3.0-or-later).
 
 ## Testler
