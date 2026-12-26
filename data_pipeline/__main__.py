@@ -127,6 +127,31 @@ def cmd_cloud_compare(args) -> int:
     return 0
 
 
+def cmd_label(args) -> int:
+    from data_pipeline import labeling
+    from data_pipeline.common import data_dir, read_json
+
+    test = None
+    if args.split:
+        test = read_json(data_dir(args.data_dir) / "splits" / f"{args.split}.json")["test_samples"]
+    for s in _sources(args):
+        if test is not None and s.source_id not in test:
+            continue
+        labeling.label_source(args.data_dir, s.source_id, args.labeler, None if test is None else set(test[s.source_id]))
+    return 0
+
+
+def cmd_kappa(args) -> int:
+    from data_pipeline import labeling
+
+    r = labeling.kappa(args.data_dir, *args.labelers)
+    print(f"{args.labelers[0]} x {args.labelers[1]}: ortak {r['n']} örnek, uyum {r['agree']}, kappa {r['kappa']}")
+    if not r["enough"]:
+        print(f"YETERSİZ: en az {labeling.MIN_KAPPA_N} ortak örnek gerekir ({r['missing']} eksik)")
+        return 1
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="python -m data_pipeline", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -150,6 +175,12 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--labels", default="auto", help="auto ya da etiketleyici adı")
     sp.add_argument("--seed", type=int, default=0)
     sp.add_argument("--only", nargs="+")
+    sp = sub.add_parser("label", help="kör elle etiketleme (tools/label_session); otomatik etiket gösterilmez")
+    sp.add_argument("--labeler", required=True)
+    sp.add_argument("--split", help="yalnızca bu bölmenin test örnekleri")
+    sp.add_argument("--only", nargs="+")
+    sp = sub.add_parser("kappa", help="iki etiketleyicinin ortak örneklerinde Cohen kappa (en az 100)")
+    sp.add_argument("--labelers", nargs=2, required=True)
     sp = sub.add_parser("cloud", help="bulut ikinci kontrol: varsayılan KURU ÇALIŞTIRMA (dosyaya yazar, göndermez)")
     sp.add_argument("--run", required=True, help="çalışma adı (data/cloud/<ad>/)")
     sp.add_argument("--names-file", type=Path, help="metinden çıkarılacak kişi adları (satır başına bir)")
@@ -171,6 +202,10 @@ def main(argv=None) -> int:
         return run_source_step(args.step, args)
     if args.step == "dataset":
         return cmd_dataset(args)
+    if args.step == "label":
+        return cmd_label(args)
+    if args.step == "kappa":
+        return cmd_kappa(args)
     if args.step == "split":
         return cmd_split(args)
     if args.step == "cloud":

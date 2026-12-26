@@ -117,18 +117,23 @@ def run_labeling(
 ) -> Path:
     session = rs.load_session(stem)
     stereo, sr = load_stereo(stem.with_suffix(".wav"))
-    items = label_items(session)
-    path = label_path(out_dir, session.name, labeler)
-    rows = read_labels(path)
-    done = {int(r["utt"]) for r in rows}
-    print(f"{session.name}: {len(items)} örnek, {len(done)} etiketli -> {path}")
     if not full_right:
         print("(asistan sesi her örnekte onset'te kısılır: kör etiketleme)")
+    return label_loop(session.name, label_items(session), stereo, sr, label_path(out_dir, session.name, labeler),
+                      labeler, ask, play, pre_s, post_s, full_right, session.alignment.offset_samples)
 
+
+def label_loop(name: str, items: list, stereo: np.ndarray, sr: int, path: Path, labeler: str, ask=input,
+               play=play_sounddevice, pre_s=PRE_S, post_s=POST_S, full_right=False, offset_samples: int = 0) -> Path:
+    """Ortak etiketleme döngüsü (oturumlar ve data_pipeline adayları). items: [{utt, onset_ms}];
+    karar ya da otomatik etiket ALINMAZ, gösterilmez (kör)."""
+    rows = read_labels(path)
+    done = {int(r["utt"]) for r in rows}
+    print(f"{name}: {len(items)} örnek, {len(done)} etiketli -> {path}")
     i = next((k for k, it in enumerate(items) if it["utt"] not in done), len(items))
     while i < len(items):
         item = items[i]
-        onset_index = session.alignment.offset_samples + int(round(item["onset_ms"] * sr / 1000.0))
+        onset_index = offset_samples + int(round(item["onset_ms"] * sr / 1000.0))
         print(f"\n[{i + 1}/{len(items)}] kullanıcı sesi {item['onset_ms'] / 1000:.2f} sn")
         play(clip(stereo, sr, onset_index, pre_s, post_s, full_right), sr)
         while True:
@@ -138,7 +143,7 @@ def run_labeling(
             if key in LABEL_KEYS:
                 rows.append(
                     {
-                        "session": session.name,
+                        "session": name,
                         "utt": item["utt"],
                         "onset_ms": item["onset_ms"],
                         "label": LABEL_KEYS[key],
