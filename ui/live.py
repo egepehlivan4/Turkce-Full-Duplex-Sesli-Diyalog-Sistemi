@@ -103,6 +103,16 @@ class LiveApp(UiApp):
         else:
             self.load()
 
+    def _new_session_id(self) -> str:
+        """Saniye çözünürlüklü kimlik; aynı saniyede ikinci oturum aynı log/WAV'a yazmasın diye
+        kimlik boşalana kadar (en çok ~1 sn) beklenir."""
+        while True:
+            sid = time.strftime("%Y%m%d_%H%M%S")
+            prev = getattr(self.controller, "session_id", None)
+            if sid != prev and not (Path(self.sessions_dir) / f"{sid}.jsonl").exists():
+                return sid
+            time.sleep(0.05)
+
     # --- yükleme -------------------------------------------------------------
 
     def load(self) -> None:
@@ -203,7 +213,8 @@ class LiveApp(UiApp):
             if controller_cls is None:
                 from modules.controller import Controller as controller_cls
             self.controller = controller_cls(ui=lambda line: None, components=self.components,
-                                             strategy=self.strategies[method], listener=self.bus.publish)
+                                             strategy=self.strategies[method], listener=self.bus.publish,
+                                             session_id=self._new_session_id())
             self._thread = threading.Thread(target=self._run, args=(self.controller,), daemon=True)
             self._thread.start()
             return {"oturum": self.controller.session_id, "yontem": method}

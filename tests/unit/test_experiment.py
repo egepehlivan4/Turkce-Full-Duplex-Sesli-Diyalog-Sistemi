@@ -130,7 +130,7 @@ class TestFlow(_Case):
             app2.skip_step({})
             app2.continue_step({})  # bitiş
             self.assertIsNone(app2.flow.current())
-            app2.close_flow({})
+            app2.close_flow({"parola": PW})
             app2.get_routes["/api/oturumlar"]({})  # kilit kalktı
             app2.close()
 
@@ -164,7 +164,7 @@ class TestGates(_Case):
                 app.open_participant({"kod": "K01", "mod": "katilimci"})
             app.open_participant({"kod": "E01", "mod": "ekip"})  # ekip denemesi onaysız açılır
             self.assertIsNone(app.flow.data["etik_onay"])
-            app.close_flow({})
+            app.close_flow({"parola": PW})
             with self.assertRaises(ApiError):
                 app.open_participant({"kod": "K02", "mod": "ekip"})  # mod/kod uyuşmazlığı
             app.close()
@@ -173,7 +173,7 @@ class TestGates(_Case):
             for code in ("K01", "K02", "K03", "K04"):
                 app.open_participant({"kod": code, "mod": "katilimci"})
                 orders.append(tuple(app.flow.data["sira"]))
-                app.close_flow({})
+                app.close_flow({"parola": PW})
             app.close()
         self.assertEqual(orders.count(("vad_only", "context")), 2)
         self.assertEqual(orders.count(("context", "vad_only")), 2)

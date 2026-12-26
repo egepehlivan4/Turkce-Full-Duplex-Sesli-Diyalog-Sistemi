@@ -230,6 +230,9 @@ cancel + stop() aynı kilit altında yapılır.
   yeniden yap ya da eksik bırak. Katılımcı (K..) modu ETHICS_APPROVAL boşken açılmaz.
 - Deney açıkken diğer API'ler 423, sekmeler gizli; katılımcıya yöntem/dalga/karar
   GİTMEZ (`experiment_status` yontem=None).
+- Deneyi kapatmak (diğer ekranları açmak) kasa parolası ister; deneyde StreamingASR
+  `save_debug=False` (şifresiz results/debug WAV'ı yazılmaz). CV grubu katılımcı kodu
+  (`train_classifier.cv_group`).
 - `modules/secure_store.py`: scrypt + AES-256-GCM, kayıt kayıt ekleme (yarım kuyruk
   tolere), anahtar yalnızca bellekte; parola SDS_PAROLA ya da sorulur, `.env`'de ise
   reddedilir. Araçlar `.enc`'i şeffaf açar (`replay_session.load_events/load_wav`).

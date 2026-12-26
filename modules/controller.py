@@ -491,7 +491,8 @@ class Controller:
         # Ctrl+C: önceki worker'ı bekleyen worker'lar bu bayrakla bırakır.
         self._shutting_down = threading.Event()
         self._last_partial_count = 0
-        self._last_overflow_count = 0
+        # Paylaşılan mikrofonun sayacı süreç boyunca artar: bu oturum kendi taşmalarını saysın.
+        self._last_overflow_count = getattr(self.mic, "overflow_count", 0)
         self._utt_mode = UTT_TURN
         self._utt_id = 0  # her SPEECH_START'ta artar; loglarda konuşmaları eşler
         self._utt_phase = PHASE_LISTEN  # aktif konuşmanın onset fazı

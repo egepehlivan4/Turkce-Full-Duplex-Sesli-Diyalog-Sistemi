@@ -68,6 +68,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         x = await durum(); kontrol(SIRA.indexOf(x.adim) > SIRA.indexOf(kalan), `yeniden yapılan adım bitti, sonraki adım ${x.adim}`);
       }
       await arastirmaci(); await tikla("#dArac button", "Deneyi kapat");
+      x = await durum(); kontrol(x.acik, "parolasız kapatma reddedildi (katılımcı diğer ekranları açamaz)");
+      await ev(`document.getElementById("dKapatParola").focus()`); await yaz(process.env.SDS_PAROLA || "yapay-deney-parolasi");
+      await tikla("#dArac button", "Deneyi kapat");
       x = await durum(); kontrol(!x.acik && await sekmeler() === "canli,oturumlar,karsilastirma,deney", "deney kapatılınca sekmeler açıldı");
       await ev(`location.hash = "oturumlar"`); await sleep(2500);
       const liste = await ev(`[...document.querySelectorAll("#liste button[data-id]")].map(b=>b.dataset.id).filter(i=>i.startsWith(${JSON.stringify(KOD)})).length`);

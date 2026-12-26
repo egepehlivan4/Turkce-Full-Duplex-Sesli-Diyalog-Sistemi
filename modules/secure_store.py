@@ -119,9 +119,15 @@ def _scan(path: Path, key: bytes) -> tuple:
         if pos + 4 + n > len(data):
             return out, True, file_id, pos
         body = data[pos + 4:pos + 4 + n]
+        # elektrik kesintisi: fsync'siz kuyruk sıfırla dolu ya da son kayıt çöp olabilir
+        last = pos + 4 + n == len(data) or not data[pos:].strip(b"\x00")
         try:
+            if n < 12 + 16:
+                raise ValueError("kısa kayıt")
             out.append(aead.decrypt(body[:12], body[12:], file_id + struct.pack(">Q", len(out))))
-        except InvalidTag:
+        except (InvalidTag, ValueError):
+            if last:  # elektrik kesintisi: fsync'siz kuyruk sıfır/çöp olabilir -> yarım kuyruk
+                return out, True, file_id, pos
             raise CorruptFile(f"{path}: kayıt {len(out)} açılamadı (yanlış anahtar ya da değiştirilmiş)") from None
         pos += 4 + n
     return out, False, file_id, pos
@@ -281,6 +287,10 @@ def unlock(root: Path, ask=getpass.getpass) -> Vault:
 
 def vault_for(path: Path) -> Vault:
     root = find_root(path)
+    if root is None:  # ör. results/analysis/<model>/hata_dokumu.csv.enc: kasa deney klasöründe
+        from config import SETTINGS
+
+        root = Path(SETTINGS.experiment_dir) if Vault.exists(SETTINGS.experiment_dir) else None
     if root is None:
         raise FileNotFoundError(f"{path}: üst klasörlerde {VAULT_FILE} yok (şifreli dosyanın kasası bulunamadı)")
     return unlock(root)

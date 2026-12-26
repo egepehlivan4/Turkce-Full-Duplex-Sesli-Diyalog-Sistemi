@@ -69,6 +69,16 @@ class TestVault(unittest.TestCase):
         data = bytearray(p.read_bytes())
         data[-3] ^= 1
         p.write_bytes(bytes(data))
+        # SON kayıttaki değişiklik elektrik kesintisinden ayırt edilemez: kayıt atılır ve
+        # dosya "yarım" bildirilir (kesip atmakla aynı güç; sessizce kabul edilmez).
+        self.assertEqual(self.v.read_records(p), ([], True))
+        w = self.v.writer(p)
+        w.write(b"y")
+        w.write(b"z")
+        w.close()
+        data = bytearray(p.read_bytes())
+        data[len(ss.MAGIC) + 16 + 4 + 13] ^= 1  # ortadaki kayıt: arkasında sağlam kayıt var
+        p.write_bytes(bytes(data))
         with self.assertRaises(ss.CorruptFile):
             self.v.read_records(p)
 

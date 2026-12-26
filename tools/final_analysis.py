@@ -229,7 +229,7 @@ def participants(experiment_dir: Path, modes=("katilimci",)) -> list:
             done = [t for t in tries if t.get("durum") == "tamam"]
             sessions[step] = done[-1]["oturum"] if done else None
         order = d.get("sira") or [None, None]
-        out.append({"kod": d["kod"], "mod": d.get("mod"), "etik": d.get("etik") or "", "oturumlar": sessions,
+        out.append({"kod": d["kod"], "mod": d.get("mod"), "etik": d.get("etik_onay") or d.get("etik") or "", "oturumlar": sessions,
                     "yontemler": {"A": order[0], "B": order[1]},
                     "eksik": missing, "dir": path.parent})
     return out

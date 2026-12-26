@@ -287,7 +287,17 @@ class ExperimentApp(LiveApp):
                  session_s: float | None = None, free_s: float | None = None, practice_s: float | None = None,
                  checkpoint_s: float | None = None, min_remaining_s: float | None = None, prompt_path: Path | None = None,
                  **live_kwargs):
-        super().__init__(bus, **live_kwargs)
+        factory = live_kwargs.pop("components_factory", None)
+        if factory is None:
+            from ui.live import default_components as factory
+
+        def components_no_debug():
+            # Şifresiz debug WAV'ı (results/debug/utt_<n>.wav) deneyde KAPALI.
+            parts = factory()
+            parts["asr"].save_debug = False
+            return parts
+
+        super().__init__(bus, components_factory=components_no_debug, **live_kwargs)
         self.vault = vault
         self.root = Path(experiment_dir or SETTINGS.experiment_dir)
         self.root.mkdir(parents=True, exist_ok=True)
@@ -498,6 +508,12 @@ class ExperimentApp(LiveApp):
             return {"adim": p.current()}
 
     def close_flow(self, body: dict) -> dict:
+        # Kapatınca diğer ekranlar (tüm oturumların çözülmüş metinleri, yöntemler) açılır:
+        # katılımcı ekranından yapılamasın diye kasa parolası istenir.
+        try:
+            ss.Vault.open(self.vault.root, str(body.get("parola") or ""))
+        except ss.WrongPassword:
+            raise ApiError(403, "kasa parolası gerekli: deneyi yalnızca araştırmacı kapatır") from None
         with self._xlock:
             if self.running:
                 raise ApiError(409, "oturum sürüyor; önce bitirin")

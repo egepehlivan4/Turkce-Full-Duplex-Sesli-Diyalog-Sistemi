@@ -229,6 +229,8 @@ class StreamingASR:
         self.sample_rate = sample_rate or SETTINGS.sample_rate
         self._preroll_max_samples = int(self.sample_rate * self.preroll_ms / 1000)
         self.debug_dir = Path(debug_dir) if debug_dir else SETTINGS.base_dir / "results" / "debug"
+        # Deney modunda False: katılımcı sesi diske YALNIZCA şifreli yazılır (ui/experiment.py).
+        self.save_debug = True
 
         self._lock = threading.Lock()
         # Aynı anda tek transcribe: final bu kilidi BEKLEYEREK alır (worker
@@ -392,6 +394,8 @@ class StreamingASR:
         self._worker.join(timeout=2.0)
 
     def _save_debug_audio(self, audio: np.ndarray, utt_index: int) -> None:
+        if not self.save_debug:
+            return
         try:
             self.debug_dir.mkdir(parents=True, exist_ok=True)
             path = self.debug_dir / f"utt_{utt_index}.wav"

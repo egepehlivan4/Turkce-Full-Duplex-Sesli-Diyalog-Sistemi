@@ -349,13 +349,22 @@ def oof_threshold(X, y, groups, names, seed, target, rounds, sw=None) -> tuple:
     return thr, source if note == "ok" else note
 
 
+def cv_group(session: str) -> str:
+    """Çapraz doğrulama grubu: deney oturumunda katılımcı kodu (aynı konuşmacının A/B/alıştırma
+    oturumları aynı katmanda kalır; konuşmacı sızmaz), diğerlerinde oturumun kendisi."""
+    import replay_session as rs
+
+    m = rs.PARTICIPANT_SESSION.match(session)
+    return m.group(1) if m else session
+
+
 def loso(samples: list, names, seed: int, target: float, rounds: int = NUM_ROUNDS) -> list:
     """Dış LOSO: dışarıda bırakılan her oturum için eşik yalnızca eğitim
     kısmının out-of-fold olasılıklarından (oof_threshold), model eğitim
     kısmının tamamıyla kurulur."""
     X, y = _xy(samples, names)
     sw = _w(samples)
-    groups = np.array([s["session"] for s in samples])
+    groups = np.array([cv_group(s["session"]) for s in samples])
     out = []
     for g in sorted(set(groups)):
         test, train = groups == g, groups != g
@@ -497,7 +506,7 @@ def train(samples: list, skipped: Counter, out_dir: Path, seed: int = SEED, targ
         X, y = _xy(part, names)
         sw = _w(part)
         model = fit(X, y, names, seed, rounds, **_kw(sw))  # son model: tüm eğitim verisi
-        groups = np.array([s["session"] for s in part])
+        groups = np.array([cv_group(s["session"]) for s in part])
         thr, source = oof_threshold(X, y, groups, names, seed, target, rounds, sw)  # eşik: out-of-fold'dan
         key = model_key(name, variant, subset, w)
         fname = f"{key}.txt"

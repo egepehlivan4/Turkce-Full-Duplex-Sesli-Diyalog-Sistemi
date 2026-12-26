@@ -102,7 +102,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy",
                          "default-src 'self'; media-src 'self'; style-src 'self'; script-src 'self'; "
-                         "connect-src 'self'; img-src 'self' data:")
+                         "connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'")
+        self.send_header("X-Frame-Options", "DENY")  # başka site çerçeveye alıp tıklatamasın
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()

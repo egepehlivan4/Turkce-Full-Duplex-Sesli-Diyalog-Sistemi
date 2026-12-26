@@ -58,6 +58,14 @@
 
   const dugme = (metin, yol, govde, sinif = "ana", ek = {}) =>
     SDS.el("button", { sinif, disabled: istekte, onclick: () => istek(yol, govde), ...ek }, metin);
+  // Kapatınca diğer ekranlar açılır: yalnızca araştırmacı (kasa parolası) kapatır.
+  function kapatDugmesi(metin) {
+    const giris = SDS.el("input", { type: "password", id: "dKapatParola", autocomplete: "off",
+      placeholder: "araştırmacı: kasa parolası", "aria-label": "Kasa parolası" });
+    const b = SDS.el("button", { sinif: "ikincil", disabled: istekte,
+      onclick: () => istek("/api/deney/kapat", { parola: giris.value }) }, metin);
+    return SDS.el("span", { sinif: "kapat-parola" }, giris, b);
+  }
 
   function ilerlemeCiz() {
     const ol = $("dIlerleme");
@@ -107,7 +115,7 @@
     if (!d.acik) girisCiz(govde, kumanda);
     else if (!d.adim) {
       govde.push(SDS.el("p", { sinif: "buyuk", metin: "Katıldığınız için teşekkür ederiz." }));
-      arac.push(dugme("Deneyi kapat", "/api/deney/kapat", {}, "ikincil"));
+      arac.push(kapatDugmesi("Deneyi kapat"));
     } else adimCiz(govde, kumanda, arac);
     $("dGovde").replaceChildren(...govde);
     $("dKumanda").replaceChildren(...kumanda);
@@ -175,7 +183,7 @@
         SDS.el("p", { sinif: "not-kucuk", metin: a === "alistirma" ? "Alıştırma: kartları tanıyın. Kart çıkınca yazan anda tepki verin." : "Kartlar ne söyleyeceğinizi değil, ne zaman tepki vereceğinizi gösterir. Sonda kartsız serbest konuşma var." })));
       kumanda.push(dugme("Başla", "/api/deney/baslat", {}));
     }
-    if (!o.calisiyor) arac.push(dugme("Deneyi kapat (sonra aynı kodla devam)", "/api/deney/kapat", {}, "ikincil"));
+    if (!o.calisiyor) arac.push(kapatDugmesi("Deneyi kapat (sonra aynı kodla devam)"));
     arac.push(SDS.el("p", { sinif: "not-kucuk", metin: `Kod ${d.kod} · ${d.mod === "ekip" ? "ekip denemesi" : "katılımcı"}` }));
   }
 

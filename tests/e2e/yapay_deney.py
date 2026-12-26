@@ -87,7 +87,7 @@ def run_participant(c: Client, code: str, sure: float, drop_out: bool) -> None:
             c.call("/api/deney/devam", {})  # mola
     if c.status().get("adim") == "bitis":
         c.call("/api/deney/devam", {})
-    c.call("/api/deney/kapat", {})
+    c.call("/api/deney/kapat", {"parola": os.environ.get("SDS_PAROLA", PASSWORD)})
 
 
 def collect(root: Path, port: int, n: int, sure: float, log) -> None:

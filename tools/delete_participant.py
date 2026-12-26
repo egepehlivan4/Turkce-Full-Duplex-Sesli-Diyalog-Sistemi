@@ -7,6 +7,8 @@ Parola GEREKMEZ (çekilme hakkı: parola bilinmese de silinebilir).
 - results/deney/<kod>/            (şifreli ses, log, durum.json)
 - results/labels/<kod>-*.csv      (etiketler)
 - results/replay/<kod>-*.csv      (tekrar çıktıları)
+- results/ altındaki şifreli CSV'ler (*.csv.enc, ör. analysis/<model>/hata_dokumu.csv.enc):
+  katılımcı metni içerir ve parola gerekmeden satır çıkarılamaz -> dosyanın tamamı silinir
 - results/ altındaki CSV'lerde session sütunu <kod>- ile başlayan satırlar
   (ör. dataset.csv, oof tahminleri): dosya o satırlar çıkarılarak yeniden yazılır.
 Toplu analiz çıktıları (oranlar, grafikler) silinmez; analizi yeniden çalıştırın.
@@ -30,7 +32,8 @@ def plan(code: str, experiment_dir: Path, results_dir: Path) -> dict:
     """Silinecek klasör, dosyalar ve satır çıkarılacak CSV'ler (satır sayısıyla)."""
     prefix = f"{code}-"
     folder = Path(experiment_dir) / code
-    files = sorted(set(Path(results_dir).glob(f"labels/{prefix}*.csv")) | set(Path(results_dir).glob(f"replay/{prefix}*.csv")))
+    files = sorted(set(Path(results_dir).glob(f"labels/{prefix}*.csv")) | set(Path(results_dir).glob(f"replay/{prefix}*.csv"))
+                   | {f for f in Path(results_dir).rglob("*.csv.enc") if folder not in f.parents})
     rows = {}
     for path in Path(results_dir).rglob("*.csv"):
         if path in files or folder in path.parents:
