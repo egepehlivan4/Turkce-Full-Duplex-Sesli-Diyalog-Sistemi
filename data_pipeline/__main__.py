@@ -161,6 +161,14 @@ def cmd_pilot(args) -> int:
     return 0
 
 
+def cmd_share(args) -> int:
+    from data_pipeline import share
+
+    r = share.export(args.data_dir, _sources(args), args.name, args.labels)
+    print(f"paylaşım: {r['path']} ({r['n']} satır; yalnızca {', '.join(share.FIELDS)}; doğrulandı)")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="python -m data_pipeline", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -194,6 +202,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--backend", choices=("real", "fake"), default="real")
     sp.add_argument("--label-s", type=float, default=20.0, help="VARSAYIM: elle etiket başına saniye")
     sp.add_argument("--only", nargs="+")
+    sp = sub.add_parser("share", help="paylaşım çıktısı: yalnızca bağlantı, zaman damgası, etiket (doğrulanır)")
+    sp.add_argument("--name", required=True)
+    sp.add_argument("--labels", required=True, help="etiketleyici adı (elle doğrulanmış) ya da auto")
+    sp.add_argument("--only", nargs="+")
     sp = sub.add_parser("cloud", help="bulut ikinci kontrol: varsayılan KURU ÇALIŞTIRMA (dosyaya yazar, göndermez)")
     sp.add_argument("--run", required=True, help="çalışma adı (data/cloud/<ad>/)")
     sp.add_argument("--names-file", type=Path, help="metinden çıkarılacak kişi adları (satır başına bir)")
@@ -215,6 +227,8 @@ def main(argv=None) -> int:
         return run_source_step(args.step, args)
     if args.step == "dataset":
         return cmd_dataset(args)
+    if args.step == "share":
+        return cmd_share(args)
     if args.step == "pilot":
         return cmd_pilot(args)
     if args.step == "label":
