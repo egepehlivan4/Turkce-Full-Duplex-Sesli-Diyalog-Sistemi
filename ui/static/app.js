@@ -26,12 +26,16 @@ SDS.tr = (n, b = 2) => (n == null || !isFinite(n) ? "–" : n.toFixed(b).replace
 /* dakika.saniye (örnekteki gibi 0.31) */
 SDS.sa = (t) => (t == null || !isFinite(t) ? "–" : `${Math.floor(t / 60)}.${String(Math.floor(t % 60)).padStart(2, "0")}`);
 SDS.ms = (v) => (v == null || !isFinite(v) ? "–" : `${Math.round(v)} ms`);
-/* 20261225_225220 -> {gun: "25 Aralık", saat: "22.52"} */
+/* 20261225_225220 -> {gun: "25 Aralık", saat: "22.52"}; deney oturumu
+   K01-A-20261226_101500 -> aynısı + {kod: "K01", asama: "A"} */
 SDS.oturumTarihi = (id) => {
-  const m = /^(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})/.exec(id || "");
+  const m = /^(?:([KE]\d{2,3})-([A-Za-z]+)-)?(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})/.exec(id || "");
   if (!m) return { gun: id || "", saat: "" };
-  return { gun: `${Number(m[3])} ${SDS.AYLAR[Number(m[2]) - 1]}`, saat: `${m[4]}.${m[5]}` };
+  const t = { gun: `${Number(m[5])} ${SDS.AYLAR[Number(m[4]) - 1]}`, saat: `${m[6]}.${m[7]}` };
+  if (m[1]) { t.kod = m[1]; t.asama = m[2]; }
+  return t;
 };
+SDS.ASAMALAR = { alistirma: "alıştırma", A: "birinci", B: "ikinci" };
 SDS.SAYILAR = ["sıfır", "bir", "iki", "üç", "dört", "beş", "altı", "yedi", "sekiz", "dokuz", "on"];
 SDS.sayiYazi = (n) => (n >= 0 && n <= 10 ? SDS.SAYILAR[n] : String(n));
 
@@ -484,7 +488,12 @@ if (typeof document !== "undefined") {
 
   SDS.sekmeGoster = () => {
     const ad = (location.hash || "#canli").slice(1).split("/")[0];
-    const gecerli = ["canli", "oturumlar", "karsilastirma"].includes(ad) ? ad : "canli";
+    const deneyVar = !!(SDS.durumBilgisi && SDS.durumBilgisi.deney);
+    // Deney açıkken yalnızca Deney ekranı: diğer sekmeler gizli (katılımcı görmesin)
+    const gecerli = SDS.deneyKilit ? "deney" : ["canli", "oturumlar", "karsilastirma"].concat(deneyVar ? ["deney"] : []).includes(ad) ? ad : "canli";
+    for (const b of document.querySelectorAll("[data-sekme]")) {
+      b.hidden = b.dataset.sekme === "deney" ? !deneyVar : !!SDS.deneyKilit;
+    }
     for (const b of document.querySelectorAll("[data-sekme]")) {
       b.setAttribute("aria-selected", b.dataset.sekme === gecerli ? "true" : "false");
       b.tabIndex = b.dataset.sekme === gecerli ? 0 : -1;
@@ -501,18 +510,21 @@ if (typeof document !== "undefined") {
 
   document.addEventListener("DOMContentLoaded", async () => {
     const sekmeler = [...document.querySelectorAll("[data-sekme]")];
-    sekmeler.forEach((b, i) => {
+    sekmeler.forEach((b) => {
       b.addEventListener("click", () => { location.hash = b.dataset.sekme; });
       b.addEventListener("keydown", (e) => {  // sekmeler arasında ok tuşları
         const yon = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
         if (!yon) return;
-        const hedef = sekmeler[(i + yon + sekmeler.length) % sekmeler.length];
+        const gorunen = sekmeler.filter((x) => !x.hidden);
+        const j = gorunen.indexOf(b);
+        const hedef = gorunen[(j + yon + gorunen.length) % gorunen.length];
         hedef.focus();
         location.hash = hedef.dataset.sekme;
       });
     });
     try {
       SDS.durumBilgisi = await SDS.api("/api/durum");
+      SDS.deneyKilit = !!(SDS.durumBilgisi.deney && SDS.durumBilgisi.deney.acik);
     } catch (hata) {
       SDS.uyariKoy("sunucu", { tur: "hata", oncelik: 1, ne: "Sunucuya ulaşılamadı.", yap: "python app.py'yi yeniden başlatın.", ayrinti: String(hata.message) });
       return;

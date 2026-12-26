@@ -88,7 +88,7 @@ out.y2d = SDS.kararAciklama({decision: "IGNORE", source: "window", voiced_ms: 41
 out.y1 = SDS.kararAciklama({decision: "INTERRUPT", source: "speech_start"}, {strategy: "vad_only"});
 out.iptal = SDS.kararAciklama({decision: "INTERRUPT", source: "pre_audio", decision_latency_ms: 292}, {strategy: "acoustic"});
 out.kesik = SDS.kesikMetin("Tekrar aradığınız için teşekkür ederim.", 500, 2000);
-out.tarih = SDS.oturumTarihi("20261225_225220"); out.sa = SDS.sa(31.7); out.tr = SDS.tr(0.734);
+out.tarih = SDS.oturumTarihi("20261225_225220"); out.deneyTarih = SDS.oturumTarihi("K01-alistirma-20261226_101500"); out.sa = SDS.sa(31.7); out.tr = SDS.tr(0.734);
 process.stdout.write(JSON.stringify(out));
 """
 
@@ -115,6 +115,7 @@ class TestHelpers(unittest.TestCase):
         self.assertIn("her sesi söz kesme sayar", o["y1"]["aciklama"])
         self.assertEqual((o["iptal"]["tur"], o["iptal"]["baslik"], o["iptal"]["sure"]), ("iptal", "Yanıtı iptal etti", 292))
         self.assertEqual(o["kesik"], "Tekrar ara–")  # 39 harfin %25i: 10
+        self.assertEqual(o["deneyTarih"], {"gun": "26 Aralık", "saat": "10.15", "kod": "K01", "asama": "alistirma"})
         self.assertEqual((o["tarih"], o["sa"], o["tr"]), ({"gun": "25 Aralık", "saat": "22.52"}, "0.31", "0,73"))
 
 

@@ -18,6 +18,7 @@
     <button role="tab" id="sekme-canli" aria-controls="ekran-canli" aria-selected="true" data-sekme="canli">Canlı</button>
     <button role="tab" id="sekme-oturumlar" aria-controls="ekran-oturumlar" aria-selected="false" data-sekme="oturumlar">Oturumlar</button>
     <button role="tab" id="sekme-karsilastirma" aria-controls="ekran-karsilastirma" aria-selected="false" data-sekme="karsilastirma">Karşılaştırma</button>
+    <button role="tab" id="sekme-deney" aria-controls="ekran-deney" aria-selected="false" data-sekme="deney" hidden>Deney</button>
   </nav>
 </header>
 <div id="uyarilar" class="uyarilar" aria-live="polite" hidden></div>
@@ -67,9 +68,21 @@
   </div>
 </section>
 
+<section id="ekran-deney" data-ekran="deney" role="tabpanel" aria-labelledby="sekme-deney" hidden>
+  <div class="sahne deney-sahne">
+    <ol class="ilerleme" id="dIlerleme" aria-label="Deney adımları"></ol>
+    <div class="durum" aria-live="polite"><strong id="dDurum">Deney</strong><span id="dAlt"></span><time id="dKalan"></time></div>
+    <div class="deney-govde" id="dGovde"></div>
+    <div class="kart" id="dKart" role="status" aria-live="assertive" hidden><b id="dKartNe"></b><span id="dKartYap"></span></div>
+    <div class="kumanda" id="dKumanda"></div>
+  </div>
+  <details class="arastirmaci" id="dArastirmaci" hidden><summary>Araştırmacı</summary><div id="dArac"></div></details>
+</section>
+
 <script src="/static/app.js"></script>
 <script src="/static/canli.js"></script>
 <script src="/static/oturumlar.js"></script>
 <script src="/static/karsilastirma.js"></script>
+<script src="/static/deney.js"></script>
 </body>
 </html>
