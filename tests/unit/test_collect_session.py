@@ -54,7 +54,7 @@ class TestPlan(unittest.TestCase):
         self.assertEqual(len(plan.cues), 40)
         self.assertEqual(plan.unfilled, {})
         self.assertEqual(Counter(c.kind for c in plan.cues), Counter(cs.split_quotas(40)))
-        self.assertTrue(4 * 60 <= plan.est_duration_s <= 12 * 60, plan.est_duration_s)  # 40 yönerge
+        self.assertTrue(4 * 60 <= plan.est_duration_s <= 18 * 60, plan.est_duration_s)  # 40 yönerge (dilim kuralıyla 100 seedde 8,3-16,1 dk)
         # zaman çizelgesini yeniden kur
         starts, t = {}, 0.0
         for pos, p in enumerate(plan.order):
@@ -72,13 +72,61 @@ class TestPlan(unittest.TestCase):
             last = len(sentences) - 1
             end_of_passage = starts[(c.position, last)] + self.durations[(p, last)]
             self.assertGreaterEqual(end_of_passage - ct, cs.TAIL_S - 1e-6)
-            self.assertEqual(c.sentence_text, sentences[c.sentence])
+            self.assertEqual(c.sentence_text, sentences[c.target_sentence])
+            self.assertLessEqual(c.sentence, c.target_sentence)  # yönerge hedef cümlede ya da öncesinde
+            self.assertLessEqual(c.offset_s, self.durations[(p, c.sentence)] + 1e-6)
+            # beklenen tepki anı hedef dilimin içinde
+            r = ct + cs.REACTION_S - starts[(c.position, c.target_sentence)]
+            lo, hi = cs.SLICES[c.target_slice]
+            d = self.durations[(p, c.target_sentence)]
+            self.assertTrue(lo * d - 1e-3 <= r <= hi * d + 1e-3, (c, r, d))
             if c.kind == "answer":
-                self.assertTrue(c.sentence > 0 and is_question(sentences[c.sentence - 1]))
-                self.assertLessEqual(c.offset_s, 0.3)
+                self.assertTrue(c.target_sentence > 0 and is_question(sentences[c.target_sentence - 1]))
+                self.assertGreaterEqual(ct, starts[(c.position, c.target_sentence)] - cs.ANSWER_LEAD_S - 1e-6)
         for kind in ("backchannel", "interrupt"):
             contexts = {c.sentence_is_question for c in plan.cues if c.kind == kind}
             self.assertEqual(contexts, {True, False}, kind)  # bağlam cevabı ele vermesin
+            self.assertIn(True, {c.prev_is_question for c in plan.cues if c.kind == kind}, kind)  # sorudan sonra da
+        for kind, n in cs.split_quotas(40).items():  # her türde dilimler eşit planlanır
+            self.assertEqual(Counter(c.target_slice for c in plan.cues if c.kind == kind), Counter(cs.split_slices(n)), kind)
+
+    def test_expected_positions_balanced_across_kinds(self):
+        """Tepki REACTION_S sonra gelirse gerçekleşen yer türler arasında dengeli
+        (20261225_215525: geri bildirim hep cümle başında, cevap hep ilerisinde)."""
+        for seed in range(10):
+            plan = cs.plan_session(self.passages, self.durations, cs.DEFAULT_CUES, seed=seed)
+            segments, t = [], 0.0
+            starts = {}
+            for pos, p in enumerate(plan.order):
+                for j in range(len(self.passages[p])):
+                    starts[(pos, j)] = t
+                    segments.append({"start_s": t, "duration_ms": self.durations[(p, j)] * 1000.0})
+                    t += self.durations[(p, j)] + cs.SENTENCE_PAUSE_S
+                t += cs.PASSAGE_PAUSE_S
+            samples = []
+            for c in plan.cues:
+                onset = starts[(c.position, c.sentence)] + c.offset_s + cs.REACTION_S
+                frac, ms = cs.sentence_position(segments, onset)
+                self.assertEqual(cs.realized_slice(frac), c.target_slice, (seed, c))
+                samples.append({"cue_type": c.kind, "frac": frac, "ms": ms})
+            rows, warnings = cs.position_table(samples, max_median_gap_ms=1500.0)
+            self.assertEqual([w for w in warnings if "dilimi" in w], [], seed)
+            self.assertTrue(all(r["erken"] == r["orta"] == r["gec"] == 2 for r in rows), (seed, rows))
+
+    def test_position_table_warns_on_imbalance(self):
+        # 20261225_215525'e benzer: geri bildirim hep erken, cevap hep geç
+        samples = ([{"cue_type": "backchannel", "frac": 0.1, "ms": 400.0}] * 5
+                   + [{"cue_type": "answer", "frac": 0.8, "ms": 2600.0}] * 5
+                   + [{"cue_type": "other", "frac": None, "ms": None}])
+        rows, warnings = cs.position_table(samples)
+        self.assertEqual(rows[0]["erken"], 5)
+        self.assertEqual(rows[3]["cumle_disi"], 1)
+        self.assertTrue(any("erken dilimi dengesiz" in w for w in warnings))
+        self.assertTrue(any("medyan farkı" in w for w in warnings))
+        self.assertTrue(any("az örnek" in w for w in warnings))
+        self.assertIn("UYARI", cs.format_position_table(rows, warnings))
+        balanced = [{"cue_type": k, "frac": f, "ms": f * 3000} for k in cs.CUE_KINDS for f in (0.2, 0.5, 0.8)]
+        self.assertEqual(cs.position_table(balanced)[1], [])
 
     def test_tail_not_bridged_by_next_passage(self):
         # 20261225_215525: yönerge metnin sonuna yakın, tepki metinler arası boşluğa düştü.
