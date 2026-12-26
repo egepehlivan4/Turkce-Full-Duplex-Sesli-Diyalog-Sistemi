@@ -60,6 +60,11 @@ class TestLabelSession(unittest.TestCase):
         for word in ("IGNORE", "INTERRUPT", "karar", "decision", "voiced"):
             self.assertNotIn(word, out)
 
+    def test_uppercase_marks_suspicious(self):
+        path, _, _ = self.run_labels(["B", "s"])  # büyük harf: emin değilim
+        rows = ls.read_labels(path)
+        self.assertEqual([(r["label"], r["suspicious"]) for r in rows], [("backchannel", "1"), ("interruption", "")])
+
     def test_resume_and_undo(self):
         path, _, _ = self.run_labels(["d", "g", "x", "q"])  # diğer -> geri al -> belirsiz -> çık
         self.assertEqual([r["label"] for r in ls.read_labels(path)], ["unclear"])

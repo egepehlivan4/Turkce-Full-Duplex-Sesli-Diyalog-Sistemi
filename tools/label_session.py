@@ -37,7 +37,7 @@ import replay_session as rs
 LABELS_DIR = SETTINGS.base_dir / "results" / "labels"
 LABEL_KEYS = {"b": "backchannel", "s": "interruption", "d": "other", "x": "unclear"}
 LABEL_NAMES_TR = {"backchannel": "geri bildirim", "interruption": "söz kesme", "other": "diğer", "unclear": "belirsiz"}
-FIELDS = ["session", "utt", "onset_ms", "label", "labeler"]
+FIELDS = ["session", "utt", "onset_ms", "label", "labeler", "suspicious"]
 PRE_S = 3.0
 POST_S = 2.0
 FADE_MS = 10.0  # sağ kanal kısılırken tık sesi olmasın
@@ -132,7 +132,9 @@ def run_labeling(
         print(f"\n[{i + 1}/{len(items)}] kullanıcı sesi {item['onset_ms'] / 1000:.2f} sn")
         play(clip(stereo, sr, onset_index, pre_s, post_s, full_right), sr)
         while True:
-            key = ask("b=geri bildirim s=söz kesme d=diğer x=belirsiz r=tekrar g=geri al q=çık > ").strip().lower()
+            raw = ask("b=geri bildirim s=söz kesme d=diğer x=belirsiz (büyük harf B/S/D: emin değilim) "
+                      "r=tekrar g=geri al q=çık > ").strip()
+            key = raw.lower()
             if key in LABEL_KEYS:
                 rows.append(
                     {
@@ -141,6 +143,8 @@ def run_labeling(
                         "onset_ms": item["onset_ms"],
                         "label": LABEL_KEYS[key],
                         "labeler": labeler,
+                        # büyük harf: etiket şüpheli (eğitimde düşük ağırlık, train_classifier --suspicious-weight)
+                        "suspicious": 1 if raw.isupper() and key in ("b", "s", "d") else "",
                     }
                 )
                 write_labels(path, rows)
