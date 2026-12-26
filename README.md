@@ -161,11 +161,12 @@ Ekranlar:
   - büyük durum yazısı (Dinliyor / Düşünüyor / Konuşuyor; asistan konuşurken kullanıcı da konuşuyorsa "ve aynı anda dinliyor")
   - akan dalga (son 13 sn): üstte kullanıcı (mikrofon), altta asistan (hoparlör). Seviyeler GERÇEK: 20 ms'lik RMS (dB). Ayrı bir arayüz thread'i (`ui/levels.py` `LiveLevels`) kayıtçının zaten tuttuğu ses parçalarını kilitsiz okur, 100 ms'de bir yayınlar; karar thread'i beklemez. Görsel ölçek: gürültü tabanı (+6 dB) sıfır, oturumun tepe seviyesi bir; sessizlik yalnızca ince taban çizgisi olarak görünür.
   - loglardan: konuşma sözleri, kullanıcı ve asistanın aynı anda konuştuğu anlar (çakışma bandı), "Sustu" (söz kesme), "Devam etti" (geri bildirim sayıldı) ve kısa gri çizgi (asistan sesi başlamadan iptal). Art arda gelen etiketler ayrı satıra iner, sığmayan yazısız kalır.
-  - Başlat / Bitir ve yöntem seçimi (Y1, Y2, Y3, Y5). Modeller açılışta bir kez yüklenir; yöntem yeni oturumla değişir. Modeli olmayan yöntem üstü çizili ve seçilemez.
-  - konuşma metni ve son karar: Y3/Y5'te söz kesme olasılığı ve eşik; Y1/Y2'de olasılık yerine kuralın nedeni ("Ses 640 ms sürdü, eşik 600 ms"); karar süresi (hedef 750 ms).
+  - Başlat / Bitir ve yöntem seçimi (Y1, Y2, Y3, Y5). Modeller açılışta bir kez yüklenir. Oturum sürerken başka yönteme basılırsa oturum bitirilip yeni yöntemle hemen yeni oturum açılır ("Bekleyin" görünür). Modeli olmayan yöntem üstü çizili ve seçilemez.
+  - "Bitir" kapanışı en çok 12 sn bekler (süren ASR/LLM isteği); bu sürede kapanmazsa sessizce başarı sayılmaz, hata yazar ve yeniden denenebilir. Başka sekmeye geçilince canlı oturum sürer; üst satırda "Canlı oturum sürüyor" ve "Bitir" düğmesi görünür. Canlı oturum açıkken Oturumlar'da kayıt çalınmaz (iki ses karışır, mikrofona girebilir).
+  - konuşma metni ve son karar: Y3/Y5'te söz kesme olasılığı ve eşik; Y1/Y2'de olasılık yerine kuralın nedeni ("Ses 640 ms sürdü, eşik 600 ms"); karar süresi (hedef 750 ms). Kart asistan konuşurken verilen son kararı gösterir; asistan sesi başlamadan iptal edilen yanıt kartın yerini almaz, altında kısa bir not olarak yazar.
 
   Uyarılar (Ollama kapalı, mikrofon izni, model yok, kulaklık) sahnenin üstünde tek satırdır: ne oldu, ne yapmalı, varsa tek düğme ("Yeniden dene"); teknik ayrıntı "Ayrıntı"nın içinde. Birden fazlaysa en önemlisi görünür, diğerleri "N uyarı daha" ile açılır. Kırmızı yalnızca hata ve yanlış karar içindir.
-- **Oturumlar.** Tarihe göre liste; seçilen oturumun tamamının dalgası (WAV'ın iki kanalından, `/api/seviye`). Ses dalgayla eşzamanlı oynar. Bir ana tıklanınca ya da dalga odaktayken ok tuşlarıyla (5 sn) o andan dinlenir; boşluk oynatır/duraklatır. Karar tablosu (satıra tıklayınca o andan dinlenir). WAV'ı olmayan eski oturumda düz bloklar ve "ses yok" çizilir. Doğrudan bağlantı: `#oturumlar/<oturum>`.
+- **Oturumlar.** Tarihe göre liste; seçilen oturumun tamamının dalgası (WAV'ın iki kanalından, `/api/seviye`). Ses dalgayla eşzamanlı oynar. Bir ana tıklanınca ya da dalga odaktayken ok tuşlarıyla (5 sn) o andan dinlenir; boşluk oynatır/duraklatır. Karar tablosu (satıra tıklayınca o andan dinlenir; iptaller soluk). Liste ekran her açıldığında yenilenir. Sekme değişince ses durur. WAV'ı olmayan eski oturumda düz bloklar ve "ses yok" çizilir. Doğrudan bağlantı: `#oturumlar/<oturum>`.
 - **Karşılaştırma.** Kaynaklar `tools/compare_methods.py` çıktıları (`results/compare/<ad>_samples.csv`, `<ad>.csv`, `<ad>.md`) ve `tools/evaluate.py` çıktısı (`results/eval/evaluation.csv`). Gösterilenler:
   - her kayıt için matris: konuşmalar (geri bildirim / söz kesme), karar anında duyulan söz, her yöntemin kararı (Sustu / Devam; yanlışsa kırmızı) ve o kayıttaki x/n
   - tüm kayıtlar birlikte: x/n büyük, araçların yazdığı %95 Wilson güven aralığı altında küçük; çevrimdışı tekrar (Y1/Y2) tablosu
@@ -179,7 +180,12 @@ Yedek sunum modu (`--oynat`) mikrofon, hoparlör, Ollama, whisper, torch
 ve sınıflandırıcı modelini yüklemez. Kaydın olayları özgün zamanlamasıyla
 aynı ekrana akar ve üstte "Kayıttan oynatılıyor" yazar. Ses tarayıcıda
 oturumun WAV'ından çalar, dalga WAV'ın iki kanalından çizilir; WAV yoksa
-yalnızca bloklar ve metinler akar.
+yalnızca bloklar ve metinler akar. "Duraklat" olayları ve saati durdurur,
+"Oynat" kaldığı yerden sürdürür, "Başa dön" baştan başlatır; sekme değişince
+oynatma duraklar. Bir yönteme basmak o yöntemle kaydedilmiş en yeni diyalog
+oturumunu açar (önce sesi ve kararı olan; `/api/kayit-sec`). Kayıttaki
+kararlar değişmez; başka yöntemin davranışı yalnızca kendi kaydında görülür.
+O yöntemle kayıt yoksa düğme seçilemez.
 
 Güvenlik ve eşzamanlılık:
 
